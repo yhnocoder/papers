@@ -1,0 +1,5 @@
+/data/
+/dist/
+/records/
+__pycache__/
+.DS_Store
