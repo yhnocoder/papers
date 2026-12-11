@@ -1,38 +1,32 @@
 import argparse
+import hashlib
 import json
 import shutil
 import subprocess
 import sys
 from collections import Counter
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
+from itertools import zip_longest
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+from pydantic import ValidationError
+from schema import JUDGMENT, REASONS
 
 SKILL = Path(__file__).resolve().parent
 ROOT = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=SKILL, text=True).strip())
 CATALOG = ROOT / "data/catalog"
-DAILY = ROOT / "data/recall"
-STANDARD = SKILL / "guideline.md"
+WORK = ROOT / "data/recall/work"
+RUNS = ROOT / "data/recall/runs"
+GUIDELINE = SKILL / "guideline.md"
+SCHEMA = SKILL / "schema.py"
+CHECK = f"uv run --with pydantic {SKILL / 'recall.py'} check"
 CUTOFF = time(14, 0, tzinfo=ZoneInfo("America/New_York"))
-CHUNK_SIZE = 135
+CHUNK_SIZE = 100
+PAGE_SIZE = 20
 PAPER_FIELDS = ("id", "title", "authors", "cats", "comments", "abstract")
 MODELS = ("sonnet", "opus", "haiku")
-RESULT_FIELDS = ("id", "interest", "reason", "direction", "summary_draft", "why")
-NEEDS_THE_READER = ("conflict", "uncovered")
-NEEDS_THE_FULL_TEXT = ("target", "impact", "generality", "substance")
-REASONS_BY_INTEREST = {"want": (None,), "unsure": NEEDS_THE_READER + NEEDS_THE_FULL_TEXT, "no": ("unrelated", "narrow", "weak")}
-REASON_NAMES = {
-    "unrelated": "不相关",
-    "narrow": "不够通用",
-    "weak": "贡献弱",
-    "conflict": "两条规则冲突",
-    "uncovered": "没有方向能装下",
-    "target": "看不出对象是否在范围内",
-    "impact": "看不出有没有启示",
-    "generality": "看不出是否通用",
-    "substance": "看不出有没有实质",
-}
-DIRECTIONS = (None, "模型", "效率", "行为与评测", "Agent", "生成", "检索与推荐", "旁支")
+ENTERS_RANKING = ("want", "unsure", "cannot_judge")
 MAX_PAPERS_SHARING_A_DRAFT = 10
 
 
@@ -42,6 +36,14 @@ def read_jsonl(path):
 
 def write_jsonl(path, rows):
     Path(path).write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+
+
+def write_json(path, value):
+    Path(path).write_text(json.dumps(value, ensure_ascii=False, indent=1) + "\n")
+
+
+def now():
+    return datetime.now(timezone.utc)
 
 
 def batch_window(date):
@@ -55,10 +57,9 @@ def batch_window(date):
 
 
 def fetch(date):
-    output = DAILY / date / "papers.jsonl"
+    output = WORK / date / "papers.jsonl"
     if output.exists():
-        print(json.dumps({"papers": len(read_jsonl(output)), "file": str(output), "reused": True}, ensure_ascii=False))
-        return
+        return read_jsonl(output)
     start, end = batch_window(date)
     iso_day = datetime.strptime(date, "%Y%m%d").date().isoformat()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -78,153 +79,184 @@ def fetch(date):
     if not papers:
         output.unlink()
         sys.exit(f"{date} 的批次窗口里没有论文：检查 data/catalog 是否同步到了这一天")
-    print(json.dumps({"papers": len(papers), "file": str(output), "window": [start.isoformat(), end.isoformat()]}, ensure_ascii=False))
+    return papers
 
 
-def rounds(date):
-    numbers = [int(path.name.split("_")[1]) for path in (DAILY / date).glob("round_*") if path.is_dir()]
-    return sorted(numbers)
+def guideline_examples():
+    return [json.loads(line) for line in GUIDELINE.read_text().splitlines() if line.startswith('{"id":')]
 
 
-def latest_round(date):
-    if not rounds(date):
-        sys.exit(f"{date} 还没有准备过：先执行 prepare")
-    return DAILY / date / f"round_{rounds(date)[-1]}"
-
-
-def split_options(options):
-    if options and options[0] in MODELS:
-        return options[0], " ".join(options[1:])
-    return "sonnet", " ".join(options)
-
-
-def prepare(date, options):
-    model, extra = split_options(options)
-    workdir = DAILY / date / f"round_{(rounds(date) or [0])[-1] + 1}"
-    workdir.mkdir(parents=True)
-    shutil.copy(STANDARD, workdir / "guideline.md")
-    papers = [{field: paper.get(field) for field in PAPER_FIELDS} for paper in read_jsonl(DAILY / date / "papers.jsonl")]
-    chunks = [papers[start : start + CHUNK_SIZE] for start in range(0, len(papers), CHUNK_SIZE)]
-    for number, chunk in enumerate(chunks, 1):
-        write_jsonl(workdir / f"papers_{number}.jsonl", chunk)
-    run = {"model": model, **({"extra": extra} if extra else {})}
-    (workdir / "run.json").write_text(json.dumps(run, ensure_ascii=False))
-    print(json.dumps({"workdir": str(workdir), "chunks": len(chunks), **run}, ensure_ascii=False))
-
-
-def row_problems(row):
-    interest, reason = row.get("interest"), row.get("reason")
-    if interest not in REASONS_BY_INTEREST:
-        return [f"interest 取值非法 {interest!r}"]
-    problems = []
-    if reason not in REASONS_BY_INTEREST[interest]:
-        problems.append(f"{interest} 不能配 reason {reason!r}")
-    if row.get("direction") not in DIRECTIONS:
-        problems.append(f"direction 取值非法 {row.get('direction')!r}")
-    for field in ("summary_draft", "why"):
-        if not isinstance(row.get(field), str) or not row[field].strip():
-            problems.append(f"没有写 {field}")
+def guideline_problems():
+    text = GUIDELINE.read_text()
+    problems = [f"guideline.md 没有提到原因 {reason}" for reason in REASONS if f"`{reason}`" not in text]
+    for example in guideline_examples():
+        problems += [f"guideline.md 的示例 {example.get('id')} 不合格：{problem}" for problem in row_problems(example)]
     return problems
 
 
-def chunk_problems(papers, judged):
-    problems = []
-    if [row.get("id") for row in judged] != [paper["id"] for paper in papers]:
-        problems.append("id 和输入不一致（数量、顺序或重复）")
-    problems += [f"{row.get('id')}: {problem}" for row in judged for problem in row_problems(row)]
-    drafts = Counter(row["summary_draft"].strip() for row in judged if isinstance(row.get("summary_draft"), str))
+def chunk_dirs(workdir):
+    return sorted(workdir.glob("chunk_*"), key=lambda path: int(path.name.split("_")[1]))
+
+
+def workflow_args(workdir, chunks):
+    run = json.loads((workdir / "run.json").read_text())
+    extra = {"extra": run["extra"]} if run["extra"] else {}
+    return {"workdir": str(workdir), "chunks": [str(chunk) for chunk in chunks], "model": run["model"], "check": CHECK, **extra}
+
+
+def paper_text(paper):
+    details = [f"作者：{paper['authors']}" if paper.get("authors") else None, f"分类：{', '.join(paper['cats'])}" if paper.get("cats") else None, f"comment：{paper['comments']}" if paper.get("comments") else None]
+    return "\n\n".join([f"## {paper['id']}", f"**{paper['title']}**", *filter(None, details), paper["abstract"]])
+
+
+def write_pages(pages, papers):
+    pages.mkdir()
+    for number, start in enumerate(range(0, len(papers), PAGE_SIZE), 1):
+        (pages / f"{number:02d}.md").write_text("\n\n".join(paper_text(paper) for paper in papers[start : start + PAGE_SIZE]) + "\n")
+
+
+def stage(papers, workdir, model, extra, source, chunk_size):
+    if problems := guideline_problems():
+        sys.exit("\n".join(problems))
+    started = now()
+    workdir = workdir / started.strftime("%Y%m%dT%H%M%SZ")
+    workdir.mkdir(parents=True)
+    shutil.copy(GUIDELINE, workdir)
+    shutil.copy(SCHEMA, workdir)
+    for number, start in enumerate(range(0, len(papers), chunk_size), 1):
+        chunk = workdir / f"chunk_{number}"
+        chunk.mkdir()
+        chunk_papers = [{field: paper.get(field) for field in PAPER_FIELDS} for paper in papers[start : start + chunk_size]]
+        write_jsonl(chunk / "papers.jsonl", chunk_papers)
+        write_pages(chunk / "pages", chunk_papers)
+    write_json(workdir / "run.json", {
+        **source,
+        "run": workdir.name,
+        "started_at": started.isoformat(timespec="seconds"),
+        "model": model,
+        "extra": extra,
+        "chunk_size": chunk_size,
+    })
+    print(json.dumps(workflow_args(workdir, chunk_dirs(workdir)), ensure_ascii=False))
+
+
+def prepare(date, model, extra, chunk_size):
+    stage(fetch(date), WORK / date, model, extra, {"date": date}, chunk_size)
+
+
+def prepare_file(papers, workdir, model, extra, chunk_size):
+    stage(read_jsonl(papers), Path(workdir).resolve(), model, extra, {"papers": str(Path(papers).resolve())}, chunk_size)
+
+
+def row_problems(row):
+    try:
+        JUDGMENT.validate_python(row)
+    except ValidationError as error:
+        return [f"{'.'.join(str(part) for part in problem['loc'][1:]) or '整行'}：{problem['msg']}" for problem in error.errors()]
+    return []
+
+
+def id_problems(expected, written):
+    counts = Counter(written)
+    missing = [identity for identity in expected if identity not in counts]
+    unexpected = [identity for identity in counts if identity is not None and identity not in expected]
+    repeated = [identity for identity in counts if identity in expected and counts[identity] > 1]
+    problems = [
+        f"{label}：{'、'.join(ids)}"
+        for label, ids in (("缺少这些论文", missing), ("papers.jsonl 里没有这些 id", unexpected), ("这些 id 写了不止一行", repeated))
+        if ids
+    ]
+    if not problems and written != expected:
+        line = next(number for number, (left, right) in enumerate(zip_longest(written, expected, fillvalue=object()), 1) if left != right)
+        problems.append(f"顺序和 papers.jsonl 不一致，从第 {line} 行（{written[line - 1]}）开始")
+    return problems
+
+
+def chunk_problems(chunk):
+    papers, judged_path = read_jsonl(chunk / "papers.jsonl"), chunk / "judged.jsonl"
+    if not judged_path.exists():
+        return ["还没有 judged.jsonl"]
+    try:
+        judged = read_jsonl(judged_path)
+    except json.JSONDecodeError as error:
+        return [f"judged.jsonl 不是合法的 JSONL：{error}"]
+    problems = id_problems([paper["id"] for paper in papers], [row.get("id") if isinstance(row, dict) else None for row in judged])
+    for number, row in enumerate(judged, 1):
+        identity = row.get("id") if isinstance(row, dict) else None
+        problems += [f"第 {number} 行（{identity}）{problem}" for problem in row_problems(row)]
+    drafts = Counter(row["summary_draft"].strip() for row in judged if isinstance(row, dict) and isinstance(row.get("summary_draft"), str))
     draft, sharing = drafts.most_common(1)[0] if drafts else ("", 0)
     if sharing > MAX_PAPERS_SHARING_A_DRAFT:
         problems.append(f"{sharing} 篇共用同一句 summary_draft，没有逐篇写：{draft[:40]}")
     return problems
 
 
-def merge(date):
-    workdir = latest_round(date)
-    paper_files = sorted(workdir.glob("papers_*.jsonl"), key=lambda path: int(path.stem.split("_")[1]))
-    merged, failed = [], {}
-    for papers_path in paper_files:
-        judged_path = papers_path.with_name(papers_path.name.replace("papers", "judged"))
-        problems = ["缺少输出文件"] if not judged_path.exists() else chunk_problems(read_jsonl(papers_path), read_jsonl(judged_path))
-        if problems:
-            failed[judged_path.name] = problems[:5]
-        else:
-            merged += read_jsonl(judged_path)
-    if failed:
-        sys.exit(json.dumps(failed, ensure_ascii=False, indent=1))
-    output = workdir / "recall.jsonl"
-    write_jsonl(output, [{field: row.get(field) for field in RESULT_FIELDS} for row in merged])
-    print(output)
+def check(chunk):
+    if problems := chunk_problems(Path(chunk)):
+        sys.exit("\n".join(problems))
+    print("合格")
 
 
-def paper_line(row, titles):
-    return f"- [{titles[row['id']]}](https://arxiv.org/abs/{row['id']}) {row['summary_draft'].rstrip('。')}。{row['why'].rstrip('。')}。"
-
-
-def section(heading, rows, titles):
-    return [f"{heading}（{len(rows)}）", "", *(paper_line(row, titles) for row in rows), ""] if rows else []
-
-
-def by_direction(rows):
-    return sorted(rows, key=lambda row: DIRECTIONS.index(row["direction"]))
-
-
-def reading_list(date, run, judged, titles):
-    with_reason = lambda reason: [row for row in judged if row["reason"] == reason]
-    wanted = [row for row in judged if row["interest"] == "want"]
-    unsure = [row for row in judged if row["interest"] == "unsure"]
-    lines = [
-        f"# {date} 摘要阶段",
-        "",
-        f"共 {len(judged)} 篇，放行 {len(wanted) + len(unsure)} 篇：想看 {len(wanted)}，待定 {len(unsure)}。模型：{run['model']}。",
-        "",
-        *([f"这一次的额外要求：{run['extra']}", ""] if run.get("extra") else []),
-        "## 待定：等你定",
-        "",
-    ]
-    for reason in NEEDS_THE_READER:
-        lines += section(f"### {REASON_NAMES[reason]}", by_direction(with_reason(reason)), titles)
-    lines += ["## 待定：等读正文", ""]
-    for reason in NEEDS_THE_FULL_TEXT:
-        lines += section(f"### {REASON_NAMES[reason]}", by_direction(with_reason(reason)), titles)
-    for direction, _ in Counter(row["direction"] for row in wanted).most_common():
-        lines += section(f"## 想看 · {direction or '未归方向'}", [row for row in wanted if row["direction"] == direction], titles)
-    lines += ["## 不想看", ""]
-    for reason in ("weak", "narrow", "unrelated"):
-        lines += section(f"### {REASON_NAMES[reason]}", with_reason(reason), titles)
-    return "\n".join(lines)
-
-
-def summary(date):
-    workdir = latest_round(date)
-    judged = read_jsonl(workdir / "recall.jsonl")
+def finish(workdir):
+    workdir = Path(workdir).resolve()
     run = json.loads((workdir / "run.json").read_text())
-    titles = {paper["id"]: " ".join(paper["title"].split()) for paper in read_jsonl(DAILY / date / "papers.jsonl")}
-    output = workdir / "recall.md"
-    output.write_text(reading_list(date, run, judged, titles))
-    wanted = [row for row in judged if row["interest"] == "want"]
-    unsure = [row for row in judged if row["interest"] == "unsure"]
+    if "date" not in run:
+        sys.exit(f"{workdir} 不是 prepare 按日期准备的运行，没有对应的记录位置")
+    date = run["date"]
+    chunks = chunk_dirs(workdir)
+    failed = {chunk: problems for chunk in chunks if (problems := chunk_problems(chunk))}
+    if failed:
+        report = {**workflow_args(workdir, failed), "problems": {chunk.name: problems[:5] for chunk, problems in failed.items()}}
+        sys.exit(json.dumps(report, ensure_ascii=False, indent=1))
+    judgments = [
+        {"chunk": number, "position": position, **JUDGMENT.validate_python(row).model_dump()}
+        for number, chunk in enumerate(chunks, 1)
+        for position, row in enumerate(read_jsonl(chunk / "judged.jsonl"), 1)
+    ]
+    counts = Counter(row["interest"] for row in judgments)
+    record = RUNS / f"date={date}" / f"run={run['run']}"
+    record.mkdir(parents=True)
+    shutil.copy(workdir / "guideline.md", record)
+    write_jsonl(record / "judgments.jsonl", judgments)
+    write_json(record / "run.json", {
+        **run,
+        "finished_at": now().isoformat(timespec="seconds"),
+        "guideline_sha256": hashlib.sha256((workdir / "guideline.md").read_bytes()).hexdigest(),
+        "papers": len(judgments),
+        "counts": dict(counts),
+    })
+    entering = sum(counts[interest] for interest in ENTERS_RANKING)
     print(json.dumps({
-        "papers": len(judged),
-        "passed": len(wanted) + len(unsure),
-        "want": len(wanted),
-        "want_by_direction": dict(Counter(row["direction"] or "未归方向" for row in wanted)),
-        "unsure": len(unsure),
-        "unsure_by_reason": {REASON_NAMES[reason]: count for reason, count in Counter(row["reason"] for row in unsure).items()},
-        "blocked": {REASON_NAMES[reason]: count for reason, count in Counter(row["reason"] for row in judged if row["interest"] == "no").items()},
-        "list": str(output),
+        "record": str(record),
+        "papers": len(judgments),
+        "enters_ranking": entering,
+        "enters_ranking_rate": round(entering / len(judgments), 3),
+        "counts": dict(counts),
+        "want_by_direction": dict(Counter(direction for row in judgments if row["interest"] == "want" for direction in row["directions"]).most_common()),
+        "unsure_by_reason": dict(Counter(row["reason"] for row in judgments if row["interest"] == "unsure").most_common()),
+        "no_by_reason": dict(Counter(row["reason"] for row in judgments if row["interest"] == "no").most_common()),
+        "cannot_judge": [{field: row[field] for field in ("id", "reason", "why")} for row in judgments if row["interest"] == "cannot_judge"],
     }, ensure_ascii=False, indent=1))
 
 
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
-    for command, arguments in (("fetch", ("date",)), ("prepare", ("date", "options")), ("merge", ("date",)), ("summary", ("date",))):
-        sub = commands.add_parser(command)
-        for argument in arguments:
-            sub.add_argument(argument, **({"nargs": "*"} if argument == "options" else {}))
+    preparing = commands.add_parser("prepare")
+    preparing.add_argument("date")
+    preparing.add_argument("--model", choices=MODELS, default="sonnet")
+    preparing.add_argument("--extra")
+    preparing.add_argument("--chunk-size", type=int, default=CHUNK_SIZE)
+    preparing_file = commands.add_parser("prepare-file")
+    preparing_file.add_argument("papers")
+    preparing_file.add_argument("workdir")
+    preparing_file.add_argument("--model", choices=MODELS, default="sonnet")
+    preparing_file.add_argument("--extra")
+    preparing_file.add_argument("--chunk-size", type=int, default=CHUNK_SIZE)
+    commands.add_parser("check").add_argument("chunk")
+    commands.add_parser("finish").add_argument("workdir")
     args = vars(parser.parse_args())
-    {"fetch": fetch, "prepare": prepare, "merge": merge, "summary": summary}[args.pop("command")](**args)
+    {"prepare": prepare, "prepare-file": prepare_file, "check": check, "finish": finish}[args.pop("command")](**args)
 
 
 if __name__ == "__main__":
