@@ -42,7 +42,13 @@ def running_total(report: Report, total: int) -> Callable[[int], None]:
 def status_line(stream: TextIO, label: str) -> Generator[Say]:
     console = Console(file=stream)
     if not console.is_terminal:
-        yield lambda _text: None
+
+        def line(text: str) -> None:
+            stream.write(text + "\n")
+            stream.flush()
+
+        line(label)
+        yield line
         return
     with console.status(label) as shown:
         yield shown.update

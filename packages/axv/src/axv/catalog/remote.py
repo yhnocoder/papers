@@ -18,9 +18,9 @@ from axv.catalog.store import STATE, Held, held_of, is_data_name, key_columns, n
 from axv.catalog.text import one_line
 from axv.errors import AxvError
 
-ENDPOINT = "AXV_S3_ENDPOINT"
-ACCESS_KEY_ID = "AXV_S3_ACCESS_KEY_ID"
-SECRET_ACCESS_KEY = "AXV_S3_SECRET_ACCESS_KEY"  # noqa: S105
+ENDPOINT = "AXV_CATALOG_S3_ENDPOINT"
+ACCESS_KEY_ID = "AXV_CATALOG_S3_ACCESS_KEY_ID"
+SECRET_ACCESS_KEY = "AXV_CATALOG_S3_SECRET_ACCESS_KEY"  # noqa: S105
 FOLDER_SCHEME = "file"
 REGION = "auto"
 CHUNK = 16 << 20

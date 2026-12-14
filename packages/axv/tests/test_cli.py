@@ -120,9 +120,10 @@ def test_config_can_be_named_on_the_command_line(tmp_path):
 def failed(ran, complaint):
     assert ran.code == 1
     assert ran.stdout == ""
-    assert ran.stderr.startswith("axv: ")
-    assert complaint in ran.stderr
-    assert ran.stderr.count("\n") == 1
+    *progress, reason = ran.stderr.splitlines(keepends=True)
+    assert reason.startswith("axv: ")
+    assert complaint in reason
+    assert not any(line.startswith(("axv: ", "Traceback", " ")) for line in progress)
 
 
 @pytest.mark.parametrize(
@@ -243,7 +244,14 @@ def test_harvest_adds_a_daily_file_with_what_the_catalog_lacks_and_reports_it(tm
         "invalid": {"count": 0},
         "files": [str(built / "data" / "daily" / "2026-12-14-1.parquet"), str(built / "state.json")],
     }
-    assert (ran.code, ran.stderr) == (0, "")
+    steps = [
+        f"Reading what {built} holds",
+        "Requesting the records changed since 2026-06-04 from arXiv",
+        "Read page 1 from arXiv, 2 records so far",
+        f"Writing {built / 'data' / 'daily' / '2026-12-14-1.parquet'}",
+        f"Writing {built / 'state.json'}",
+    ]
+    assert (ran.code, ran.stderr.splitlines()) == (0, steps)
     assert json.loads(ran.stdout) == summary
     assert ran.requests == ["https://oaipmh.arxiv.org/oai?verb=ListRecords&metadataPrefix=arXivRaw&from=2026-06-04&set=cs"]
     assert json.loads((built / "state.json").read_text()) == {
@@ -386,7 +394,7 @@ def published(tmp_path):
     target = tmp_path / "remote" / "papers" / "v2026-12-14"
     target.parent.mkdir(parents=True)
     source.rename(target)
-    return {"AXV_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
+    return {"AXV_CATALOG_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
 
 
 def pulled(tmp_path, variables, arguments=PULL):
@@ -473,13 +481,16 @@ def test_pull_refuses_a_folder_that_holds_something_else(tmp_path):
 
 
 def test_pull_needs_a_remote_that_holds_a_catalog(tmp_path):
-    variables = {"AXV_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
+    variables = {"AXV_CATALOG_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
     failed(pulled(tmp_path, variables), "papers/v2026-12-14 holds no catalog")
 
 
 def test_pull_needs_the_bucket_and_the_environment_variables_and_other_commands_do_not(tmp_path):
-    failed(run(tmp_path, PULL, AXV_S3_ENDPOINT="x"), "[catalog.remote] bucket must name the bucket that holds the catalog")
-    failed(pulled(tmp_path, {}), "the remote catalog needs the environment variables AXV_S3_ENDPOINT, AXV_S3_ACCESS_KEY_ID, AXV_S3_SECRET_ACCESS_KEY")
+    failed(run(tmp_path, PULL, AXV_CATALOG_S3_ENDPOINT="x"), "[catalog.remote] bucket must name the bucket that holds the catalog")
+    failed(
+        pulled(tmp_path, {}),
+        "the remote catalog needs the environment variables AXV_CATALOG_S3_ENDPOINT, AXV_CATALOG_S3_ACCESS_KEY_ID, AXV_CATALOG_S3_SECRET_ACCESS_KEY",
+    )
     assert run(tmp_path, IMPORT, [record()]).code == 0
     assert run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-06-04"]).code == 0
 
@@ -493,7 +504,14 @@ def test_harvest_remote_reads_and_writes_the_bucket_and_nothing_local(tmp_path):
     remote = tmp_path / "remote" / "papers" / "v2026-12-14"
     ran = run(tmp_path, REMOTE_HARVEST, config=REMOTE_CONFIG, responses=[oai_pages.page(UNSEEN, LATER)], **variables)
     summary = json.loads(ran.stdout)
-    assert (ran.code, ran.stderr) == (0, "")
+    steps = [
+        "Reading what papers/v2026-12-14 holds",
+        "Requesting the records changed since 2026-12-15 from arXiv",
+        "Read page 1 from arXiv, 2 records so far",
+        "Writing papers/v2026-12-14/data/daily/2026-12-14-2.parquet",
+        "Writing papers/v2026-12-14/state.json",
+    ]
+    assert (ran.code, ran.stderr.splitlines()) == (0, steps)
     assert summary["files"] == ["papers/v2026-12-14/data/daily/2026-12-14-2.parquet", "papers/v2026-12-14/state.json"]
     assert (summary["requested_from"], summary["written"]) == ("2026-12-15", {"2026-12-15": {"new": 1, "replacement": 0}})
     assert [row["id"] for row in pq.read_table(remote / "data" / "daily" / "2026-12-14-2.parquet").to_pylist()] == ["2612.20002"]
@@ -526,9 +544,9 @@ def test_harvest_remote_dry_run_asks_arxiv_nothing_and_writes_nothing(tmp_path):
 
 
 def test_harvest_remote_needs_a_catalog_in_the_bucket_and_the_way_to_reach_it(tmp_path):
-    empty = {"AXV_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
+    empty = {"AXV_CATALOG_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
     failed(run(tmp_path, REMOTE_HARVEST, config=REMOTE_CONFIG, **empty), "papers/v2026-12-14 holds no catalog; harvest continues one that exists.")
-    failed(run(tmp_path, REMOTE_HARVEST, config=REMOTE_CONFIG), "the remote catalog needs the environment variables AXV_S3_ENDPOINT")
+    failed(run(tmp_path, REMOTE_HARVEST, config=REMOTE_CONFIG), "the remote catalog needs the environment variables AXV_CATALOG_S3_ENDPOINT")
     failed(run(tmp_path, REMOTE_HARVEST, **empty), "[catalog.remote] bucket must name the bucket that holds the catalog")
 
 
@@ -545,7 +563,7 @@ PUSH = ["catalog", "push", "--dir", "built"]
 def built_locally(tmp_path):
     run(tmp_path, IMPORT, [record()])
     run(tmp_path, ["catalog", "harvest", "--dir", "built"], responses=[oai_pages.page(UNSEEN)])
-    return {"AXV_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
+    return {"AXV_CATALOG_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
 
 
 def test_push_uploads_the_whole_catalog_to_a_bucket_that_holds_none(tmp_path):
@@ -615,6 +633,6 @@ def test_push_after_a_remote_harvest_asks_for_a_pull_first_and_then_has_nothing_
 
 
 def test_push_needs_a_local_catalog(tmp_path):
-    variables = {"AXV_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
+    variables = {"AXV_CATALOG_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
     ran = run(tmp_path, PUSH, config=REMOTE_CONFIG, **variables)
     failed(ran, f"{ran.folder / 'built'} holds no catalog")

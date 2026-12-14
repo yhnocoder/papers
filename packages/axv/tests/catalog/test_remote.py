@@ -11,11 +11,15 @@ NOW = datetime(2026, 12, 15, 6, 0, 7, tzinfo=UTC)
 SUBMITTED = datetime(2026, 12, 14, 17, 30, tzinfo=UTC)
 ROW = Record("2612.20001", 1, SUBMITTED, SUBMITTED, date(2026, 12, 15), "A Title", "Ada Lovelace", "An abstract.", ("cs.LG",), None, None, None, None, "oai")
 DAILY = "data/daily/2026-12-15-1.parquet"
-KEYS = {"AXV_S3_ENDPOINT": "https://account.example.invalid", "AXV_S3_ACCESS_KEY_ID": "key-id", "AXV_S3_SECRET_ACCESS_KEY": "not-a-real-secret"}
+KEYS = {
+    "AXV_CATALOG_S3_ENDPOINT": "https://account.example.invalid",
+    "AXV_CATALOG_S3_ACCESS_KEY_ID": "key-id",
+    "AXV_CATALOG_S3_SECRET_ACCESS_KEY": "not-a-real-secret",
+}
 
 
 def folder_remote(tmp_path):
-    return open_remote("bucket", {"AXV_S3_ENDPOINT": (tmp_path / "remote").as_uri()}, lambda: NOW)
+    return open_remote("bucket", {"AXV_CATALOG_S3_ENDPOINT": (tmp_path / "remote").as_uri()}, lambda: NOW)
 
 
 class Storage:
@@ -67,9 +71,12 @@ def test_a_file_that_is_not_there_is_an_error_that_names_it(tmp_path):
 @pytest.mark.parametrize(
     ("variables", "missing"),
     [
-        ({}, "AXV_S3_ENDPOINT, AXV_S3_ACCESS_KEY_ID, AXV_S3_SECRET_ACCESS_KEY"),
-        ({"AXV_S3_ENDPOINT": "https://example.invalid", "AXV_S3_ACCESS_KEY_ID": ""}, "AXV_S3_ACCESS_KEY_ID, AXV_S3_SECRET_ACCESS_KEY"),
-        ({"AXV_S3_ENDPOINT": "https://example.invalid", "AXV_S3_ACCESS_KEY_ID": "id"}, "AXV_S3_SECRET_ACCESS_KEY"),
+        ({}, "AXV_CATALOG_S3_ENDPOINT, AXV_CATALOG_S3_ACCESS_KEY_ID, AXV_CATALOG_S3_SECRET_ACCESS_KEY"),
+        (
+            {"AXV_CATALOG_S3_ENDPOINT": "https://example.invalid", "AXV_CATALOG_S3_ACCESS_KEY_ID": ""},
+            "AXV_CATALOG_S3_ACCESS_KEY_ID, AXV_CATALOG_S3_SECRET_ACCESS_KEY",
+        ),
+        ({"AXV_CATALOG_S3_ENDPOINT": "https://example.invalid", "AXV_CATALOG_S3_ACCESS_KEY_ID": "id"}, "AXV_CATALOG_S3_SECRET_ACCESS_KEY"),
     ],
 )
 def test_names_the_environment_variables_that_are_missing(variables, missing):

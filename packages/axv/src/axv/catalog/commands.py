@@ -111,7 +111,7 @@ def harvest_place(options: argparse.Namespace, environment: Environment) -> Plac
 def run_harvest(options: argparse.Namespace, environment: Environment) -> int:
     scope = read_scope(find_config(options.config, environment))
     store = harvest_place(options, environment)
-    with status_line(environment.stderr, "Reading what the catalog holds"):
+    with status_line(environment.stderr, f"Reading what {store.shown()} holds"):
         held = store.held()
     if held.latest_datestamp is None:
         advice = " Upload one first with axv catalog push" if options.remote else " Build it first with axv catalog import"
@@ -121,15 +121,17 @@ def run_harvest(options: argparse.Namespace, environment: Environment) -> int:
     if options.dry_run:
         environment.stdout.write(json.dumps({**summary, "files": [store.shown(name), store.shown(STATE)]}, ensure_ascii=False) + "\n")
         return 0
-    with status_line(environment.stderr, "Requesting records from arXiv") as say:
+    with status_line(environment.stderr, f"Requesting the records changed since {held.latest_datestamp.isoformat()} from arXiv") as say:
         read = pages(held.latest_datestamp, scope, environment.fetch, environment.pause)
         result = harvested(told(read, say), held.versions)
-    if result.records:
-        store.add(name, result.records)
-    files = [store.shown(name)] if result.records else []
-    summary |= {"pages": result.pages, "seen": result.seen, "deleted": result.deleted, "written": result.written}
-    summary |= {"invalid": invalid_summary(result.invalid), "files": [*files, store.shown(STATE)]}
-    store.write_state({"last_run": {"command": "harvest", "result": "ok", "at": environment.now().isoformat(timespec="seconds"), "detail": summary}})
+        files = [store.shown(name)] if result.records else []
+        summary |= {"pages": result.pages, "seen": result.seen, "deleted": result.deleted, "written": result.written}
+        summary |= {"invalid": invalid_summary(result.invalid), "files": [*files, store.shown(STATE)]}
+        if result.records:
+            say(f"Writing {store.shown(name)}")
+            store.add(name, result.records)
+        say(f"Writing {store.shown(STATE)}")
+        store.write_state({"last_run": {"command": "harvest", "result": "ok", "at": environment.now().isoformat(timespec="seconds"), "detail": summary}})
     environment.stdout.write(json.dumps(summary, ensure_ascii=False) + "\n")
     return EXIT_INVALID if result.invalid else 0
 
