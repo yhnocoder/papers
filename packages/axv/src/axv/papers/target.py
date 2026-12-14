@@ -6,7 +6,7 @@ from axv.errors import AxvError
 
 PAPER = re.compile(r"(?P<id>\d{2}(?P<month>\d{2})\.\d{4,5})(?:v(?P<version>[1-9]\d*))?")
 OLD_STYLE = re.compile(r"[a-z-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?")
-HOSTS = frozenset({"arxiv.org", "www.arxiv.org", "ar5iv.labs.arxiv.org", "ar5iv.org"})
+HOSTS = frozenset({"arxiv.org", "www.arxiv.org"})
 PAGES = frozenset({"abs", "pdf", "html"})
 ADDRESS_STARTS = ("http://", "https://")
 CENTURY = 2000
@@ -30,7 +30,7 @@ class Paper:
     def month(self) -> tuple[int, int]:
         return CENTURY + int(self.id[:2]), int(self.id[2:4])
 
-    def at_version(self, version: int | None) -> "Paper":
+    def at_version(self, version: int) -> "Paper":
         return Paper(self.id, version)
 
 
@@ -57,7 +57,7 @@ def paper_named(text: str) -> Paper | None:
 def paper_at(address: str) -> Paper:
     parts = urlsplit(address)
     if parts.hostname not in HOSTS:
-        raise TargetError(f"{address} is not an address on arxiv.org or ar5iv")
+        raise TargetError(f"{address} is not an address on arxiv.org")
     page, _, rest = parts.path.strip("/").partition("/")
     if page not in PAGES or not rest:
         raise TargetError(f"{address} is not the abs, pdf or html page of a paper")

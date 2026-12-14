@@ -19,8 +19,6 @@ from axv.papers.target import Paper, TargetError, parse_target
         ("https://arxiv.org/html/2606.01234v1", Paper("2606.01234", 1)),
         ("https://arxiv.org/html/2606.01234v1/", Paper("2606.01234", 1)),
         ("https://arxiv.org/abs/2606.01234?context=cs#section", Paper("2606.01234")),
-        ("https://ar5iv.labs.arxiv.org/html/2606.01234", Paper("2606.01234")),
-        ("https://ar5iv.org/abs/2606.01234", Paper("2606.01234")),
     ],
 )
 def test_an_identifier_and_every_address_of_a_paper_name_the_same_paper(text, paper):
@@ -45,8 +43,9 @@ def test_an_identifier_of_the_old_style_is_refused_as_such(text):
         ("ftp://arxiv.org/abs/2606.01234", "is not an arXiv identifier or an arXiv address"),
         ("2613.01234", "names a month that does not exist"),
         ("2600.01234", "names a month that does not exist"),
-        ("https://example.org/abs/2606.01234", "is not an address on arxiv.org or ar5iv"),
-        ("https://arxiv.org.example.org/abs/2606.01234", "is not an address on arxiv.org or ar5iv"),
+        ("https://example.org/abs/2606.01234", "is not an address on arxiv.org"),
+        ("https://arxiv.org.example.org/abs/2606.01234", "is not an address on arxiv.org"),
+        ("https://ar5iv.labs.arxiv.org/html/2606.01234", "is not an address on arxiv.org"),
         ("https://arxiv.org/list/cs.CL/new", "is not the abs, pdf or html page of a paper"),
         ("https://arxiv.org/abs/", "is not the abs, pdf or html page of a paper"),
         ("https://arxiv.org/html/2606.01234v1/x1.png", "holds no arXiv identifier"),
@@ -66,7 +65,7 @@ def test_what_is_wrong_inside_an_address_is_said_of_the_identifier_in_it():
 def test_a_paper_is_named_with_its_version_when_one_was_asked_for():
     assert (Paper("2606.01234").name, Paper("2606.01234", 2).name) == ("2606.01234", "2606.01234v2")
     assert Paper("2606.01234").at_version(3) == Paper("2606.01234", 3)
-    assert Paper("2606.01234", 2).at_version(None) == Paper("2606.01234")
+    assert Paper("2606.01234", 2).at_version(3) == Paper("2606.01234", 3)
 
 
 def test_the_month_of_a_paper_is_read_from_its_identifier():

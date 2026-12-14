@@ -1,7 +1,7 @@
 import fcntl
 import json
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -10,7 +10,7 @@ from axv.sites import Site
 from axv.web import Get, Reply
 
 HORIZON = 600.0
-RECORD = Path(".cache") / "axv" / "schedule.json"
+RECORD = "schedule.json"
 
 
 class Pacing:
@@ -21,24 +21,21 @@ class Pacing:
 
     def paced(self, get: Get, site: Site) -> Get:
         def asked(url: str) -> Reply:
-            self.wait_for([site])
+            self.wait_for(site)
             return get(url)
 
         return asked
 
-    def wait_for(self, sites: Sequence[Site]) -> Site:
-        site, free_at = self.reserve(sites)
-        wait = free_at - self.now().timestamp()
+    def wait_for(self, site: Site) -> None:
+        wait = self.reserve(site) - self.now().timestamp()
         if wait > 0:
             self.pause(wait)
-        return site
 
-    def reserve(self, sites: Sequence[Site]) -> tuple[Site, float]:
-        def book(booked: dict[str, float], moment: float) -> tuple[Site, float]:
-            free_at = {site: max(booked.get(site.host, moment), moment) for site in sites}
-            site = min(sites, key=lambda site: (free_at[site], site.interval))
-            booked[site.host] = free_at[site] + site.interval
-            return site, free_at[site]
+    def reserve(self, site: Site) -> float:
+        def book(booked: dict[str, float], moment: float) -> float:
+            free_at = max(booked.get(site.host, moment), moment)
+            booked[site.host] = free_at + site.interval
+            return free_at
 
         return self.change(book)
 
@@ -70,4 +67,4 @@ def believable(content: bytes, moment: float) -> dict[str, float]:
 
 
 def pacing_of(environment: Environment) -> Pacing:
-    return Pacing(environment.home / RECORD, environment.now, environment.pause)
+    return Pacing(environment.cache / RECORD, environment.now, environment.pause)

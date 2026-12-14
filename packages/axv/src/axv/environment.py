@@ -17,3 +17,7 @@ class Environment:
     stderr: TextIO
     get: Callable[[str], Reply]
     pause: Callable[[float], None]
+
+    @property
+    def cache(self) -> Path:
+        return self.home / ".cache" / "axv"

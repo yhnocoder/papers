@@ -9,7 +9,6 @@ from enum import Enum
 from itertools import count
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -18,6 +17,7 @@ from pyarrow import fs
 from axv.catalog.record import Record
 from axv.catalog.text import one_line
 from axv.errors import AxvError
+from axv.files import PARTIAL, partial_beside, replace_with
 
 STATE = "state.json"
 DATA_FOLDER = "data"
@@ -26,7 +26,6 @@ BASE_PATTERN = f"{DATA_FOLDER}/base-<date>.parquet"
 DAY = r"\d{4}-\d{2}-\d{2}"
 DATA_NAMES = re.compile(rf"{DATA_FOLDER}/(base-{DAY}|\d{{4}}-\d{{2}})\.parquet|{DAILY}/{DAY}-[1-9]\d*\.parquet")
 DATA = ".parquet"
-PARTIAL = ".partial"
 
 SCHEMA = pa.schema(
     [
@@ -174,7 +173,7 @@ class Store:
         if path.exists():
             raise StoreError(f"{path} already exists; a data file is never written twice")
         path.parent.mkdir(parents=True, exist_ok=True)
-        partial = path.with_name(f"{path.name}.{uuid4().hex}{PARTIAL}")
+        partial = partial_beside(path)
         try:
             yield partial
             publish(partial, path)
@@ -186,10 +185,7 @@ class Store:
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
     def write_state(self, state: Mapping[str, Any]) -> None:
-        self.folder.mkdir(parents=True, exist_ok=True)
-        partial = self.folder / (STATE + PARTIAL)
-        partial.write_text(state_text(state), encoding="utf-8")
-        partial.replace(self.folder / STATE)
+        replace_with(self.folder / STATE, state_text(state).encode())
 
 
 def is_catalog_entry(entry: Path) -> bool:

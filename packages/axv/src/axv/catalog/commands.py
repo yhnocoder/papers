@@ -8,7 +8,7 @@ from itertools import islice
 from pathlib import Path
 from typing import Any, Protocol
 
-from axv.catalog.config import VARIABLE, find_config, local_directory, read_bucket, read_scope
+from axv.catalog.config import local_directory, read_bucket, read_scope
 from axv.catalog.harvest import harvested
 from axv.catalog.kaggle import SnapshotError, read_snapshot, require_snapshot
 from axv.catalog.oai import Page, pages
@@ -17,6 +17,7 @@ from axv.catalog.record import Record
 from axv.catalog.remote import RemoteStore, open_remote
 from axv.catalog.store import BASE_PATTERN, STATE, Held, Holding, Store, StoreError, base_name, state_text
 from axv.catalog.sync import SyncError, pull_plan, push_plan
+from axv.config import VARIABLE, find_config
 from axv.environment import Environment
 from axv.pacing import pacing_of
 from axv.progress import Say, progress_bar, running_total, status_line

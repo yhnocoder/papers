@@ -7,7 +7,6 @@ class Site:
     interval: float
 
 
-AR5IV_SITE = Site("ar5iv.labs.arxiv.org", 5.0)
 ARXIV_SITE = Site("arxiv.org", 15.0)
 
 OAI_PAGE_TAKES = 7.0

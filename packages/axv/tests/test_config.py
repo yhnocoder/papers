@@ -1,0 +1,157 @@
+import io
+import re
+import tomllib
+from dataclasses import replace
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import pytest
+from support.offline import no_get, no_pause
+
+from axv.catalog.config import Scope, local_directory, read_bucket, read_scope
+from axv.config import ConfigError, find_config
+from axv.environment import Environment
+from axv.papers.config import arxiv_site, cache_folder
+
+FOLDERS = {"catalog": (local_directory, Path("catalog") / "v2026-12-14"), "papers": (cache_folder, Path("papers"))}
+of_each_part = pytest.mark.parametrize("part", FOLDERS)
+EXAMPLE = Path(__file__).parent.parent / "axv.example.toml"
+SHIPPED = Path(__file__).parent.parent.parent.parent / "axv.toml"
+
+
+def folder_of(part, named, config, environment):
+    return FOLDERS[part][0](named, config, environment)
+
+
+def environment(tmp_path, variables=None):
+    return Environment(
+        variables or {},
+        tmp_path / "repo" / "packages" / "axv",
+        tmp_path / "home",
+        lambda: datetime(2026, 12, 14, tzinfo=UTC),
+        io.StringIO(),
+        io.StringIO(),
+        no_get,
+        no_pause,
+    )
+
+
+def placed(tmp_path, *parts):
+    path = tmp_path.joinpath(*parts)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("")
+    return path
+
+
+def test_the_named_file_wins_over_everything_else(tmp_path):
+    named = placed(tmp_path, "elsewhere", "mine.toml")
+    placed(tmp_path, "from-variable.toml")
+    placed(tmp_path, "repo", "packages", "axv", "axv.toml")
+    assert find_config(named, environment(tmp_path, {"AXV_CONFIG": str(tmp_path / "from-variable.toml")})) == named
+
+
+def test_a_named_file_may_be_relative_to_the_working_directory(tmp_path):
+    named = placed(tmp_path, "repo", "packages", "axv", "local.toml")
+    assert find_config(named.relative_to(named.parent), environment(tmp_path)) == named
+
+
+def test_the_variable_wins_over_files_that_are_found(tmp_path):
+    from_variable = placed(tmp_path, "from-variable.toml")
+    placed(tmp_path, "repo", "axv.toml")
+    assert find_config(None, environment(tmp_path, {"AXV_CONFIG": str(from_variable)})) == from_variable
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_a_file_asked_for_by_name_must_exist(tmp_path, named):
+    missing = tmp_path / "missing.toml"
+    placed(tmp_path, "repo", "axv.toml")
+    with pytest.raises(ConfigError, match=re.escape("missing.toml: no such config file")):
+        find_config(missing if named else None, environment(tmp_path, {} if named else {"AXV_CONFIG": str(missing)}))
+
+
+def test_the_nearest_file_at_or_above_the_working_directory_is_used(tmp_path):
+    placed(tmp_path, "axv.toml")
+    nearer = placed(tmp_path, "repo", "axv.toml")
+    placed(tmp_path, "home", ".config", "axv.toml")
+    assert find_config(None, environment(tmp_path)) == nearer
+    nearest = placed(tmp_path, "repo", "packages", "axv", "axv.toml")
+    assert find_config(None, environment(tmp_path)) == nearest
+
+
+def test_the_file_under_the_home_folder_is_the_last_resort(tmp_path):
+    fallback = placed(tmp_path, "home", ".config", "axv.toml")
+    assert find_config(None, environment(tmp_path)) == fallback
+
+
+def test_finding_nothing_says_where_it_looked(tmp_path):
+    with pytest.raises(
+        ConfigError, match=r"no axv.toml in .*packages/axv or any folder above it, nor at .*home/.config/axv.toml; pass --config or set AXV_CONFIG"
+    ):
+        find_config(None, environment(tmp_path))
+
+
+@of_each_part
+def test_the_folder_named_on_the_command_line_wins(tmp_path, part):
+    placed(tmp_path, "repo", "axv.toml").write_text(f'[{part}]\ndir = "data/kept"\n')
+    assert folder_of(part, Path("here"), None, environment(tmp_path)) == tmp_path / "repo" / "packages" / "axv" / "here"
+
+
+@of_each_part
+def test_the_configured_folder_is_relative_to_the_config_file(tmp_path, part):
+    placed(tmp_path, "repo", "axv.toml").write_text(f'[{part}]\ndir = "data/kept"\n')
+    assert folder_of(part, None, None, environment(tmp_path)) == tmp_path / "repo" / "data" / "kept"
+
+
+@of_each_part
+def test_the_configured_folder_may_be_absolute(tmp_path, part):
+    placed(tmp_path, "repo", "axv.toml").write_text(f'[{part}]\ndir = "{tmp_path / "elsewhere"}"\n')
+    assert folder_of(part, None, None, environment(tmp_path)) == tmp_path / "elsewhere"
+
+
+@of_each_part
+@pytest.mark.parametrize("config", [None, "", "[{part}]\ncategories = []\n", "[other]\ndir = 'x'\n"])
+def test_without_a_configured_folder_the_cache_is_used(tmp_path, part, config):
+    if config is not None:
+        placed(tmp_path, "repo", "axv.toml").write_text(config.replace("{part}", part))
+    assert folder_of(part, None, None, environment(tmp_path)) == tmp_path / "home" / ".cache" / "axv" / FOLDERS[part][1]
+
+
+def test_a_folder_configured_for_one_part_is_not_used_for_the_other(tmp_path):
+    placed(tmp_path, "repo", "axv.toml").write_text('[catalog]\ndir = "data/catalog"\n')
+    assert cache_folder(None, None, environment(tmp_path)) == tmp_path / "home" / ".cache" / "axv" / "papers"
+    assert local_directory(None, None, environment(tmp_path)) == tmp_path / "repo" / "data" / "catalog"
+
+
+@of_each_part
+@pytest.mark.parametrize("value", ["3", '""', '"  "', '["a"]'])
+def test_a_configured_folder_that_is_not_a_path_is_refused(tmp_path, part, value):
+    placed(tmp_path, "repo", "axv.toml").write_text(f"[{part}]\ndir = {value}\n")
+    with pytest.raises(ConfigError, match=re.escape(f"axv.toml: [{part}] dir must be a folder path")):
+        folder_of(part, None, None, environment(tmp_path))
+
+
+@of_each_part
+def test_a_config_named_for_its_folder_must_exist(tmp_path, part):
+    with pytest.raises(ConfigError, match=re.escape("missing.toml: no such config file")):
+        folder_of(part, None, tmp_path / "missing.toml", environment(tmp_path))
+
+
+def test_the_example_is_read_as_a_config():
+    assert read_scope(EXAMPLE) == Scope(read_scope(SHIPPED).categories, date(2026, 1, 1))
+    assert read_bucket(EXAMPLE) == "dailypapers-catalog"
+
+
+@of_each_part
+def test_the_example_names_the_folder_that_is_used_when_none_is_configured(tmp_path, part):
+    at_home = replace(environment(tmp_path), home=Path.home())
+    assert folder_of(part, None, EXAMPLE, at_home) == folder_of(part, None, None, at_home)
+
+
+def test_the_example_names_the_interval_that_is_used_when_none_is_configured(tmp_path):
+    assert arxiv_site(EXAMPLE, environment(tmp_path)) == arxiv_site(None, environment(tmp_path))
+
+
+def test_the_example_holds_only_settings_that_axv_reads():
+    settings = tomllib.loads(EXAMPLE.read_text())
+    assert {part: sorted(held) for part, held in settings.items()} == {"catalog": ["categories", "dir", "remote", "start"], "papers": ["dir", "interval"]}
+    assert sorted(settings["catalog"]["remote"]) == ["bucket"]
