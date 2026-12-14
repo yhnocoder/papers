@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Work with arXiv: a catalog of paper metadata, and the full text of single papers"
 requires-python = ">=3.12"
 dependencies = [
+    "duckdb>=2.0.1",
+    "pyarrow>=26.0.1",
     "rich>=15.0.0",
 ]
 
@@ -11,14 +13,16 @@ dependencies = [
 axv = "axv.cli:entry"
 
 [project.optional-dependencies]
-catalog = [
-    "duckdb>=2.0.1",
-    "pyarrow>=26.0.1",
+papers = [
+    "beautifulsoup4>=4.15,<4.16",
+    "lxml>=6.2,<6.3",
+    "markdownify>=1.2.4,<1.3",
+    "pymupdf>=2.2,<2.3",
 ]
 
 [dependency-groups]
 dev = [
-    "axv[catalog]",
+    "axv[papers]",
     "pyarrow-stubs>=20.0.0.20260819",
     "pyright>=1.1.414",
     "pytest>=9.2",
@@ -32,6 +36,7 @@ build-backend = "uv_build"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
+filterwarnings = ["ignore:builtin type .* has no __module__ attribute:DeprecationWarning"]
 
 [tool.pyright]
 include = ["src", "tests"]

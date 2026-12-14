@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
 from urllib.parse import urlencode
@@ -9,6 +9,8 @@ from axv.catalog.raw import UNREADABLE, record_of
 from axv.catalog.record import Record
 from axv.catalog.text import one_line
 from axv.errors import AxvError
+from axv.sites import OAI_SITE
+from axv.web import Get, content_of
 
 OAI = "{http://www.openarchives.org/OAI/2.0/}"
 RAW = "{http://arxiv.org/OAI/arXivRaw/}"
@@ -16,12 +18,9 @@ DOCUMENT = OAI + "OAI-PMH"
 NOTHING_MATCHES = "noRecordsMatch"
 DELETED = "deleted"
 IDENTIFIER_PREFIX = "oai:arXiv.org:"
-ENDPOINT = "https://oaipmh.arxiv.org/oai"
+ENDPOINT = f"https://{OAI_SITE.host}/oai"
 FORMAT = "arXivRaw"
-PAUSE_BETWEEN_PAGES = 3.0
 COMPUTER_SCIENCE = "cs"
-
-Fetch = Callable[[str], bytes]
 
 
 class OaiError(AxvError):
@@ -37,16 +36,15 @@ class Page:
     token: str | None
 
 
-def pages(start: date, scope: Scope, fetch: Fetch, pause: Callable[[float], None]) -> Iterator[Page]:
+def pages(start: date, scope: Scope, get: Get) -> Iterator[Page]:
     query = {"verb": "ListRecords", "metadataPrefix": FORMAT, "from": start.isoformat()}
     if narrowed := requested_set(scope):
         query["set"] = narrowed
     while True:
-        page = read_page(fetch(f"{ENDPOINT}?{urlencode(query)}"), scope)
+        page = read_page(content_of(get(f"{ENDPOINT}?{urlencode(query)}")), scope)
         yield page
         if page.token is None:
             return
-        pause(PAUSE_BETWEEN_PAGES)
         query = {"verb": "ListRecords", "resumptionToken": page.token}
 
 

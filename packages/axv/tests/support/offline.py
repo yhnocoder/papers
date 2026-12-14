@@ -1,6 +1,20 @@
-def no_fetch(url: str) -> bytes:
+import io
+from datetime import UTC, datetime
+
+from axv.environment import Environment
+from axv.web import Reply
+
+NOW = datetime(2026, 12, 14, 9, 30, tzinfo=UTC)
+
+
+def no_get(url: str) -> Reply:
     raise AssertionError(f"unexpected request for {url}")
 
 
 def no_pause(_seconds: float) -> None:
     return None
+
+
+def environment(directory, home, **given):
+    untouched = {"variables": {}, "stdin": io.StringIO(), "stdout": io.StringIO(), "stderr": io.StringIO()}
+    return Environment(directory=directory, home=home, **{**untouched, "now": lambda: NOW, "pause": no_pause, "get": no_get, **given})

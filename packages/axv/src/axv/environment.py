@@ -4,14 +4,21 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
+from axv.web import Reply
 
-@dataclass(frozen=True, slots=True)
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Environment:
     variables: Mapping[str, str]
     directory: Path
     home: Path
-    now: Callable[[], datetime]
+    stdin: TextIO
     stdout: TextIO
     stderr: TextIO
-    fetch: Callable[[str], bytes]
+    now: Callable[[], datetime]
     pause: Callable[[float], None]
+    get: Callable[[str], Reply]
+
+    @property
+    def cache(self) -> Path:
+        return self.home / ".cache" / "axv"
