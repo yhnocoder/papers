@@ -1,0 +1,37 @@
+# Every setting axv reads, with the value it has when left out, or "required".
+#
+# axv uses the first file it finds:
+#   1. the file named by --config
+#   2. the file named by $AXV_CONFIG
+#   3. axv.toml in the working directory, or the nearest one in a folder above it
+#   4. ~/.config/axv.toml
+#
+# A relative dir is relative to the folder of this file. ~ is your home folder.
+
+[catalog]
+
+# Required. A paper belongs to the catalog when at least one of its categories is listed here.
+categories = [
+    "cs.AI", "cs.CL", "cs.LG", "cs.CV", "cs.MM", "cs.GR",
+    "cs.RO", "cs.IR", "cs.DB", "cs.DC", "cs.AR", "cs.PF",
+    "cs.OS", "cs.PL", "cs.NI", "cs.SE", "cs.MA", "cs.CR",
+]
+
+# Required. A paper belongs to the catalog when its first version was submitted on or after this day (UTC).
+# A date without quotes.
+start = 2026-01-01
+
+# Optional. Where the local copy of the catalog is kept. --dir on the command line wins over it.
+dir = "~/.cache/axv/catalog/v2026-12-14"
+
+[catalog.remote]
+
+# Required by pull, push and harvest --remote only. The bucket that holds the catalog.
+# The credentials are never written here; they are read from the environment:
+#   AXV_CATALOG_S3_ENDPOINT, AXV_CATALOG_S3_ACCESS_KEY_ID, AXV_CATALOG_S3_SECRET_ACCESS_KEY
+bucket = "dailypapers-catalog"
+
+[papers]
+
+# Optional. Where the downloaded originals of papers are kept.
+dir = "~/.cache/axv/papers"
