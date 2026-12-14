@@ -1,0 +1,47 @@
+name: catalog harvest
+
+on:
+  schedule:
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catalog-harvest
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  harvest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install uv
+        run: pipx install uv==0.13.9
+      - name: Install axv
+        run: uv sync --project packages/axv --frozen --no-dev --extra catalog
+      - name: Bring the catalog up to date
+        env:
+          AXV_CATALOG_S3_ENDPOINT: ${{ secrets.AXV_CATALOG_S3_ENDPOINT }}
+          AXV_CATALOG_S3_ACCESS_KEY_ID: ${{ secrets.AXV_CATALOG_S3_ACCESS_KEY_ID }}
+          AXV_CATALOG_S3_SECRET_ACCESS_KEY: ${{ secrets.AXV_CATALOG_S3_SECRET_ACCESS_KEY }}
+        run: uv run --project packages/axv --frozen --no-dev --extra catalog axv catalog harvest --remote 2> >(tee "$RUNNER_TEMP/steps.txt" >&2) | tee "$RUNNER_TEMP/result.json"
+      - name: Put the result on the page of the run
+        if: always()
+        run: |
+          if [ -s "$RUNNER_TEMP/result.json" ]; then
+            { echo '```json'; jq . "$RUNNER_TEMP/result.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Put the reason on the page of the run
+        if: failure()
+        run: |
+          reason=$(grep '^axv: ' "$RUNNER_TEMP/steps.txt" 2>/dev/null | tail -n 1 || true)
+          echo "::error title=catalog harvest::${reason:-no reason was given in one line; read the result above and the log of the step that failed}"

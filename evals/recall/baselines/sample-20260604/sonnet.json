@@ -1,0 +1,332 @@
+{
+ "run": "20261211T110737Z",
+ "guideline": "a2bd4c6b8274",
+ "metrics": {
+  "wrongly_dropped": 0.0,
+  "wrongly_passed": 0.045,
+  "interest_match": 0.923,
+  "reason_match": 1.0,
+  "direction_overlap": 0.878,
+  "cannot_judge": 0
+ },
+ "judged": [
+  {
+   "id": "2606.05688",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "efficiency"
+   ],
+   "why": "面向 MoE 大模型的量化方法，降低部署成本，换成任意 MoE 模型都成立"
+  },
+  {
+   "id": "2606.05421",
+   "interest": "unsure",
+   "reason": "impact",
+   "directions": [
+    "behavior"
+   ],
+   "why": "测的是翻译中文本复杂度的变化，属于行为发现，但摘要看不出这一发现对训练或使用模型有什么启示，结论面向语言教学内容"
+  },
+  {
+   "id": "2606.05471",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "改进的是视觉概念瓶颈类模型，不是大模型，也不是检索与推荐，不满足条件一"
+  },
+  {
+   "id": "2606.05564",
+   "interest": "no",
+   "reason": "domain_specific",
+   "directions": [],
+   "why": "是一次高校招生评审的应用部署，换掉这个场景就没有贡献，受益的是教育机构，不满足条件二"
+  },
+  {
+   "id": "2606.05816",
+   "interest": "no",
+   "reason": "direction_exclusion",
+   "directions": [],
+   "why": "是针对某一类内容（儿童手绘风格）的 LoRA 微调与提示翻译，不改变生成模型的设计与训练，属于模型方向的「不要」"
+  },
+  {
+   "id": "2606.06407",
+   "interest": "no",
+   "reason": "domain_specific",
+   "directions": [],
+   "why": "方法围绕放射科的跨时间、跨病例对比设计，换掉医疗影像就不成立，不满足条件二"
+  },
+  {
+   "id": "2606.05778",
+   "interest": "no",
+   "reason": "direction_exclusion",
+   "directions": [],
+   "why": "贡献在图像美学评估这一传统视觉任务，进展体现在任务指标上，属于模型方向的「不要」"
+  },
+  {
+   "id": "2606.05894",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "agent"
+   ],
+   "why": "提出 Agent 记忆机制，保留证据的策略不依赖具体任务，属于 Agent 方向且通用"
+  },
+  {
+   "id": "2606.06106",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "改进的是网站链接优化，对象是网页图上的 GNN，不是大模型，也不是检索与推荐技术本身，不满足条件一"
+  },
+  {
+   "id": "2606.05833",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "model"
+   ],
+   "why": "改进多模态大模型的训练方法，几何目标蒸馏不依赖特定任务，属于模型方向"
+  },
+  {
+   "id": "2606.06178",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "efficiency"
+   ],
+   "why": "多模型路由属于推理服务，方法对任意可路由的模型集合成立"
+  },
+  {
+   "id": "2606.06133",
+   "interest": "no",
+   "reason": "domain_specific",
+   "directions": [],
+   "why": "针对 TLA+ 这一形式化规约语言设计，奖励来自 TLC 检查，换掉场景就不成立，属于芯片与形式化验证类场景，不满足条件二"
+  },
+  {
+   "id": "2606.05308",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "retrieval"
+   ],
+   "why": "改进的是排序评估方法，把 LLM 评审与人工标注结合并给出统计保证，属于检索与推荐方向，方法不依赖具体业务"
+  },
+  {
+   "id": "2606.06477",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "model"
+   ],
+   "why": "改进扩散与 flow 生成模型的结构设计，对多种架构有效，不依赖特定内容或条件"
+  },
+  {
+   "id": "2606.05376",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "model"
+   ],
+   "why": "是大模型的强化学习后训练方法，利用标注分歧作为信息，方法可换到其他存在标注歧义的任务"
+  },
+  {
+   "id": "2606.05871",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "是概率密度融合的理论研究，对象不是大模型，也不是检索与推荐，属于不确定性管理，不满足条件一"
+  },
+  {
+   "id": "2606.05602",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "改进的是人机协作中的辅助决策系统，对象不是大模型或围绕它的系统，也不是检索与推荐，不满足条件一"
+  },
+  {
+   "id": "2606.05403",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "behavior"
+   ],
+   "why": "是对模型使用方式有直接启示的行为发现，并有机制分析，在多个模型和领域上复现"
+  },
+  {
+   "id": "2606.05852",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "model"
+   ],
+   "why": "是音频通用生成模型的结构设计，把语音与歌声放进一个模型，属于模型方向"
+  },
+  {
+   "id": "2606.06096",
+   "interest": "unsure",
+   "reason": "target",
+   "directions": [
+    "model"
+   ],
+   "why": "是通用的策略梯度估计方法，有大模型数学后训练的实验，但摘要看不出大模型后训练是主要对象还是只是其中一个任务"
+  },
+  {
+   "id": "2606.05597",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "efficiency",
+    "agent",
+    "model"
+   ],
+   "why": "既提升了训练吞吐，又修正了多步 GRPO 的归一化，网页是 Agent 的主要环境，不算单一任务"
+  },
+  {
+   "id": "2606.06311",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "改进的是船舶轨迹预测的时序模型，不是大模型或检索与推荐，不满足条件一"
+  },
+  {
+   "id": "2606.06272",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "是 GFlowNet 与最优传输的理论联系，对象不是大模型，不满足条件一"
+  },
+  {
+   "id": "2606.05563",
+   "interest": "no",
+   "reason": "task_specific",
+   "directions": [
+    "behavior"
+   ],
+   "why": "衡量的是调解纠纷这一具体对话任务的能力，换成其他任务这套场景和评分就不再有意义"
+  },
+  {
+   "id": "2606.05662",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "是数据分析查询编排的数据库系统，对象不是大模型或检索与推荐，不满足条件一"
+  },
+  {
+   "id": "2606.06183",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "改进的是零资源语音处理里的传统评测指标，对象不是大模型或检索与推荐，不满足条件一"
+  },
+  {
+   "id": "2606.05951",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "efficiency"
+   ],
+   "why": "NVSHMEM 是大模型训练推理所依赖的通用通信库，分析它属于效率方向"
+  },
+  {
+   "id": "2606.05523",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "针对改写式越狱的攻击与防御方法，在多种攻击族上验证了迁移"
+  },
+  {
+   "id": "2606.06159",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "改进的是脉冲神经网络的片上学习硬件，对象不是大模型，属于芯片与硬件，不满足条件一"
+  },
+  {
+   "id": "2606.05843",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "behavior",
+    "efficiency"
+   ],
+   "why": "是解释模型具体结构从何而来的机制分析，并有因果干预和加速实验，在多个模型规模上验证"
+  },
+  {
+   "id": "2606.05669",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "是仓储机器人的路径规划与运筹问题，对象不是大模型，不满足条件一"
+  },
+  {
+   "id": "2606.06003",
+   "interest": "unsure",
+   "reason": "generality",
+   "directions": [
+    "retrieval",
+    "agent"
+   ],
+   "why": "涉及图增强 RAG 与工具算子，但只在航空供应链的小型知识图谱上验证，摘要看不出结论是否依赖该场景"
+  },
+  {
+   "id": "2606.06088",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "评测的是语言识别系统，对象不是大模型，也不是检索与推荐，不满足条件一"
+  },
+  {
+   "id": "2606.05919",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "是统计估计与因果推断中的优化算法，对象不是大模型，不满足条件一"
+  },
+  {
+   "id": "2606.05698",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "efficiency",
+    "behavior"
+   ],
+   "why": "发现文档 LoRA 在上下文被压缩时才有价值，对使用参数化检索增强与 KV 压缩有直接启示"
+  },
+  {
+   "id": "2606.06227",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "研究的是物理系统控制中的强化学习奖励设计，对象不是大模型，不满足条件一"
+  },
+  {
+   "id": "2606.05649",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "改进的是运筹中的随机规划场景生成，对象不是大模型，不满足条件一"
+  },
+  {
+   "id": "2606.06218",
+   "interest": "no",
+   "reason": "domain_specific",
+   "directions": [],
+   "why": "方法围绕机械臂力矩接口和动力学差异设计，换掉机器人场景就不成立，不满足条件二"
+  },
+  {
+   "id": "2606.06223",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "agent",
+    "behavior"
+   ],
+   "why": "是对 Agent 行为的内部监控与可控性方法，在两个不同环境上验证，结论对 Agent 监控有直接启示"
+  }
+ ]
+}

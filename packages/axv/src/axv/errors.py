@@ -1,0 +1,2 @@
+class AxvError(Exception):
+    pass

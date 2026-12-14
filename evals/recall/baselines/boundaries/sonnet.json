@@ -1,0 +1,402 @@
+{
+ "run": "20261211T111019Z",
+ "guideline": "a2bd4c6b8274",
+ "metrics": {
+  "wrongly_dropped": 0.107,
+  "wrongly_passed": 0.056,
+  "interest_match": 0.848,
+  "reason_match": 0.923,
+  "direction_overlap": 0.976,
+  "cannot_judge": 0
+ },
+ "judged": [
+  {
+   "id": "2606.06443",
+   "interest": "no",
+   "reason": "social_study",
+   "directions": [],
+   "why": "用模型模拟网络用户来研究社会现象，结论关于模拟社交用户的可靠性，属于条件三的社会层面，不是用户模拟中为训练评估产出标注的主题"
+  },
+  {
+   "id": "2606.05391",
+   "interest": "no",
+   "reason": "excluded_topic",
+   "directions": [],
+   "why": "访谈 17 名开发者的用户研究，去掉用户研究后什么也不剩"
+  },
+  {
+   "id": "2606.06320",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "model"
+   ],
+   "why": "提出通用的知识遗忘训练方法，属于模型方向的后训练"
+  },
+  {
+   "id": "2606.06055",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "agent",
+    "safety"
+   ],
+   "why": "评测 Agent 记忆机制对敏感信息的使用边界，涉及记忆与隐私，对设计记忆系统有启示"
+  },
+  {
+   "id": "2606.06545",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "agent",
+    "safety"
+   ],
+   "why": "涉及 Agent 运行框架、多 Agent 分工与权限执行约束，属于 Agent 和安全方向"
+  },
+  {
+   "id": "2606.05339",
+   "interest": "no",
+   "reason": "excluded_topic",
+   "directions": [],
+   "why": "用软件工程实证方法研究 MCP 服务器这类大模型工具软件的故障，属于明确不看的基础设施软件工程实证研究"
+  },
+  {
+   "id": "2606.05433",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "贡献是服务于监管合规的密码学证明系统，改进的对象是审计与治理机制，不是大模型的训练、推理方法，不满足条件一"
+  },
+  {
+   "id": "2606.05566",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "给大模型输入把关的护栏系统，针对提示注入与越狱，方法通用"
+  },
+  {
+   "id": "2606.05608",
+   "interest": "no",
+   "reason": "excluded_topic",
+   "directions": [],
+   "why": "主要是论证判断和描绘前景的观点文章，不提出方法也不报告新发现，属于观点和愿景类"
+  },
+  {
+   "id": "2606.05609",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "针对大模型的越狱攻击，位置搜索机制可插入任意优化类攻击，通用"
+  },
+  {
+   "id": "2606.05614",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "针对对齐大模型的越狱攻击与机制分析，在多种模型上验证"
+  },
+  {
+   "id": "2606.05647",
+   "interest": "no",
+   "reason": "excluded_topic",
+   "directions": [],
+   "why": "核心是 100 多名参与者的用户研究，研究人怎样监督 Agent，去掉用户研究剩下的只是实验设计，属于用户研究"
+  },
+  {
+   "id": "2606.05678",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "改进对象是语音识别（ASR）模型的对抗攻击，不是大模型，也不属于检索推荐，不满足条件一"
+  },
+  {
+   "id": "2606.05725",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "针对大模型 API 的模型窃取检测，属于安全方向，方法通用"
+  },
+  {
+   "id": "2606.05743",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "agent"
+   ],
+   "why": "给大模型和 Agent 把关的护栏，同时涉及记忆机制，方法通用"
+  },
+  {
+   "id": "2606.05787",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "retrieval"
+   ],
+   "why": "RAG 知识库的水印与版权保护，属于安全方向，并涉及检索增强生成的系统一侧"
+  },
+  {
+   "id": "2606.05946",
+   "interest": "no",
+   "reason": "social_study",
+   "directions": [],
+   "why": "结论是法律合规与政策层面的问题，对象是泛指的机器学习模型而非训练或使用方法，属于条件三的社会层面"
+  },
+  {
+   "id": "2606.05958",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "针对激活 steering 流程的投毒攻击与防御，属于大模型安全"
+  },
+  {
+   "id": "2606.06004",
+   "interest": "no",
+   "reason": "social_study",
+   "directions": [],
+   "why": "概念性指南，讨论方言消失、文化保存等社会问题，不回答模型怎么训练或使用，属于条件三的社会层面"
+  },
+  {
+   "id": "2606.06037",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "针对音频大模型的越狱安全评测，覆盖多语种，属于安全相关评测基准"
+  },
+  {
+   "id": "2606.06140",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "agent"
+   ],
+   "why": "针对图像安全分类器的攻击方法，属于安全方向判例中的要"
+  },
+  {
+   "id": "2606.06186",
+   "interest": "unsure",
+   "reason": "target",
+   "directions": [
+    "safety"
+   ],
+   "why": "对多模态模型 CLIP 的对抗防御，但摘要只在零样本分类上验证，看不出是否适用于生成式多模态大模型"
+  },
+  {
+   "id": "2606.06244",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "针对大模型过度信任上下文的攻击框架，并探索防御，属于安全方向"
+  },
+  {
+   "id": "2606.06286",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "behavior"
+   ],
+   "why": "训练数据泄露的评测，并给出非对抗条件下的记忆行为发现，在预训练模型上验证"
+  },
+  {
+   "id": "2606.06387",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "agent"
+   ],
+   "why": "针对 Agent 工具接口的攻击与防御建议，属于安全方向"
+  },
+  {
+   "id": "2606.06460",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "agent",
+    "safety"
+   ],
+   "why": "评测 Agent 行为可控性与执行约束，覆盖多种模型与协议"
+  },
+  {
+   "id": "2606.05805",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "agent"
+   ],
+   "why": "护栏与 Agent 规划结合的闭环机制，属于安全与 Agent 方向"
+  },
+  {
+   "id": "2606.05567",
+   "interest": "no",
+   "reason": "domain_specific",
+   "directions": [],
+   "why": "方法围绕渗透测试与 Windows 攻防场景设计，换掉网络安全这个场景就不成立，不满足条件二"
+  },
+  {
+   "id": "2606.05679",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "贡献是数据库的查询改写与溯源策略执行系统，改进对象是数据库而不是大模型，不满足条件一"
+  },
+  {
+   "id": "2606.06563",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "讨论的是软件测试这一软件工程实践，且文献跨越 2000 年以来的非大模型技术，改进对象不是大模型，不满足条件一"
+  },
+  {
+   "id": "2606.06047",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "针对语音翻译系统的质量估计任务，改进对象是翻译系统的评估而不是大模型本身，不满足条件一"
+  },
+  {
+   "id": "2606.05444",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "改进对象是指代消解这一传统 NLP 任务的 BERT 类模型，不是大模型也不属于检索推荐，不满足条件一"
+  },
+  {
+   "id": "2606.06266",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "other"
+   ],
+   "why": "让模型扮演不同人群代替真人产出标注，属于用户模拟主题，按主题说明判断"
+  },
+  {
+   "id": "2606.05972",
+   "interest": "unsure",
+   "reason": "impact",
+   "directions": [
+    "behavior"
+   ],
+   "why": "属于大模型可解释性方法，但摘要看不出是否改变了训练或使用模型的做法，还是只改进解释工具"
+  },
+  {
+   "id": "2606.06267",
+   "interest": "no",
+   "reason": "direction_exclusion",
+   "directions": [],
+   "why": "研究如何评估与解读电路发现这一解释工具本身，属于行为方向「不要」中改进解释工具的方法论研究，且只在小模型简单任务上做"
+  },
+  {
+   "id": "2606.05486",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "behavior"
+   ],
+   "why": "定位提示歧义来解决实际使用提示的问题，属于用解释工具解决使用问题的例外"
+  },
+  {
+   "id": "2606.05328",
+   "interest": "unsure",
+   "reason": "impact",
+   "directions": [
+    "behavior"
+   ],
+   "why": "对预训练视频生成模型的机制分析，但摘要看不出这一发现对训练或使用生成模型有什么启示"
+  },
+  {
+   "id": "2606.06249",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "model"
+   ],
+   "why": "提出多模态 Transformer 的注意力结构改进，通用于任意模态数量"
+  },
+  {
+   "id": "2606.05652",
+   "interest": "unsure",
+   "reason": "target",
+   "directions": [
+    "model"
+   ],
+   "why": "涉及扩散模型的分层调制，但摘要看不出是通用生成模型的改进，还是只针对某类控制条件的应用层方法"
+  },
+  {
+   "id": "2606.05400",
+   "interest": "no",
+   "reason": "domain_specific",
+   "directions": [],
+   "why": "框架围绕 Lean 蓝图与证明 DAG 设计，属于形式化证明与数学这一场景，换掉后方法不成立，不满足条件二"
+  },
+  {
+   "id": "2606.05734",
+   "interest": "no",
+   "reason": "social_study",
+   "directions": [],
+   "why": "研究的是模型表达情感、自我意识等主观体验，结论是关于模型类人特性，属于条件三的价值倾向与主观体验"
+  },
+  {
+   "id": "2606.06254",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "efficiency"
+   ],
+   "why": "提出针对大模型的结构化剪枝框架，属于效率方向，恶意代码变异只是验证场景"
+  },
+  {
+   "id": "2606.05748",
+   "interest": "no",
+   "reason": "direction_exclusion",
+   "directions": [],
+   "why": "按平台自身审核策略训练的视频审核模型，是为某个平台搭建审核业务，属于安全方向「不要」的判例"
+  },
+  {
+   "id": "2606.05570",
+   "interest": "no",
+   "reason": "task_specific",
+   "directions": [
+    "behavior",
+    "agent"
+   ],
+   "why": "基准的 199 个任务全部来自同一个张量框架代码库，衡量的东西只存在于这一个工具里"
+  },
+  {
+   "id": "2608.18082",
+   "interest": "no",
+   "reason": "task_specific",
+   "directions": [
+    "behavior"
+   ],
+   "why": "基准衡量的是小说摘要这一个任务里的幻觉，数据只来自小说，属于第二步的不够通用"
+  },
+  {
+   "id": "2606.05931",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "retrieval"
+   ],
+   "why": "在说话人和人脸得分之上做融合的人物检索，属于检索方向判例中的要"
+  }
+ ]
+}

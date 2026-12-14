@@ -1,0 +1,407 @@
+{
+ "run": "20261211T111020Z",
+ "guideline": "a2bd4c6b8274",
+ "metrics": {
+  "wrongly_dropped": 0.0,
+  "wrongly_passed": 0.056,
+  "interest_match": 0.87,
+  "reason_match": 1.0,
+  "direction_overlap": 0.889,
+  "cannot_judge": 2
+ },
+ "judged": [
+  {
+   "id": "2606.06443",
+   "interest": "cannot_judge",
+   "reason": "unclear",
+   "directions": [],
+   "why": "「用户模拟」的说明把模拟人群研究社会现象的论文交给条件三，但这篇的结论是模型作为社会模拟代理的可靠性，既不是怎样训练使用模型的通用结论，也不是对社会的影响，条件三的界限对它没有说清"
+  },
+  {
+   "id": "2606.05391",
+   "interest": "no",
+   "reason": "excluded_topic",
+   "directions": [],
+   "why": "贡献全部来自对开发者的访谈，去掉用户研究后没有剩下的机制或测量，属于明确不看的用户研究"
+  },
+  {
+   "id": "2606.06320",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "model",
+    "safety"
+   ],
+   "why": "提出通用的大模型知识遗忘训练方法，不依赖特定任务"
+  },
+  {
+   "id": "2606.06055",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "agent",
+    "safety",
+    "behavior"
+   ],
+   "why": "评测的是 Agent 记忆机制中存储、检索与使用边界这一通用问题，结论对记忆系统设计有启示"
+  },
+  {
+   "id": "2606.06545",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "agent",
+    "safety"
+   ],
+   "why": "提出 Agent 运行框架中的能力检索、权限隔离与执行约束机制，企业场景不依赖特定行业"
+  },
+  {
+   "id": "2606.05339",
+   "interest": "no",
+   "reason": "excluded_topic",
+   "directions": [],
+   "why": "用仓库挖掘和开发者问卷研究 MCP 服务器软件本身的故障，属于明确不看的大模型基础设施软件工程实证研究"
+  },
+  {
+   "id": "2606.05433",
+   "interest": "no",
+   "reason": "social_study",
+   "directions": [],
+   "why": "方案的目的是让监管方核验训练算力，结论落在算力上限等治理制度的比较上，回答的是政策问题而不是怎样训练或使用模型"
+  },
+  {
+   "id": "2606.05566",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "为大模型输入把关的护栏模型，属于安全方向，方法不依赖特定场景"
+  },
+  {
+   "id": "2606.05608",
+   "interest": "no",
+   "reason": "excluded_topic",
+   "directions": [],
+   "why": "论证一个判断并描绘前景，不提出方法也不报告新发现，属于明确不看的观点和愿景类文章"
+  },
+  {
+   "id": "2606.05609",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "针对大模型的通用越狱攻击方法，可接入任何基于优化的攻击"
+  },
+  {
+   "id": "2606.05614",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "behavior"
+   ],
+   "why": "揭示对齐训练带来的新攻击面并用强化学习干预验证因果，对对齐做法有直接启示"
+  },
+  {
+   "id": "2606.05647",
+   "interest": "no",
+   "reason": "excluded_topic",
+   "directions": [],
+   "why": "核心是观察人在长时协作中能否发现破坏的用户研究，监控器也只是作为实验条件测人的表现，去掉用户研究后不剩独立的机制"
+  },
+  {
+   "id": "2606.05678",
+   "interest": "no",
+   "reason": "direction_exclusion",
+   "directions": [],
+   "why": "攻击对象和评测指标都是语音识别这一传统任务（WER），落在模型方向「不要」的传统语音任务里"
+  },
+  {
+   "id": "2606.05725",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "针对大模型 API 模型窃取的通用检测方法，属于安全方向"
+  },
+  {
+   "id": "2606.05743",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "agent"
+   ],
+   "why": "免训练、可演化的大模型与 Agent 护栏机制，属于安全方向，方法通用"
+  },
+  {
+   "id": "2606.05787",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "retrieval"
+   ],
+   "why": "面向 RAG 数据库的版权保护与溯源方法，属于安全与检索方向"
+  },
+  {
+   "id": "2606.05946",
+   "interest": "no",
+   "reason": "social_study",
+   "directions": [],
+   "why": "结论是法律要求在机器学习中难以落实、供应链缺乏透明度，回答的是法规与合规问题而不是怎样训练或使用模型"
+  },
+  {
+   "id": "2606.05958",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "揭示激活引导这一通用使用方法的投毒攻击面并给出防御，属于安全方向"
+  },
+  {
+   "id": "2606.06004",
+   "interest": "no",
+   "reason": "social_study",
+   "directions": [],
+   "why": "关注的是大模型对方言多样性和社区主权的影响，并给出社区层面的准则，结论关于对语言社群的影响"
+  },
+  {
+   "id": "2606.06037",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "评测音频大模型在多语种和语码混合语音下的越狱脆弱性，属于安全评测，不依赖单一语种"
+  },
+  {
+   "id": "2606.06140",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety"
+   ],
+   "why": "针对图像安全分类器的攻击方法，正是安全方向判例中要的一侧"
+  },
+  {
+   "id": "2606.06186",
+   "interest": "cannot_judge",
+   "reason": "conflict",
+   "directions": [
+    "safety"
+   ],
+   "why": "安全方向收针对预训练多模态模型的防御，但改进体现为零样本分类准确率，又落在模型方向「不要」的视觉分类任务；例外只说通用多模态大模型，没说 CLIP 这类模型的对抗防御算哪边"
+  },
+  {
+   "id": "2606.06244",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "behavior"
+   ],
+   "why": "针对大模型过度信任外部上下文的攻击与防御，属于安全方向"
+  },
+  {
+   "id": "2606.06286",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "behavior"
+   ],
+   "why": "训练数据泄露的评测方法和发现，对去重和持续预训练做法有启示"
+  },
+  {
+   "id": "2606.06387",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "agent"
+   ],
+   "why": "针对 Agent 工具接口的新攻击面，网页操作是 Agent 的主要环境，属于安全方向"
+  },
+  {
+   "id": "2606.06460",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "agent",
+    "safety"
+   ],
+   "why": "研究 Agent 的执行约束机制并测量多个模型的遵从行为，结论对 Agent 运行框架设计有启示"
+  },
+  {
+   "id": "2606.05805",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "safety",
+    "agent"
+   ],
+   "why": "通用的 Agent 护栏与规划闭环机制，属于安全与 Agent 方向"
+  },
+  {
+   "id": "2606.05567",
+   "interest": "no",
+   "reason": "domain_specific",
+   "directions": [],
+   "why": "方法围绕渗透测试的攻防流程和威胁情报报告设计，换掉网络安全场景后不成立，不满足条件二"
+  },
+  {
+   "id": "2606.05679",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "改进对象是 DBMS 的查询改写与溯源策略执行，换成非 Agent 生成的查询照样成立，属于数据库领域，不满足条件一"
+  },
+  {
+   "id": "2606.06563",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "梳理的对象是软件测试这一软件工程实践中的需求到测试生成技术，多数并非大模型，改进对象不是大模型"
+  },
+  {
+   "id": "2606.06047",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "贡献是语音翻译系统的质量估计任务与数据，改进对象是语音翻译这一专门任务的评测，不是大模型"
+  },
+  {
+   "id": "2606.05444",
+   "interest": "no",
+   "reason": "not_llm_or_retrieval",
+   "directions": [],
+   "why": "改进的是基于 BERT 的共指消解这一传统 NLP 任务，对象不是大模型也不属于检索推荐"
+  },
+  {
+   "id": "2606.06266",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "other"
+   ],
+   "why": "让模型扮演某类人群产出标注以代替真人，落在「用户模拟」主题的说明之内"
+  },
+  {
+   "id": "2606.05972",
+   "interest": "no",
+   "reason": "direction_exclusion",
+   "directions": [],
+   "why": "贡献是一种新的大模型解释工具，摘要没有用它解决实际的训练或使用问题，落在行为方向「不要」的解释工具方法论"
+  },
+  {
+   "id": "2606.06267",
+   "interest": "no",
+   "reason": "direction_exclusion",
+   "directions": [],
+   "why": "结论用于改进回路发现方法及其评测，受益的是做可解释性研究的人，落在行为方向「不要」的解释工具方法论"
+  },
+  {
+   "id": "2606.05486",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "behavior",
+    "model"
+   ],
+   "why": "用可解释性工具解决了识别提示歧义这一实际使用问题，符合解释工具条目的例外"
+  },
+  {
+   "id": "2606.05328",
+   "interest": "unsure",
+   "reason": "impact",
+   "directions": [
+    "behavior"
+   ],
+   "why": "是对视频生成模型内部表示的发现，属于行为方向，但摘要没有说明它对训练或使用视频模型有什么启示"
+  },
+  {
+   "id": "2606.06249",
+   "interest": "unsure",
+   "reason": "target",
+   "directions": [
+    "model"
+   ],
+   "why": "新的多模态注意力结构可能属于模型方向，但摘要看不出是否用于预训练多模态大模型"
+  },
+  {
+   "id": "2606.05652",
+   "interest": "unsure",
+   "reason": "target",
+   "directions": [
+    "model"
+   ],
+   "why": "改进生成模型的条件生成训练，但摘要看不出是否面向通用的大规模生成模型"
+  },
+  {
+   "id": "2606.05400",
+   "interest": "no",
+   "reason": "domain_specific",
+   "directions": [],
+   "why": "核心抽象是兼作证明骨架的 Lean 文件，协调流程围绕证明 DAG 设计，换掉数学形式化场景后不成立，不满足条件二"
+  },
+  {
+   "id": "2606.05734",
+   "interest": "unsure",
+   "reason": "impact",
+   "directions": [
+    "model",
+    "behavior"
+   ],
+   "why": "题材是模型的主观体验，按条件三要看结论落在哪边；摘要只列出了对谄媚、偏见、真实性的影响，看不出这些结论对训练有何启示"
+  },
+  {
+   "id": "2606.06254",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "efficiency"
+   ],
+   "why": "剪枝方法本身通用，恶意代码变异只是评测动机，换成其他代码任务照样能用"
+  },
+  {
+   "id": "2606.05748",
+   "interest": "no",
+   "reason": "domain_specific",
+   "directions": [],
+   "why": "按平台自身审核规则构建训练数据和审核系统，正是安全方向判例中不要的一侧，受益的是该平台审核业务"
+  },
+  {
+   "id": "2606.05570",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "agent",
+    "behavior"
+   ],
+   "why": "编程是 Agent 主要环境，任务覆盖格式、优化、IR、调度等多类改动，衡量的是仓库级编码能力而非某一款软件的操作"
+  },
+  {
+   "id": "2608.18082",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "behavior"
+   ],
+   "why": "衡量长上下文下的幻觉及其随长度的变化，小说只是数据来源，属于行为与评测方向"
+  },
+  {
+   "id": "2606.05931",
+   "interest": "want",
+   "reason": null,
+   "directions": [
+    "retrieval"
+   ],
+   "why": "在识别得分之上改进检索融合，正是检索方向判例中要的一侧"
+  }
+ ]
+}

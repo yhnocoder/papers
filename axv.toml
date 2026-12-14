@@ -1,0 +1,10 @@
+[catalog]
+categories = [
+    "cs.AI", "cs.CL", "cs.LG", "cs.CV", "cs.MM", "cs.GR",
+    "cs.RO", "cs.IR", "cs.DB", "cs.DC", "cs.AR", "cs.PF",
+    "cs.OS", "cs.PL", "cs.NI", "cs.SE", "cs.MA", "cs.CR",
+]
+start = 2026-01-01
+
+[catalog.remote]
+bucket = "dailypapers-catalog"
