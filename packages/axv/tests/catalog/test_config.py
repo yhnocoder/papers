@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from support.offline import no_fetch, no_pause
+from support.offline import no_get, no_pause
 
 from axv.catalog.config import ConfigError, Scope, find_config, local_directory, read_bucket, read_scope
 from axv.environment import Environment
@@ -71,7 +71,7 @@ def environment(tmp_path, variables=None):
         lambda: datetime(2026, 12, 14, tzinfo=UTC),
         io.StringIO(),
         io.StringIO(),
-        no_fetch,
+        no_get,
         no_pause,
     )
 

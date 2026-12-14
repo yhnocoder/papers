@@ -1,5 +1,6 @@
 import re
 from datetime import UTC, date, datetime
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -8,6 +9,7 @@ from support.oai_pages import FIRST, SECOND, page, record
 from axv.catalog.config import Scope
 from axv.catalog.oai import ENDPOINT, OaiError, pages, read_page, requested_set
 from axv.catalog.record import Record
+from axv.web import Reply, WebError
 
 SCOPE = Scope(frozenset({"cs.LG", "cs.CL"}), date(2026, 1, 1))
 
@@ -121,16 +123,13 @@ class Server:
     def __init__(self, *responses):
         self.responses = list(responses)
         self.requests = []
-        self.pauses = []
 
-    def fetch(self, url):
+    def get(self, url):
         split = urlsplit(url)
         assert f"{split.scheme}://{split.netloc}{split.path}" == ENDPOINT
         self.requests.append({name: values[0] for name, values in parse_qs(split.query, strict_parsing=True).items()})
-        return self.responses.pop(0)
-
-    def pause(self, seconds):
-        self.pauses.append((len(self.requests), seconds))
+        answer = self.responses.pop(0)
+        return answer if isinstance(answer, Reply) else Reply(url, 200, answer)
 
 
 LATER = '<resumptionToken expirationDate="2026-12-16T00:00:00Z">verb%3DListRecords%26from%3D2026-12-14%26skip%3D1300</resumptionToken>'
@@ -138,23 +137,30 @@ LATER = '<resumptionToken expirationDate="2026-12-16T00:00:00Z">verb%3DListRecor
 
 def test_pages_are_requested_from_a_day_onwards_until_no_token_is_left():
     server = Server(page(record("2606.01230"), following=LATER), page(record("2606.01231"), following=LATER), page(record("2606.01232")))
-    read = list(pages(date(2026, 12, 14), SCOPE, server.fetch, server.pause))
+    read = list(pages(date(2026, 12, 14), SCOPE, server.get))
     assert [[kept.id for kept in each.records] for each in read] == [["2606.01230"], ["2606.01231"], ["2606.01232"]]
     resumed = {"verb": "ListRecords", "resumptionToken": "verb%3DListRecords%26from%3D2026-12-14%26skip%3D1300"}
     assert server.requests == [{"verb": "ListRecords", "metadataPrefix": "arXivRaw", "from": "2026-12-14", "set": "cs"}, resumed, resumed]
-    assert server.pauses == [(1, 3.0), (2, 3.0)]
 
 
-def test_a_single_page_is_one_request_without_a_pause():
+def test_a_single_page_is_one_request():
     server = Server(page(following="", error='<error code="noRecordsMatch">No records match</error>'))
-    assert [each.seen for each in pages(date(2026, 12, 14), SCOPE, server.fetch, server.pause)] == [0]
-    assert (len(server.requests), server.pauses) == (1, [])
+    assert [each.seen for each in pages(date(2026, 12, 14), SCOPE, server.get)] == [0]
+    assert len(server.requests) == 1
 
 
 def test_nothing_more_is_requested_after_a_page_that_cannot_be_read():
     server = Server(page(record(), following=LATER), b"<html>Rate exceeded</html>", page(record()))
     with pytest.raises(OaiError):
-        list(pages(date(2026, 12, 14), SCOPE, server.fetch, server.pause))
+        list(pages(date(2026, 12, 14), SCOPE, server.get))
+    assert len(server.requests) == 2
+
+
+@pytest.mark.parametrize("status", [301, 403, 429, 503])
+def test_nothing_more_is_requested_after_an_answer_that_is_not_the_page(status):
+    server = Server(page(record(), following=LATER), Reply(ENDPOINT, status), page(record()))
+    with pytest.raises(WebError, match=rf"^oaipmh\.arxiv\.org answered {status}; nothing more is requested in this run$"):
+        list(pages(date(2026, 12, 14), SCOPE, server.get))
     assert len(server.requests) == 2
 
 
@@ -162,5 +168,105 @@ def test_only_computer_science_is_requested_while_every_category_belongs_to_it()
     assert requested_set(Scope(frozenset({"cs.LG", "cs.CL"}), date(2026, 1, 1))) == "cs"
     assert requested_set(Scope(frozenset({"cs.LG", "stat.ML"}), date(2026, 1, 1))) is None
     server = Server(page(record()))
-    list(pages(date(2026, 12, 14), Scope(frozenset({"cs.LG", "stat.ML"}), date(2026, 1, 1)), server.fetch, server.pause))
+    list(pages(date(2026, 12, 14), Scope(frozenset({"cs.LG", "stat.ML"}), date(2026, 1, 1)), server.get))
     assert server.requests == [{"verb": "ListRecords", "metadataPrefix": "arXivRaw", "from": "2026-12-14"}]
+
+
+SERVED = Path(__file__).parent.parent / "fixtures" / "oai" / "page.xml"
+CONFIGURED = "cs.AI cs.CL cs.LG cs.CV cs.MM cs.GR cs.RO cs.IR cs.DB cs.DC cs.AR cs.PF cs.OS cs.PL cs.NI cs.SE cs.MA cs.CR"
+SERVED_SCOPE = Scope(frozenset(CONFIGURED.split()), date(2026, 1, 1))
+
+
+def served():
+    read = read_page(SERVED.read_bytes(), SERVED_SCOPE)
+    return read, {kept.id: kept for kept in read.records}
+
+
+def test_a_page_as_arxiv_served_it_is_read_without_a_record_left_unread():
+    read, _rows = served()
+    assert (read.seen, read.deleted, read.invalid, read.token) == (27, 0, {}, None)
+    assert [(kept.id, kept.version) for kept in read.records] == [
+        ("2602.13214", 2),
+        ("2603.11257", 3),
+        ("2603.24549", 3),
+        ("2605.14634", 4),
+        ("2606.23531", 5),
+        ("2607.25968", 2),
+        ("2609.20304", 2),
+        ("2612.16323", 2),
+        ("2612.18756", 1),
+        ("2612.18757", 1),
+        ("2612.18760", 1),
+        ("2612.18764", 1),
+        ("2612.18768", 1),
+        ("2612.18781", 1),
+        ("2612.18784", 1),
+        ("2612.18795", 1),
+    ]
+    assert {(kept.oai_datestamp, kept.source) for kept in read.records} == {(date(2026, 12, 14), "oai")}
+
+
+def test_from_a_served_page_a_paper_first_submitted_too_early_or_in_no_configured_category_is_left_out():
+    _read, rows = served()
+    assert SERVED.read_text().count("<id>2512.07725</id>") == SERVED.read_text().count("<id>2608.18007</id>") == 1
+    assert "2512.07725" not in rows
+    assert "2608.18007" not in rows
+
+
+def test_every_column_of_a_served_record_with_one_version():
+    _read, rows = served()
+    submitted = datetime(2026, 12, 11, 16, 18, 42, tzinfo=UTC)
+    abstract = (
+        "Many practitioners select features by thresholding their correlation with the target. "
+        "However, a feature may sometimes not cross the threshold even when, after the data is split into partitions (groups), "
+        "each partition has a correlation above the threshold. This could make us ignore a feature that plays a role in estimating the target. "
+        "The pooled correlation can even take the opposite sign of every partition. "
+        "This paper derives a condition for when this happens and experiments with 17 real datasets: "
+        "8 features change sign when the partitions are pooled, at every threshold tested, "
+        "and adding the partition label to a linear model lowers the test error by 1.2 to 3.4 times."
+    )
+    assert rows["2612.18768"] == Record(
+        "2612.18768",
+        1,
+        submitted,
+        submitted,
+        date(2026, 12, 14),
+        "Failure of Correlation Filters in Selecting Contributing Features",
+        "Vishwa Vikas",
+        abstract,
+        ("cs.LG", "stat.ML"),
+        "11 pages, 1 figure, 4 tables. Also available at https://doi.org/10.5281/zenodo.25035044",
+        "http://creativecommons.org/licenses/by/4.0/",
+        None,
+        None,
+        "oai",
+    )
+
+
+def test_a_served_record_with_several_versions_and_every_optional_field():
+    _read, rows = served()
+    row = rows["2603.24549"]
+    assert (row.version, row.submitted, row.first_submitted) == (
+        3,
+        datetime(2026, 12, 11, 16, 43, 27, tzinfo=UTC),
+        datetime(2026, 3, 25, 17, 24, 47, tzinfo=UTC),
+    )
+    assert (row.title, row.authors) == ("A Sociolinguistic Analysis of Automatic Speech Recognition Bias in Newcastle English", "Dana Serditova, Kevin Tang")
+    assert row.cats == ("cs.CL", "cs.AI", "cs.CV", "cs.SD")
+    assert (row.comments, row.journal_ref, row.doi) == ("60 pages, 12 figures", "Speech Communication 185 (2026), 103494", "10.1016/j.specom.2026.103494")
+    assert row.license == "http://creativecommons.org/licenses/by-nc-nd/4.0/"
+    assert row.abstract.startswith("Automatic Speech Recognition (ASR) systems are widely used in everyday communication, educ")
+    assert "contributes directly to misrecognition.\nThe results show that phonological variation accounts for" in row.abstract
+    assert (row.abstract.count("\n"), len(row.abstract)) == (1, 1804)
+    assert row.abstract.endswith("attention to dialectal variation and community-based speech data.")
+
+
+def test_a_served_record_whose_first_version_is_older_than_the_month_in_its_identifier():
+    _read, rows = served()
+    row = rows["2609.20304"]
+    assert (row.version, row.first_submitted, row.submitted) == (
+        2,
+        datetime(2026, 7, 30, 12, 30, 16, tzinfo=UTC),
+        datetime(2026, 12, 11, 16, 20, 18, tzinfo=UTC),
+    )
+    assert (row.comments, row.journal_ref, row.doi) == ("Accepted at AAAI 2027", None, None)

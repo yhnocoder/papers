@@ -7,10 +7,11 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 from support import oai_pages
-from support.offline import no_fetch, no_pause
+from support.offline import no_get, no_pause
 
 from axv.cli import main
 from axv.environment import Environment
+from axv.web import Reply
 
 CONFIG = '[catalog]\ncategories = ["cs.LG"]\nstart = 2026-01-01\n'
 
@@ -42,6 +43,7 @@ class Run:
     stderr: str
     folder: Path
     requests: list[str]
+    pauses: list[float]
 
 
 def run(tmp_path, arguments, records=(), config: str | None = CONFIG, responses=(), **variables: str):
@@ -52,14 +54,15 @@ def run(tmp_path, arguments, records=(), config: str | None = CONFIG, responses=
     (folder / "snapshot.json").write_text("".join(json.dumps(each, separators=(",", ":")) + "\n" for each in records))
     stdout, stderr = io.StringIO(), io.StringIO()
     waiting = list(responses)
-    requests = []
+    requests, pauses = [], []
 
-    def fetch(url):
+    def get(url):
         requests.append(url)
-        return waiting.pop(0)
+        answer = waiting.pop(0)
+        return answer if isinstance(answer, Reply) else Reply(url, 200, answer)
 
-    code = main(arguments, Environment(variables, folder, tmp_path / "home", lambda: NOW, stdout, stderr, fetch, no_pause))
-    return Run(code, stdout.getvalue(), stderr.getvalue(), folder, requests)
+    code = main(arguments, Environment(variables, folder, tmp_path / "home", lambda: NOW, stdout, stderr, get, pauses.append))
+    return Run(code, stdout.getvalue(), stderr.getvalue(), folder, requests, pauses)
 
 
 def test_import_kaggle_builds_a_catalog_and_reports_it(tmp_path):
@@ -341,7 +344,7 @@ class ClosedReader(io.StringIO):
 def test_a_reader_that_stops_early_is_not_reported_as_a_failure_of_the_command(tmp_path):
     built = run(tmp_path, IMPORT, [record()])
     stderr = io.StringIO()
-    environment = Environment({}, built.folder, tmp_path / "home", lambda: NOW, ClosedReader(), stderr, no_fetch, no_pause)
+    environment = Environment({}, built.folder, tmp_path / "home", lambda: NOW, ClosedReader(), stderr, no_get, no_pause)
     with pytest.raises(BrokenPipeError):
         main(["catalog", "list", "--dir", "built", "--date", "2026-06-04"], environment)
     assert stderr.getvalue() == ""
@@ -517,7 +520,7 @@ def test_harvest_remote_reads_and_writes_the_bucket_and_nothing_local(tmp_path):
     assert [row["id"] for row in pq.read_table(remote / "data" / "daily" / "2026-12-14-2.parquet").to_pylist()] == ["2612.20002"]
     assert json.loads((remote / "state.json").read_text())["last_run"]["detail"] == summary
     assert sorted(path.name for path in ran.folder.iterdir()) == ["snapshot.json"]
-    assert not (tmp_path / "home").exists()
+    assert [path.relative_to(tmp_path / "home").as_posix() for path in (tmp_path / "home").rglob("*") if path.is_file()] == [".cache/axv/schedule.json"]
 
 
 def test_harvest_remote_without_anything_new_writes_only_the_state(tmp_path):
@@ -636,3 +639,19 @@ def test_push_needs_a_local_catalog(tmp_path):
     variables = {"AXV_CATALOG_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
     ran = run(tmp_path, PUSH, config=REMOTE_CONFIG, **variables)
     failed(ran, f"{ran.folder / 'built'} holds no catalog")
+
+
+def test_harvest_waits_between_pages_and_records_when_arxiv_may_be_asked_again(tmp_path):
+    run(tmp_path, IMPORT, [record()])
+    more = oai_pages.page(UNSEEN, following=MORE)
+    ran = run(tmp_path, HARVEST, responses=[more, more, oai_pages.page(LATER)])
+    record_of_requests = json.loads((tmp_path / "home" / ".cache" / "axv" / "schedule.json").read_text())
+    assert (ran.code, len(ran.requests), ran.pauses) == (0, 3, [10.0, 20.0])
+    assert record_of_requests == {"oaipmh.arxiv.org": NOW.timestamp() + 30.0}
+
+
+def test_harvest_dry_run_asks_arxiv_nothing_and_keeps_no_record_of_requests(tmp_path):
+    run(tmp_path, IMPORT, [record()])
+    ran = run(tmp_path, [*HARVEST, "--dry-run"])
+    assert (ran.code, ran.requests, ran.pauses) == (0, [], [])
+    assert not (tmp_path / "home").exists()

@@ -29,7 +29,7 @@ def entry() -> None:
 
 
 def real_environment() -> Environment:
-    return Environment(os.environ, Path.cwd(), Path.home(), lambda: datetime.now(UTC), sys.stdout, sys.stderr, web.fetch, time.sleep)
+    return Environment(os.environ, Path.cwd(), Path.home(), lambda: datetime.now(UTC), sys.stdout, sys.stderr, web.get, time.sleep)
 
 
 def discard_remaining_output() -> None:

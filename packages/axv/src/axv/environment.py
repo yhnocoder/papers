@@ -4,6 +4,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
+from axv.web import Reply
+
 
 @dataclass(frozen=True, slots=True)
 class Environment:
@@ -13,5 +15,5 @@ class Environment:
     now: Callable[[], datetime]
     stdout: TextIO
     stderr: TextIO
-    fetch: Callable[[str], bytes]
+    get: Callable[[str], Reply]
     pause: Callable[[float], None]

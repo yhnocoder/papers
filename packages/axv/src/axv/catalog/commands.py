@@ -18,7 +18,9 @@ from axv.catalog.remote import RemoteStore, open_remote
 from axv.catalog.store import BASE_PATTERN, STATE, Held, Holding, Store, StoreError, base_name, state_text
 from axv.catalog.sync import SyncError, pull_plan, push_plan
 from axv.environment import Environment
+from axv.pacing import pacing_of
 from axv.progress import Say, progress_bar, running_total, status_line
+from axv.sites import OAI_SITE
 
 EXIT_INVALID = 3
 EXAMPLES = 10
@@ -122,7 +124,7 @@ def run_harvest(options: argparse.Namespace, environment: Environment) -> int:
         environment.stdout.write(json.dumps({**summary, "files": [store.shown(name), store.shown(STATE)]}, ensure_ascii=False) + "\n")
         return 0
     with status_line(environment.stderr, f"Requesting the records changed since {held.latest_datestamp.isoformat()} from arXiv") as say:
-        read = pages(held.latest_datestamp, scope, environment.fetch, environment.pause)
+        read = pages(held.latest_datestamp, scope, pacing_of(environment).paced(environment.get, OAI_SITE))
         result = harvested(told(read, say), held.versions)
         files = [store.shown(name)] if result.records else []
         summary |= {"pages": result.pages, "seen": result.seen, "deleted": result.deleted, "written": result.written}

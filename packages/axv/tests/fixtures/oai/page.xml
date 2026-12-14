@@ -1,0 +1,864 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" 
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+    <responseDate>2026-12-14T06:30:44Z</responseDate>
+                <request verb='ListRecords' resumptionToken='verb%3DListRecords%26metadataPrefix%3DarXivRaw%26from%3D2026-12-14%26set%3Dcs%26skip%3D1199'>http://oaipmh.arxiv.org/oai</request>
+
+
+    <ListRecords>
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2102.12898</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>eess:eess:IV</setSpec>
+            <setSpec>cs:cs:CV</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2102.12898</id>
+        <submitter>Soumick Chatterjee</submitter>
+            <version version="v1">
+                <date>Thu, 25 Feb 2021 14:52:23 GMT</date>
+                <size>2364kb</size>
+                    <source_type>D</source_type>
+            </version>
+        <title>ShuffleUNet: Super resolution of diffusion-weighted MRIs using deep learning</title>
+        <authors>Soumick Chatterjee, Alessandro Sciarra, Max D\&#34;unnwald, Raghava Vinaykanth Mushunuri, Ranadheer Podishetti, Rajatha Nagaraja Rao, Geetha Doddapaneni Gopinath, Steffen Oeltze-Jafra, Oliver Speck and Andreas N\&#34;urnberger</authors>
+        <categories>eess.IV cs.CV</categories>
+            <journal-ref>2021 29th European Signal Processing Conference (EUSIPCO). IEEE, 2021</journal-ref>
+            <doi>10.23919/EUSIPCO54536.2021.9615963</doi>
+            <license>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</license>
+            <abstract>Diffusion-weighted magnetic resonance imaging (DW-MRI) can be used to characterise the microstructure of the nervous tissue, e.g. to delineate brain white matter connections in a non-invasive manner via fibre tracking. Magnetic Resonance Imaging (MRI) in high spatial resolution would play an important role in visualising such fibre tracts in a superior manner. However, obtaining an image of such resolution comes at the expense of longer scan time. Longer scan time can be associated with the increase of motion artefacts, due to the patient&#39;s psychological and physical conditions. Single Image Super-Resolution (SISR), a technique aimed to obtain high-resolution (HR) details from one single low-resolution (LR) input image, achieved with Deep Learning, is the focus of this study. Compared to interpolation techniques or sparse-coding algorithms, deep learning extracts prior knowledge from big datasets and produces superior MRI images from the low-resolution counterparts. In this research, a deep learning based super-resolution technique is proposed and has been applied for DW-MRI. Images from the IXI dataset have been used as the ground-truth and were artificially downsampled to simulate the low-resolution images. The proposed method has shown statistically significant improvement over the baselines and achieved an SSIM of $0.913\pm0.045$.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2308.16139</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:CV</setSpec>
+            <setSpec>cs:cs:DB</setSpec>
+            <setSpec>cs:cs:LG</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2308.16139</id>
+        <submitter>Jan Egger</submitter>
+            <version version="v1">
+                <date>Wed, 30 Aug 2023 16:52:20 GMT</date>
+                <size>16370kb</size>
+                    <source_type>D</source_type>
+            </version>
+            <version version="v2">
+                <date>Thu, 31 Aug 2023 07:26:50 GMT</date>
+                <size>16370kb</size>
+                    <source_type>D</source_type>
+            </version>
+            <version version="v3">
+                <date>Tue, 12 Sep 2023 09:37:47 GMT</date>
+                <size>16373kb</size>
+                    <source_type>D</source_type>
+            </version>
+            <version version="v4">
+                <date>Sun, 10 Dec 2023 10:47:05 GMT</date>
+                <size>15548kb</size>
+                    <source_type>D</source_type>
+            </version>
+            <version version="v5">
+                <date>Tue, 12 Dec 2023 13:39:31 GMT</date>
+                <size>15548kb</size>
+                    <source_type>D</source_type>
+            </version>
+        <title>MedShapeNet -- A Large-Scale Dataset of 3D Medical Shapes for Computer Vision</title>
+        <authors>Jianning Li, Zongwei Zhou, Jiancheng Yang, Antonio Pepe, Christina Gsaxner, Gijs Luijten, Chongyu Qu, Tiezheng Zhang, Xiaoxi Chen, Wenxuan Li, Marek Wodzinski, Paul Friedrich, Kangxian Xie, Yuan Jin, Narmada Ambigapathy, Enrico Nasca, Naida Solak, Gian Marco Melito, Viet Duc Vu, Afaque R. Memon, Christopher Schlachta, Sandrine De Ribaupierre, Rajnikant Patel, Roy Eagleson, Xiaojun Chen, Heinrich M\&#34;achler, Jan Stefan Kirschke, Ezequiel de la Rosa, Patrick Ferdinand Christ, Hongwei Bran Li, David G. Ellis, Michele R. Aizenberg, Sergios Gatidis, Thomas K\&#34;ustner, Nadya Shusharina, Nicholas Heller, Vincent Andrearczyk, Adrien Depeursinge, Mathieu Hatt, Anjany Sekuboyina, Maximilian L\&#34;offler, Hans Liebl, Reuben Dorent, Tom Vercauteren, Jonathan Shapey, Aaron Kujawa, Stefan Cornelissen, Patrick Langenhuizen, Achraf Ben-Hamadou, Ahmed Rekik, Sergi Pujades, Edmond Boyer, Federico Bolelli, Costantino Grana, Luca Lumetti, Hamidreza Salehi, Jun Ma, Yao Zhang, Ramtin Gharleghi, Susann Beier, Arcot Sowmya, Eduardo A. Garza-Villarreal, Thania Balducci, Diego Angeles-Valdez, Roberto Souza, Leticia Rittner, Richard Frayne, Yuanfeng Ji, Vincenzo Ferrari, Soumick Chatterjee, Florian Dubost, Stefanie Schreiber, Hendrik Mattern, Oliver Speck, Daniel Haehn, Christoph John, Andreas N\&#34;urnberger, Jo\~ao Pedrosa, Carlos Ferreira, Guilherme Aresta, Ant\&#39;onio Cunha, Aur\&#39;elio Campilho, Yannick Suter, Jose Garcia, Alain Lalande, Vicky Vandenbossche, Aline Van Oevelen, Kate Duquesne, Hamza Mekhzoum, Jef Vandemeulebroucke, Emmanuel Audenaert, Claudia Krebs, Timo van Leeuwen, Evie Vereecke, Hauke Heidemeyer, Rainer R\&#34;ohrig, Frank H\&#34;olzle, Vahid Badeli, Kathrin Krieger, Matthias Gunzer, Jianxu Chen, Timo van Meegdenburg, Amin Dada, Miriam Balzer, Jana Fragemann, Frederic Jonske, Moritz Rempe, Stanislav Malorodov, Fin H. Bahnsen, Constantin Seibold, Alexander Jaus, Zdravko Marinov, Paul F. Jaeger, Rainer Stiefelhagen, Ana Sofia Santos, Mariana Lindo, Andr\&#39;e Ferreira, Victor Alves, Michael Kamp, Amr Abourayya, Felix Nensa, Fabian H\&#34;orst, Alexander Brehmer, Lukas Heine, Yannik Hanusrichter, Martin We{\ss}ling, Marcel Dudda, Lars E. Podleska, Matthias A. Fink, Julius Keyl, Konstantinos Tserpes, Moon-Sung Kim, Shireen Elhabian, Hans Lamecker, D\v{z}enan Zuki\&#39;c, Beatriz Paniagua, Christian Wachinger, Martin Urschler, Luc Duong, Jakob Wasserthal, Peter F. Hoyer, Oliver Basu, Thomas Maal, Max J. H. Witjes, Gregor Schiele, Ti-chiun Chang, Seyed-Ahmad Ahmadi, Ping Luo, Bjoern Menze, Mauricio Reyes, Thomas M. Deserno, Christos Davatzikos, Behrus Puladi, Pascal Fua, Alan L. Yuille, Jens Kleesiek, Jan Egger</authors>
+        <categories>cs.CV cs.DB cs.LG</categories>
+            <comments>16 pages</comments>
+            <msc-class>68T01</msc-class>
+            <journal-ref>Biomedical Engineering/Biomedizinische Technik 70.1 (2025): 71-90</journal-ref>
+            <doi>10.1515/bmt-2024-0396</doi>
+            <license>http://creativecommons.org/licenses/by/4.0/</license>
+            <abstract>Prior to the deep learning era, shape was commonly used to describe the objects. Nowadays, state-of-the-art (SOTA) algorithms in medical imaging are predominantly diverging from computer vision, where voxel grids, meshes, point clouds, and implicit surface models are used. This is seen from numerous shape-related publications in premier vision conferences as well as the growing popularity of ShapeNet (about 51,300 models) and Princeton ModelNet (127,915 models). For the medical domain, we present a large collection of anatomical shapes (e.g., bones, organs, vessels) and 3D models of surgical instrument, called MedShapeNet, created to facilitate the translation of data-driven vision algorithms to medical applications and to adapt SOTA vision algorithms to medical problems. As a unique feature, we directly model the majority of shapes on the imaging data of real patients. As of today, MedShapeNet includes 23 dataset with more than 100,000 shapes that are paired with annotations (ground truth). Our data is freely accessible via a web interface and a Python application programming interface (API) and can be used for discriminative, reconstructive, and variational benchmarks as well as various applications in virtual, augmented, or mixed reality, and 3D printing. Exemplary, we present use cases in the fields of classification of brain tumors, facial and skull reconstructions, multi-class anatomy completion, education, and 3D printing. In future, we will extend the data and improve the interfaces. The project pages are: https://medshapenet.ikim.nrw/ and https://github.com/Jianningli/medshapenet-feedback</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2408.14820</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:IT</setSpec>
+            <setSpec>math:math:IT</setSpec>
+            <setSpec>math:math:CO</setSpec>
+            <setSpec>math:math:NT</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2408.14820</id>
+        <submitter>Gam Nguyen</submitter>
+            <version version="v1">
+                <date>Tue, 27 Aug 2024 07:02:46 GMT</date>
+                <size>8kb</size>
+            </version>
+            <version version="v2">
+                <date>Fri, 11 Dec 2026 18:24:50 GMT</date>
+                <size>10kb</size>
+            </version>
+        <title>The periods of infinitely many trinomials over GF(2)</title>
+        <authors>Gam D. Nguyen</authors>
+        <categories>cs.IT math.CO math.IT math.NT</categories>
+            <comments>The revised title reflects updated content</comments>
+            <msc-class>12E10, 11T06, 11T55</msc-class>
+            <license>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</license>
+            <abstract>The periods of polynomials can be used to characterize discrete structures such as algebraic error control codes and feedback shift registers. We study trinomials over GF(2), which have 3 nonzero coefficients and can lead to efficient implementation. We derive closed-form expressions for the periods of some infinite sets of trinomials. Our results supplement existing results, which typically deal with finite sets of polynomials and rely on computer computation methods for finding their periods.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2512.07725</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:CR</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2512.07725</id>
+        <submitter>Alisha Ukani</submitter>
+            <version version="v1">
+                <date>Mon, 08 Dec 2025 17:16:12 GMT</date>
+                <size>226kb</size>
+            </version>
+            <version version="v2">
+                <date>Fri, 11 Dec 2026 18:44:38 GMT</date>
+                <size>76kb</size>
+            </version>
+        <title>Privacy Practices of Browser Agents</title>
+        <authors>Alisha Ukani, Hamed Haddadi, Ali Shahin Shamsabadi, Peter Snyder</authors>
+        <categories>cs.CR</categories>
+            <license>http://creativecommons.org/licenses/by-nc-sa/4.0/</license>
+            <abstract>This paper presents a systematic evaluation of the privacy behaviors and configurations of 10 recent, popular browser agents. Browser agents automate Web browsing tasks using large language models and ancillary tooling. Browser agents, however, are also high-risk points of failure. The kinds of tasks browser agents are designed to execute, along with the kinds of information browser agents are entrusted with to fulfill those tasks, mean that vulnerabilities and configuration errors in these tools can result in enormous privacy harm.
+  This work presents a framework of five broad factors (totaling 13 distinct measurements) to measure the privacy risks in browser agents. Our framework assesses i. vulnerabilities in the browser agent&#39;s components, ii. how agents protect against website insecurities, iii. whether agents protect against cross-site tracking, iv. how agents respond to privacy-affecting prompts, and v. whether agents leak personal information to sites. We apply our framework to 10 browser agents and identify 33 vulnerabilities, ranging from disabled browser privacy features to &#34;autocompleting&#34; sensitive personal information in form fields. We have responsibly disclosed our findings, and we make our code and other artifacts publicly available.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2602.13214</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:AI</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2602.13214</id>
+        <submitter>Lingfeng Li</submitter>
+            <version version="v1">
+                <date>Thu, 22 Jan 2026 13:15:08 GMT</date>
+                <size>556kb</size>
+            </version>
+            <version version="v2">
+                <date>Fri, 11 Dec 2026 16:51:39 GMT</date>
+                <size>1544kb</size>
+            </version>
+        <title>BotzoneBench: Calibrated External Anchors for Evaluating LLM Strategic Agents</title>
+        <authors>Lingfeng Li, Yunlong Lu, Yuefei Zhang, Jingyu Yao, Yixin Zhu, Keyuan Chen, Yongyi Wang, Qirui Zheng, Xionghui Yang, Wenxin Li</authors>
+        <categories>cs.AI</categories>
+            <license>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</license>
+            <abstract>Large Language Models (LLMs) are increasingly used as interactive agents, but evaluating their strategic decision-making remains difficult: static benchmarks do not capture multi-step interaction, while closed-pool LLM -vs-LLM tournaments yield relative rankings that change whenever the model pool changes. We introduce BotzoneBench, an anchored evaluation framework for LLM-based strategic agents. BotzoneBench converts Botzone&#39;s public competitive game-AI ecosystem into calibrated external reference policies: graded non-LLM game bots serve as stable opponents against which new LLMs can be evaluated with cost linear in the number of tested models. Across eight games spanning deterministic perfect-information board games and stochastic imperfect-information card games, we evaluate five flagship models and three Qwen3 variants, producing 6,507 games and 177,109 state-action records with model reasoning traces. We validate the anchor system using construction-time adjacent-level calibration records, leave-one-anchor-out robustness checks, per-anchor win-rate spread analyses, and a small Reversi LLM-vs-LLM tournament sanity check whose direct-play ranking matches anchored ratings. The contribution is not fixed-opponent evaluation by itself, but a validated protocol for turning a public competitive bot ecosystem into a graded, reusable ladder of external anchors for longitudinal strategic-agent evaluation.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2602.13841</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>math:math:NA</setSpec>
+            <setSpec>cs:cs:NA</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2602.13841</id>
+        <submitter>Nils Margenberg</submitter>
+            <version version="v1">
+                <date>Sat, 14 Feb 2026 18:08:59 GMT</date>
+                <size>244kb</size>
+            </version>
+            <version version="v2">
+                <date>Fri, 11 Dec 2026 16:16:14 GMT</date>
+                <size>1107kb</size>
+                    <source_type>A</source_type>
+            </version>
+        <title>A Monolithic hp Space-Time Multigrid Preconditioned Newton-Krylov Solver for Space-Time FEM applied to the Incompressible Navier-Stokes Equations</title>
+        <authors>Nils Margenberg, Markus Bause</authors>
+        <categories>math.NA cs.NA</categories>
+            <comments>26 pages, 3 figures, 5 tables</comments>
+            <msc-class>65M60, 65M55, 65F10, 65Y05</msc-class>
+            <license>http://creativecommons.org/licenses/by-sa/4.0/</license>
+            <abstract>We present a monolithic hp space-time multigrid method (hp-STMG) for the incompressible Navier-Stokes equations, using mapped inf-sup stable $\mathbb Q_{r+1}/\mathbb P_{r}^{\mathrm{disc}}$ pairs in space and slabwise upwind discontinuous Galerkin DG($k$)in time. Fully coupled nonlinear systems are solved by Newton-FGMRES preconditioned with hp-STMG, combining geometric and polynomial coarsening. Matrix-free evaluation uses column-wise, state-dependent spatial kernels, while reduced, order-preserving time quadrature handles convection. An inexact space-time Vanka smoother evaluates patch models at a single time point. We compare element and vertex-star patches with additive and multiplicative updates, relating iteration reduction to patch cost. Implemented in deal$.$II, the method achieves the expected discretization convergence rates, with iteration counts only mildly dependent on h and p across the tested Reynolds numbers, and high throughput with more than 4 billion degrees of freedom per nonlinear time-slab system.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2603.11257</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:CV</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2603.11257</id>
+        <submitter>Yu Chung Lee</submitter>
+            <version version="v1">
+                <date>Wed, 11 Mar 2026 19:36:29 GMT</date>
+                <size>6109kb</size>
+            </version>
+            <version version="v2">
+                <date>Fri, 31 Jul 2026 02:32:58 GMT</date>
+                <size>16909kb</size>
+            </version>
+            <version version="v3">
+                <date>Fri, 11 Dec 2026 18:28:51 GMT</date>
+                <size>15636kb</size>
+            </version>
+        <title>Towards Automated Initial Probe Placement in Transthoracic Teleultrasound Using Human Mesh and Skeleton Recovery</title>
+        <authors>Yu Chung Lee, David G. Black, Ryan S. Yeung, and Septimiu E. Salcudean</authors>
+        <categories>cs.CV</categories>
+            <comments>9 pages, 5 figures</comments>
+            <license>http://creativecommons.org/licenses/by-nc-sa/4.0/</license>
+            <abstract>Cardiac and lung ultrasound require operators to locate patient-specific intercostal acoustic windows and adjust probe position, rotation, and force to acquire standard views. In teleultrasound, experts may navigate using ultrasound images after approximate placement, but limited 3D perception makes remote guidance of initial placement difficult. We present tUS-PIPG, a framework for teleultrasound Patient registration and anatomy-informed Initial Probe placement Guidance. A novice captures calibrated RGB and depth images using a mixed reality headset. An edge server reconstructs the patient body surface and estimates skeletal landmarks from multiview RGB images and an accumulated depth point cloud. The method leverages spatial and temporal consistency across observations to achieve robust, training-free human registration. Skeletal landmarks guide estimation of intercostal regions, and the headset overlays virtual probe placement on the reconstructed body surface. We evaluated registration and placement guidance in a healthcare setting across multiple transthoracic cardiac and lung scan planes in situ. In a pilot study with five healthy volunteers, mean surface error was 15 mm, and mean error relative to palpated anatomical landmarks was 41.0 mm. These results suggest that the framework can effectively provide novice operators with a warm start in positioning the probe for remote expert adjustment.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2603.24549</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:CL</setSpec>
+            <setSpec>cs:cs:AI</setSpec>
+            <setSpec>cs:cs:CV</setSpec>
+            <setSpec>cs:cs:SD</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2603.24549</id>
+        <submitter>Kevin Tang</submitter>
+            <version version="v1">
+                <date>Wed, 25 Mar 2026 17:24:47 GMT</date>
+                <size>2029kb</size>
+            </version>
+            <version version="v2">
+                <date>Thu, 22 Oct 2026 12:50:43 GMT</date>
+                <size>2718kb</size>
+            </version>
+            <version version="v3">
+                <date>Fri, 11 Dec 2026 16:43:27 GMT</date>
+                <size>2680kb</size>
+            </version>
+        <title>A Sociolinguistic Analysis of Automatic Speech Recognition Bias in Newcastle English</title>
+        <authors>Dana Serditova, Kevin Tang</authors>
+        <categories>cs.CL cs.AI cs.CV cs.SD</categories>
+            <comments>60 pages, 12 figures</comments>
+            <acm-class>I.2; I.2.7; I.5; J.4; J.5</acm-class>
+            <journal-ref>Speech Communication 185 (2026), 103494</journal-ref>
+            <doi>10.1016/j.specom.2026.103494</doi>
+            <license>http://creativecommons.org/licenses/by-nc-nd/4.0/</license>
+            <abstract>Automatic Speech Recognition (ASR) systems are widely used in everyday communication, education, healthcare, and industry, yet their performance remains uneven across speakers, particularly when dialectal variation diverges from the mainstream accents represented in training data. This study investigates ASR bias through a sociolinguistic analysis of Newcastle English, a regional variety of North-East England that has been shown to challenge current speech recognition technologies. Using spontaneous speech from the Diachronic Electronic Corpus of Tyneside English (DECTE), we evaluate the output of a state-of-the-art commercial ASR system and conduct a fine-grained analysis of more than 3,000 transcription errors. Errors are classified by linguistic domain and examined in relation to social variables including gender, age, and socioeconomic status. In addition, an acoustic case study of selected vowel features demonstrates how gradient phonetic variation contributes directly to misrecognition.
+  The results show that phonological variation accounts for the majority of errors, with recurrent failures linked to dialect-specific features like vowel quality and glottalisation, as well as local vocabulary and non-standard grammatical forms. Error rates also vary across social groups, with higher error frequencies observed for men and for speakers at the extremes of the age spectrum. These findings indicate that ASR errors are not random but socially patterned and can be explained from a sociolinguistic perspective. Thus, the study demonstrates the importance of incorporating sociolinguistic expertise into the evaluation and development of speech technologies and argues that more equitable ASR systems require explicit attention to dialectal variation and community-based speech data.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2605.02896</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>math:math:OC</setSpec>
+            <setSpec>cs:cs:CC</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2605.02896</id>
+        <submitter>Leo Liberti</submitter>
+            <version version="v1">
+                <date>Fri, 20 Mar 2026 09:33:21 GMT</date>
+                <size>22kb</size>
+            </version>
+            <version version="v2">
+                <date>Fri, 11 Dec 2026 17:56:32 GMT</date>
+                <size>33kb</size>
+            </version>
+        <title>Hardness of some optimization problems over correlation polyhedra</title>
+        <authors>Alberto Caprara, Fabio Furini, Claudio Gentile, Leo Liberti, Andrea Lodi</authors>
+        <categories>math.OC cs.CC</categories>
+            <comments>31 pages</comments>
+            <license>http://creativecommons.org/licenses/by/4.0/</license>
+            <abstract>The correlation polytope is the convex hull of the outer products of binary vectors, which we call correlation generators, and the correlation cone is their conic hull. We investigate the computational complexity of three families of decision problems over these polyhedra: membership, representations using a bounded number of generators (Carath\&#39;eodory numbers), and membership in scaled correlation polytopes (equivalently, bounds on the correlation gauge under a cone-membership promise). Although membership in the correlation cone was previously known to be NP-complete through Cook--Turing reductions, we provide polynomial-time many-one (Karp) reductions and establish NP-completeness even when all off-diagonal matrix entries belong to $\{0,1\}$. We prove that, under the promise of membership in the corresponding polyhedron, deciding whether a matrix admits a representation using at most a prescribed number of generators is NP-complete for both the correlation cone and the correlation polytope. We also show that membership in a scaled correlation polytope remains NP-complete under the promise of cone membership, including for every fixed positive rational scaling factor. All NP-completeness results that we prove hold in the strong sense, and corresponding hardness results extend to the Boolean quadric polytope and the cut polyhedra. Finally, we identify polynomial-time solvable cases and show that the correlation cone has exponential extension complexity.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2605.14634</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:SE</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2605.14634</id>
+        <submitter>Minh Le-Anh</submitter>
+            <version version="v1">
+                <date>Thu, 14 May 2026 09:46:50 GMT</date>
+                <size>1572kb</size>
+            </version>
+            <version version="v2">
+                <date>Fri, 15 May 2026 22:18:28 GMT</date>
+                <size>1583kb</size>
+            </version>
+            <version version="v3">
+                <date>Fri, 22 May 2026 09:21:23 GMT</date>
+                <size>1582kb</size>
+            </version>
+            <version version="v4">
+                <date>Fri, 11 Dec 2026 18:01:42 GMT</date>
+                <size>586kb</size>
+            </version>
+        <title>TranslateAnything Kit: Any-to-Any Repository Code Translation via Documentation as Intermediate Representation</title>
+        <authors>Anh Nguyen Hoang, Minh Le-Anh, Bach Le, Nghi D. Q. Bui</authors>
+        <categories>cs.SE</categories>
+            <license>http://creativecommons.org/licenses/by/4.0/</license>
+            <abstract>Migrating an entire repository to a new programming language demands cross-file comprehension and idiomatic target design. Standalone coding agents instead translate directly in one expanding context, often copying source idioms verbatim, breaking interfaces, or stopping early. Just as compilers use an intermediate representation to separate analysis from code generation, we propose Documentation as Intermediate Representation (DOC-IR) to decouple repository understanding from coding. We introduce TranslateAnything Kit (TAK), a language-agnostic framework built on DOC-IR that does not modify model weights or agent runtimes. It extracts hierarchical module documentation and compiles it into a target architecture plan, enabling parallel per-module implementation verified against a read-only test oracle. On SWE-REFACTOR-BENCH (seven cross-language rewrites), TAK raises mean scores from 12.86 to 64.29 (5.0x) on GPT-6.1-SOL and from 61.43 to 80.00 on CLAUDE SONNET 5.5, advancing both from 0/7 to 3/7 zero-defect deliveries. On open-weight DEEPSEEK V4 FLASH, it cuts failed hidden checks by 31.8% (improving on 6/7 tasks despite one regression), matching or exceeding baselines that cost 4 to 6 times as much on multiple tasks and approaching a baseline that costs 20 times as much on sqlparse. We open-source TAK on GitHub to foster future research and community adoption.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2606.23531</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:RO</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2606.23531</id>
+        <submitter>Jinsong Lin</submitter>
+            <version version="v1">
+                <date>Mon, 22 Jun 2026 16:11:15 GMT</date>
+                <size>3295kb</size>
+            </version>
+            <version version="v2">
+                <date>Wed, 01 Jul 2026 05:58:33 GMT</date>
+                <size>3292kb</size>
+            </version>
+            <version version="v3">
+                <date>Mon, 06 Jul 2026 13:58:28 GMT</date>
+                <size>3295kb</size>
+            </version>
+            <version version="v4">
+                <date>Wed, 15 Jul 2026 06:36:08 GMT</date>
+                <size>2978kb</size>
+            </version>
+            <version version="v5">
+                <date>Fri, 11 Dec 2026 16:20:33 GMT</date>
+                <size>2978kb</size>
+            </version>
+        <title>BiliVLA: Scene-Aware Vision-Language-Action Model with Reinforcement Learning for Autonomous Biliary Endoscopic Navigation</title>
+        <authors>Jinsong Lin, Chi Kit Ng, Zhiyong Xiong, Zikang Pan, Yihan Hu, Tabassum Tamima, Ziyi Hao, Eddie Cheung, Jiewen Lai, Huxin Gao, Hongliang Ren</authors>
+        <categories>cs.RO</categories>
+            <license>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</license>
+            <abstract>Endoscopic retrograde cholangiopancreatography (ERCP) demands precise endoscopic navigation and stable biliary cannulation within a narrow monocular field characterized by specular reflections, partial occlusions, and frequent tissue contact. Although recent robotic systems and vision-based assistance techniques improve operator ergonomics and provide perceptual cues, their performance degrades under pronounced anatomical variability and safety-critical visual artifacts, which hinders reliable autonomy in cannulation-grade procedures. Here, we present BiliVLA, a scene-aware Vision-Language-Action (VLA) framework that formulates biliary endoscopic navigation as an instruction-conditioned visuomotor learning problem. Given an endoscopic observation and a stage-specific language instruction, BiliVLA jointly predicts the target category, a grounded bounding box, and a discrete three-degree-of-freedom (3-DoF) motor command for a continuum endoscope. The proposed framework incorporates scene-aware supervision to improve semantic target consistency and safety-aware recovery supervision to induce conservative retreat behaviors under luminal wall contact. A key component of BiliVLA is a two-stage training paradigm that combines grounding-enhanced supervised fine-tuning (SFT) with Group Relative Policy Optimization (GRPO), thereby improving action reliability and decision consistency during closed-loop navigation. Across three ERCP subtasks, BiliVLA achieves the best overall performance in physical phantom experiments, with a total mIoU of 0.9625, an overall action precision of 91.96\%, and an overall success rate (SR) of 84.85\%. These results indicate that integrating semantic grounding, scene-aware learning, and reward-guided optimization strengthens perception--action alignment and enables more robust autonomous biliary endoscopic navigation.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2607.25968</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:CR</setSpec>
+            <setSpec>cs:cs:HC</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2607.25968</id>
+        <submitter>Ayanga Imesha Kumari Kalupahana</submitter>
+            <version version="v1">
+                <date>Tue, 28 Jul 2026 16:50:36 GMT</date>
+                <size>4636kb</size>
+            </version>
+            <version version="v2">
+                <date>Fri, 11 Dec 2026 18:31:27 GMT</date>
+                <size>21555kb</size>
+            </version>
+        <title>E-MagDiP: Electro-Magnetic based Differential Privacy for EEG based Community Sensing</title>
+        <authors>Ayanga Imesha Kumari Kalupahana, Vishruti Ranjan, Li-Shiuan Peh</authors>
+        <categories>cs.CR cs.HC</categories>
+            <license>http://creativecommons.org/licenses/by/4.0/</license>
+            <abstract>EEG-based community sensing programs are emerging globally as a tool to leverage aggregated brain data to gain insights into attentiveness of students and employees. But these programs raise privacy concerns because EEG signals contain sensitive personal information. Differential Privacy (DP) can protect individuals while preserving aggregate statistics yet applying DP to EEG data is challenging as it requires user-level noise generation, which increases power and latency. Besides, most commercial EEG headsets cannot be modified to add such noise. We propose E-MagDiP, a framework that uses an external radio to transmit RF signals onto EEG headsets, perturbing signals at acquisition to induce DP noise. To the best of our knowledge, E-MagDiP is the first framework to use RF signals for privacy instead of attacks, enabling practical DP for EEG community sensing without any user-level modification.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2608.18007</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:FL</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2608.18007</id>
+        <submitter>Lukas Gr\&#34;atz</submitter>
+            <version version="v1">
+                <date>Tue, 18 Aug 2026 16:53:41 GMT</date>
+                <size>138kb</size>
+            </version>
+        <title>A Denotational Semantics for Synchronized Regular Expressions (extended version)</title>
+        <authors>Lukas Gr\&#34;atz</authors>
+        <categories>cs.FL</categories>
+            <comments>Extended submitted manuscript to be presented and published at ICTAC 2026, November 9-15, Bariloche, see https://ictac2026.github.io/</comments>
+            <journal-ref>Theoretical Aspects of Computing - ICTAC 2026, Lecture Notes in Computer Science, vol. 17239, pp. 1-19, Springer, Cham, 2027</journal-ref>
+            <doi>10.1007/978-3-032-43868-3_1</doi>
+            <license>http://creativecommons.org/licenses/by/4.0/</license>
+            <abstract>Pure and full synchronized regular expressions (pure sregex and full sregex ) extend regular expressions by adding labels to the operators (Kleene star and alternation). Operators within the same scope are synchronized if they have the same label. We show that a regular expression with backreferences (known from practical regex engines) can be translated into a full sregex. Previous work did not consider synchronized alternations or nested star synchronization. Within the same scope, stars with the same label match the same number of iterations, alternations with the same label match the same choice. The scope may depend on the current iteration of an outer star. Pure sregexes restrict synchronization to the local scope, while full sregexes also allow synchronization across iterations. In contrast to operational semantics in previous work on backreferences, we present a denotational semantics, where concretizations act similarly to valuations in logic. As with backreferences, we show that matching a word is NP-complete. Pure and full synchronized languages are considered and we show that they are closed under concatenation, union and star. By a pumping lemma, they are not closed under intersection. Relationships to other language models are discussed.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2609.20304</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:AI</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2609.20304</id>
+        <submitter>Tuan Kiet Nguyen Viet</submitter>
+            <version version="v1">
+                <date>Thu, 30 Jul 2026 12:30:16 GMT</date>
+                <size>2644kb</size>
+            </version>
+            <version version="v2">
+                <date>Fri, 11 Dec 2026 16:20:18 GMT</date>
+                <size>2592kb</size>
+            </version>
+        <title>Diagnose, Recover, Certify: Task Readiness under Hidden Dynamics Changes</title>
+        <authors>Nguyen Viet Tuan Kiet, Huynh Thi Thanh Binh</authors>
+        <categories>cs.AI</categories>
+            <comments>Accepted at AAAI 2027</comments>
+            <license>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</license>
+            <abstract>A deployed control policy can hide a broken actuator. If the policy rarely excites that actuator, the loss of effectiveness leaves the current task untouched, yet a future task that has not been specified yet may depend on it. We introduce task readiness under dormant dynamics drift, a decision problem that joins active change diagnosis and post-change recovery under a small, task-agnostic interaction budget. The agent must decide whether and where the dynamics changed, spend a few informative interactions characterizing the change before the next task is revealed, and then give each candidate task either a recovered policy with a calibrated lower bound on its return or an abstention to a safe fallback. We propose Evidence-Gated Matched-Pulse Transport (EG-MPT), an intervention-based Bayesian procedure that localizes the fault and estimates actuator effectiveness from the same matched response. A gate lets the continuous amplitude touch the severity estimate only when the categorical evidence supports it, so localization stays reliable while the severity estimate reaches recovery and certification as calibrated uncertainty. This uncertainty drives task-conditioned policy selection and the deploy-or-abstain decision. We evaluate on dormant-actuator benchmarks from MuJoCo, Box2D, Classic Control, and compact plants, with a protocol that scores diagnosis separately from recovery and rates deployment by readiness coverage, selective risk, interaction cost, and return. EG-MPT helps most when recovery evidence is scarce: with two recovery trajectories it reaches 0.94 return, where the strongest baseline reaches 0.80.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2610.15828</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:DS</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2610.15828</id>
+        <submitter>Ivor Van Der Hoog</submitter>
+            <version version="v1">
+                <date>Sun, 11 Oct 2026 18:32:13 GMT</date>
+                <size>516kb</size>
+            </version>
+            <version version="v2">
+                <date>Fri, 11 Dec 2026 16:52:54 GMT</date>
+                <size>517kb</size>
+            </version>
+        <title>Adaptive Sorting, also in the BST Model</title>
+        <authors>Ivor van der Hoog, Eva Rotenberg, and Daniel Rutschmann</authors>
+        <categories>cs.DS</categories>
+            <license>http://creativecommons.org/licenses/by/4.0/</license>
+            <abstract>Sorting is one of the most basic algorithmic problems. Adaptive sorting algorithms exploit features that make an input easier to sort, often captured by entropy measures. Many such measures have been studied, raising two natural questions: how do they relate to one another, and are there algorithms that are adaptive to them?
+  We complete a hierarchy of relations between previously studied entropy measures and show that the classical measure Reg is a source of this hierarchy. We prove that an existing data structure yields a Reg-adaptive sorting algorithm, thereby achieving the adaptive bounds of every measure in the hierarchy. Following McIlroy&#39;s observation that Reg has a mathematically inconvenient definition, we study a slightly weaker but simpler measure, reg. For inputs without duplicates, we show that O(n + log reg) = O(n + log Reg), so this simplification preserves the adaptive bound.
+  Finally, we do algorithms design and introduce SproutSort, a reg-adaptive algorithm in the offline binary search tree (BST) model. SproutSort achieves an access cost of O(n + log reg), making it the most adaptive algorithm in this model to date. We also introduce SkeletonSort, a simple randomised pointer-machine algorithm that sorts distinct keys in expected O(n + log reg) time, offering a considerably simpler implementation of a sorting algorithm this high in the adaptive hierarchy.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2611.41402</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:HC</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2611.41402</id>
+        <submitter>Wazeer Zulfikar</submitter>
+            <version version="v1">
+                <date>Mon, 30 Nov 2026 15:29:35 GMT</date>
+                <size>4641kb</size>
+            </version>
+            <version version="v2">
+                <date>Fri, 11 Dec 2026 18:14:23 GMT</date>
+                <size>4652kb</size>
+            </version>
+        <title>Always-On, But Worth It? How Older Adults Use a Wearable AI Memory Agent in Daily Life</title>
+        <authors>Wazeer Zulfikar, Sally Ahmed, Manasi Vaidya, Samarth KJ, Pattie Maes</authors>
+        <categories>cs.HC</categories>
+            <comments>22 pages, 12 figures, 4 tables. Accepted to the 32nd ACM International Conference on Intelligent User Interfaces (IUI &#39;27), February 8-11, 2027, Helsinki, Finland</comments>
+            <acm-class>H.5.2</acm-class>
+            <journal-ref>In Proceedings of the 32nd International Conference on Intelligent User Interfaces (IUI &#39;27), Helsinki, Finland, 2027</journal-ref>
+            <doi>10.1145/3817122.3872804</doi>
+            <license>http://creativecommons.org/licenses/by-nc-nd/4.0/</license>
+            <abstract>Always-on wearable AI can support older adults&#39; memory, but its continuous presence raises the question of when such support is worth its social and behavioral costs. We deployed Memoro 2, an always-on, audio-based AI memory agent, as a technology probe with 10 older adults aged 60 to 86 for 10 days in their own contexts. Memoro 2 supports memory through on-demand recall of past conversations, proactive reminders extracted from speech, and end-of-day summaries. Across 144 hours of transcribed conversation, 464 memory interactions, and 60 interviews, the probe surfaced three findings. (i) Adoption was a context-dependent tradeoff that followed daily rhythms: reminders cued morning routines and recalls served as end-of-day review. In the situations participants chose to use it, 96% of recalls were rated helpful, while in the situations where support would have mattered most, participants chose not to use it at all. Skips concentrated in high-stakes settings and sensitive conversations where recording carried legal and social costs. (ii) Although designed as a personal aid, Memoro 2 functioned as a shared social tool. Reviewing summaries and recalls prompted reflection on communication styles, and the record drifted into a joint utility for settling disagreements and maintaining relationships. (iii) Participants wanted always-on capture they could regulate in the moment: adjusting how visibly the system gives feedback to fit the setting, treating bystander consent as ongoing, and curating what the record retains so capturing everything stays manageable. These findings suggest that the value of always-on memory support extends beyond the individual user and depends on older adults&#39; ability to control it in the moment.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2612.10372</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>physics:physics:soc-ph</setSpec>
+            <setSpec>cs:cs:SY</setSpec>
+            <setSpec>eess:eess:SY</setSpec>
+            <setSpec>math:math:OC</setSpec>
+            <setSpec>q-fin:q-fin:CP</setSpec>
+            <setSpec>q-fin:q-fin:TR</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2612.10372</id>
+        <submitter>Nalin Dhiman</submitter>
+            <version version="v1">
+                <date>Mon, 07 Dec 2026 05:31:26 GMT</date>
+                <size>2442kb</size>
+            </version>
+            <version version="v2">
+                <date>Fri, 11 Dec 2026 17:31:32 GMT</date>
+                <size>2464kb</size>
+            </version>
+        <title>Cost-aware inventory control in RFQ markets</title>
+        <authors>Nalin Dhiman and Kritika Thakur</authors>
+        <categories>physics.soc-ph cs.SY eess.SY math.OC q-fin.CP q-fin.TR</categories>
+            <license>http://creativecommons.org/licenses/by/4.0/</license>
+            <abstract>Inventory intervention links a dealer&#39;s current exposure to future quoting opportunities and trading costs. We develop a self-financing framework that treats inventory as a controlled walker and evaluates partial exchange resets through continuation values. We then isolate the contribution of the intervention rule by matching predictive information, quote-price rules, parameter packages, and admissible inventory against a conventional basis-aware band. The prospectively specified synthetic study uses an offline RFQ execution engine, equal 24-package tuning budgets, independent validation, two held-out opponent structures, and \FinalPaths{} independent price/customer paths. Across \FinalSessions{} policy executions, the primary mean PnL is \PrimaryBandMean{} for the conventional controller and \PrimaryResetMean{} for the reset controller. The paired difference is \PrimaryGap{} currency units per session, with a stratified path-bootstrap 95\% interval [\PrimaryLow{}, \PrimaryHigh{}]. The conventional controller earns more mean PnL in this comparison, while the reset controller pays lower fees, carries lower squared inventory and loading-exposure proxies, and achieves a less negative descriptive fifth PnL percentile. The analysis derives the self-financing reduction, finite-model improvement conditions, Brownian diagnostic costs, and conditional response bounds. By retaining earlier positive comparisons alongside the matched-package results, the study shows how parameter selection and exposure affect the interpretation of apparent reset gains. The resulting benchmark provides a reproducible way to distinguish intervention performance from advantages elsewhere in the trading policy.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2612.16323</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:CV</setSpec>
+            <setSpec>cs:cs:GR</setSpec>
+            <setSpec>cs:cs:LG</setSpec>
+            <setSpec>cs:cs:MM</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2612.16323</id>
+        <submitter>Chia-Ming Lee</submitter>
+            <version version="v1">
+                <date>Thu, 10 Dec 2026 08:17:32 GMT</date>
+                <size>9778kb</size>
+            </version>
+            <version version="v2">
+                <date>Fri, 11 Dec 2026 18:40:34 GMT</date>
+                <size>21922kb</size>
+            </version>
+        <title>ForceEdit: Scaling Multi-Turn Image Editing to 1,000 Turns</title>
+        <authors>Chia-Ming Lee, Ming-Ching Chang, Xin Li, Yu-Lun Liu, Chih-Chung Hsu</authors>
+        <categories>cs.CV cs.GR cs.LG cs.MM</categories>
+            <comments>Project page: https://ming053l.github.io/ForceEdit/ | Code: https://github.com/ming053l/ForceEdit | Weights: https://huggingface.co/ming0531/ForceEdit</comments>
+            <license>http://creativecommons.org/licenses/by/4.0/</license>
+            <abstract>Few-step rectified-flow editors face a sharp stability-plasticity dilemma in multi-turn editing: chaining edits under pixel-space re-encoding compounds reconstruction and guidance drift until scenes collapse, whereas pinning every turn to the source preserves backgrounds only by reverting deletions and stalling global edits. We separate these failures into operator-level error accumulation and a state-level transport conflict, and introduce ForceEdit to address each independently. At the operator level, Debiased Self-Forcing (DSF) subtracts uniform teacher bias over unedited tokens on pixel-space self-rollouts, training a mergeable rank-16 LoRA in &lt;1.5 GPU-hours without paired targets. At the state level, Progressive Anchor Blending (PAB) replaces growing caches with one constant-memory anchor that steers unedited flow trajectories, commits verified local edits via a guarded mask, and resets on global shifts. Across 11 open-weight editors (four families), ForceEdit outperforms filtering, rollout-tuned, KV-cached, and sparse-token baselines at flat cost, scaling preserve-heavy and consecutive active editing to 1,000 turns, composing orthogonally with sparse acceleration, and transferring zero-shot to 3D video editing (Wan2.2-5B, LTX-2.5 22B) through 100 active turns.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2612.18756</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:AI</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2612.18756</id>
+        <submitter>Strahinja Klem</submitter>
+            <version version="v1">
+                <date>Fri, 11 Dec 2026 16:13:06 GMT</date>
+                <size>347kb</size>
+            </version>
+        <title>MechAudit: Mechanistic Auditing of Gender Bias in AI-assisted Asylum Adjudication using Sparse Autoencoders</title>
+        <authors>Strahinja Klem, Stergios Aidinlis, Noura Al Moubayed</authors>
+        <categories>cs.AI</categories>
+            <comments>30 pages, 12 figures</comments>
+            <license>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</license>
+            <abstract>The integration of automated processing systems into asylum adjudication introduces severe risks of embedding historical prejudices within algorithmic &#34;black boxes&#34;. Whilst existing mitigation strategies attempt to mask protected characteristics, they frequently fail to disentangle highly non-linear biases from predictive outcomes, leaving vulnerable applicants at risk of procedural harm. To overcome the auditing limitations of current methods, we introduce Mechanistic Interpretability to AI-assisted administrative adjudication. By applying Batch Top-K Sparse Autoencoders to a BERT model applied on the Asylex corpus of refugee status determinations, we extract highly interpretable representations of the model&#39;s internal reasoning. This deep decomposition allows us to construct a targeted vector, known as a steering vector, capable of isolating and inverting gender signals on-the-fly, known as steering. On borderline cases where gender disproportionately influences outcomes, our feature-steering intervention successfully alters gender predictions whilst preserving significantly higher task accuracy than counterfactual baselines. Building on these interventions, we define the Gender-Neutrality Window, the probability range between original and steered predictions. It functions as an automated, auditable metric that clearly flags boundary-crossing predictions requiring mandatory human review. Ultimately, this framework bridges the gap between theoretical AI regulation and practical application, offering a concrete mechanism for statutory compliance and continuous bias monitoring under frameworks such as the EU AI Act.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2612.18757</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>physics:quant-ph</setSpec>
+            <setSpec>cs:cs:AI</setSpec>
+            <setSpec>cs:cs:LG</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2612.18757</id>
+        <submitter>Yolanda Vives-Gilabert</submitter>
+            <version version="v1">
+                <date>Fri, 11 Dec 2026 16:14:49 GMT</date>
+                <size>11540kb</size>
+            </version>
+        <title>A diffusion model based on quantum-channel corruption: Application to oral cancer images</title>
+        <authors>Ada Nu\&#39;evalos-Gadea, Yolanda Vives-Gilabert, Jos\&#39;e V. Bag\&#39;an, Jos\&#39;e D. Mart\&#39;in-Guerrero</authors>
+        <categories>quant-ph cs.AI cs.LG</categories>
+            <license>http://creativecommons.org/licenses/by-nc-sa/4.0/</license>
+            <abstract>Severe data scarcity and high morphological heterogeneity hinder the training of deep learning models for medical imaging. Standard diffusion models rely almost exclusively on additive Gaussian noise; we investigate whether quantum noise, traditionally viewed as an obstacle in current quantum computers, can serve as a physically motivated degradation mechanism for generative synthesis. We introduce a quantum-inspired diffusion model whose forward process simulates a pixelwise single-qubit depolarizing channel, and compare it with a Gaussian baseline on oral cancer images. Because this corruption is discrete, stochastic and pixel-dependent, it lacks a separable additive residual, so standard Gaussian samplers do not apply; we therefore adapt two restoration algorithms from the Cold Diffusion framework for the reverse process. To address data scarcity, both models use the same U-Net backbone, pre-trained on 6,266 general intraoral images and fine-tuned on 517 photographs of oral squamous cell carcinoma from 337 patients. Performance is assessed with Fr\&#39;echet Inception Distance (FID), Kernel Inception Distance (KID) and CLIP Maximum Mean Discrepancy (CMMD) under bootstrap resampling, complemented by qualitative inspection. The classical model obtains better scores on all three metrics (test FID 199.2 vs. 232.0). Nevertheless, the quantum-inspired model resolves the reverse trajectory and generates structurally coherent and chromatically consistent samples in a real, heterogeneous clinical domain, while requiring fewer reverse-process evaluations (1.85 s vs. 3.8 s per image). Since quantum computers are inherently noisy, this forward process is a natural fit for quantum hardware. These results support depolarizing-channel corruption as a viable degradation mechanism for diffusion-style generation in data-scarce medical imaging.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2612.18760</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:RO</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2612.18760</id>
+        <submitter>Stefan Escaida Navarro</submitter>
+            <version version="v1">
+                <date>Fri, 11 Dec 2026 16:15:35 GMT</date>
+                <size>6609kb</size>
+            </version>
+        <title>Highly Stretchable Additively Manufactured Capacitive Proximity and Tactile Sensors for Soft Robotic Systems</title>
+        <authors>Mohammad Alshawabkeh, Hosam Alagi, Stefan Escaida Navarro, Christian Duriez, Bj\&#34;orn Hein, Hubert Zangl, Lisa-Marie Faller</authors>
+        <categories>cs.RO</categories>
+            <journal-ref>IEEE Transactions on Instrumentation and Measurement, Volume 72, 2023</journal-ref>
+            <doi>10.1109/TIM.2023.3250232</doi>
+            <license>http://creativecommons.org/licenses/by-nc-sa/4.0/</license>
+            <abstract>Soft robotics are considered one of the most promising approaches towards fully collaborative robotic devices. Soft robotic systems are intrinsically safe due to their compliant nature. Using additive fabrication for the development of soft capacitive sensors, enables high flexibility and individualization capabilities in terms of design and material properties. In this work, we outline the sensorization of stretchable capacitive sensors for proximity and tactile detection. This sensor will represent an essential component of a soft robotic finger in future work. While the functional principle has already been shown previously, here we explore the design space further and perform more in depth test of the influences of the strain on the tactile measurements. The capacitive pad&#39;s sensitivity is evaluated by applying normal force on each sensor, where the applied force is ranged between 1N and 16N, with resultant capacitive change of the four tactile sensors between 1pF and 60pF. The capacitive pad&#39;s proximity sensor is tested using five different materials, with proximity range of 20mm, with change in capacitance between 0.1pF and 2.4pF. An essential aspect of soft robotics is that also the sensor may be subject to substantial deformations. We demonstrate that our proposed sensor design can withstand large strains of more than 35% while the sensitivity towards sensing normal forces does not significantly change. This demonstrates that the proposed sensor design will be suitable for various soft robotics applications, where large deformations may occur.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2612.18764</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:SD</setSpec>
+            <setSpec>cs:cs:AR</setSpec>
+            <setSpec>eess:eess:AS</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2612.18764</id>
+        <submitter>Yanbo Li</submitter>
+            <version version="v1">
+                <date>Fri, 11 Dec 2026 16:16:56 GMT</date>
+                <size>565kb</size>
+            </version>
+        <title>Algorithm-Architecture-Front-End Co-Design for Streaming Keyword Spotting and Barge-In on Non-Cacheable-Memory IoT Microcontrollers</title>
+        <authors>Yanbo Li</authors>
+        <categories>cs.SD cs.AR eess.AS</categories>
+            <comments>10 pages, 6 figures, 4 tables; 6-page supplementary material and reproducible verification kit</comments>
+            <license>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</license>
+            <abstract>Continuous streaming keyword spotting (KWS) and full-duplex barge-in on IoT microcontrollers remain challenging despite strong offline accuracy when long-context models spill into non-cacheable external PSRAM inside sealed enclosures. To resolve cross-layer latency and echo bottlenecks without a neural processing unit (NPU), we present a tri-layer algorithm-architecture-front-end co-design evaluated across public benchmarks, three ARM Cortex-M33 BK7258 boards in two enclosures, and bit-exact Cortex-M33 QEMU emulation. We combine causal eight-frame block-max binary Kullback-Leibler distillation with negative clamping (12.5-&gt;100 Hz, 40K multiscale temporal convolution), a bitmasked ring with ARMv8-M INT8 SIMD packing state into SRAM (weights in XIP Flash), and state-gated raw-mic routing isolating standby KWS from nonlinear echo cancellation, bounded gain control, and full per-turn state reset. Experimental results show causal INT8 quantization-aware training (3.83 MMAC/s) leads 5.43-21.02x-heavier causal baselines on Google Speech Commands v2 Official 11K (94.27%) while trading 0.40 pp on balanced GSC-12 (94.72%) and 2.33 pp at 0 dB (70.94%), achieves 17.44% per-keyword false rejection at 1.0 FA/h/kw under causal MA(7) (41.10% raw / 40.03% MA(7) at 10-head 0.10 FA/h/kw), and attains 1.57 FA/h across 354 human speakers. On Cortex-M33 QEMU, INT8 SIMD cuts instructions 4.13-fold (QEMU-estimated 3.13 cycles/MAC, 0.50 ms/20 ms at CPI=1.2) in 22.74 KiB SRAM with zero KWS state-cache PSRAM traffic; live boards run overflow-free under lightweight AP (3.024 h, 23 boots, &lt;1.00 ovf/h, RTF 0.696-0.730) and heavy WebRTC+Silero AP (1,153 steady / 1,489 cumulative 20 ms packets, RTF 0.900), and Stage B QEMU gain reset reaches 48.02 dB echo cancellation. These invariants enable reproducible voice interaction on non-NPU microcontrollers.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2612.18768</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:LG</setSpec>
+            <setSpec>stat:stat:ML</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2612.18768</id>
+        <submitter>Vishwa Vikas</submitter>
+            <version version="v1">
+                <date>Fri, 11 Dec 2026 16:18:42 GMT</date>
+                <size>45kb</size>
+            </version>
+        <title>Failure of Correlation Filters in Selecting Contributing Features</title>
+        <authors>Vishwa Vikas</authors>
+        <categories>cs.LG stat.ML</categories>
+            <comments>11 pages, 1 figure, 4 tables. Also available at https://doi.org/10.5281/zenodo.25035044</comments>
+            <license>http://creativecommons.org/licenses/by/4.0/</license>
+            <abstract>Many practitioners select features by thresholding their correlation with the target. However, a feature may sometimes not cross the threshold even when, after the data is split into partitions (groups), each partition has a correlation above the threshold. This could make us ignore a feature that plays a role in estimating the target. The pooled correlation can even take the opposite sign of every partition. This paper derives a condition for when this happens and experiments with 17 real datasets: 8 features change sign when the partitions are pooled, at every threshold tested, and adding the partition label to a linear model lowers the test error by 1.2 to 3.4 times.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2612.18781</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:LG</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2612.18781</id>
+        <submitter>Arefe Boushehrian</submitter>
+            <version version="v1">
+                <date>Fri, 11 Dec 2026 16:25:59 GMT</date>
+                <size>54kb</size>
+            </version>
+        <title>Causal Effect Identifiability in Linear Structural Causal Models with Cycles</title>
+        <authors>Arefe Boushehrian, Saber Salehkaleybar, Negar Kiyavash</authors>
+        <categories>cs.LG</categories>
+            <license>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</license>
+            <abstract>We study the identifiability of direct causal effects from observational data in linear structural causal models with directed cycles. Whereas most existing identifiability results focus on acyclic models, this work addresses the cyclic setting. We first consider fully observed models with independent, non-Gaussian exogenous noises. We establish necessary and sufficient graphical conditions for global identifiability and provide a complete characterization of the direct causal effects that remain identifiable when the full model is not. We then extend our analysis to models with latent variables. We derive sufficient conditions for generic identifiability and characterize the identifiable direct causal effects. Finally, for Gaussian models, we show that even a single directed cycle generically results in non-identifiability. In particular, outside a measure-zero parameter set, infinitely many distinct edge-weight assignments with the same graph structure induce the same observational distribution under suitable choices of the noise variances.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2612.18784</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:AI</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2612.18784</id>
+        <submitter>Jakub Kowalski</submitter>
+            <version version="v1">
+                <date>Fri, 11 Dec 2026 16:27:00 GMT</date>
+                <size>7734kb</size>
+            </version>
+        <title>A Transformer-Based Architecture for Reinforcement Learning in Tales of Tribute</title>
+        <authors>Dominik Budzki, Jakub Kowalski</authors>
+        <categories>cs.AI</categories>
+            <comments>IEEE Conference on Games 2026</comments>
+            <doi>10.1109/CoG67430.2026.11778743</doi>
+            <license>http://creativecommons.org/licenses/by/4.0/</license>
+            <abstract>Collectible Card Games (CCGs) are challenging environments for Artificial Intelligence due to hidden information, stochastic card draws, large action spaces, and long-term strategic dependencies. This paper presents the reinforcement learning agent for CCG that employs a transformer-based architecture to reason over embedded representations of game states and legal actions. Our experimental domain is Scripts of Tribute, a computational framework used in the Tales of Tribute AI Competition, organized annually with the IEEE Conference on Games. Experimental results show that our agent outperforms previously published purely neural-network-based agent for this game, and achieves competitive performance against strong search-based agents. This indicates that transformer-based reinforcement learning is a promising direction for Tales of Tribute and similar CCG environments.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2612.18795</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:PL</setSpec>
+            <setSpec>cs:cs:DC</setSpec>
+            <setSpec>cs:cs:LG</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2612.18795</id>
+        <submitter>Aananth Venkatesh Venkatesh</submitter>
+            <version version="v1">
+                <date>Fri, 11 Dec 2026 16:32:14 GMT</date>
+                <size>56kb</size>
+            </version>
+        <title>KCert: A Verified Optimizing Compiler for GPU Kernels</title>
+        <authors>Aananth Venkatesh, Saurabh Agarwal, Yoga Sri Varshan Varadharajan, Aditya Akella</authors>
+        <categories>cs.PL cs.DC cs.LG</categories>
+            <license>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</license>
+            <abstract>AI agents are increasingly used to generate and optimize the GPU kernels on which ML systems depend. The correctness of these kernels is established only through numerical tests on sampled inputs, which incorrect kernels frequently pass, while existing equivalence checkers verify each finished kernel separately and only for fixed problem sizes. We present KCert, a verified MLIR-to-MLIR GPU compiler in which untrusted agents search for high-performance kernels by composing verified passes, each proved once in Rocq against a formal GPU execution model. KCert checks if a pass applies in milliseconds, without compiling or running the kernel. Every accepted kernel is memory-safe and race-free, and it matches its reference bit for bit or within a proved error bound for all inputs that its contract admits. We bootstrap KCert&#39;s pass library with 250 kernels from KernelBench, generating a total of 96 verified passes. We show that, with these passes, we generate verified kernels that achieve geometric mean speedups of up to 2.10$\times$ over PyTorch Eager and 1.42$\times$ over \texttt{torch.compile}. Further, extending existing agentic frameworks to search over KCert pass schedules instead of generating CUDA kernels passes held-out correctness checks on all 25 evaluated tasks while reducing LLM API costs by 30--41\%.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:2612.18800</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>math:math:NA</setSpec>
+            <setSpec>cs:cs:NA</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>2612.18800</id>
+        <submitter>Margarita Chasapi</submitter>
+            <version version="v1">
+                <date>Fri, 11 Dec 2026 16:35:43 GMT</date>
+                <size>22880kb</size>
+            </version>
+        <title>Solving inverse problems in solid mechanics using isogeometric and immersed discretizations by optimizing a discrete loss</title>
+        <authors>Margarita Chasapi, Lucas Amoudruz, Petros Koumoutsakos</authors>
+        <categories>math.NA cs.NA</categories>
+            <comments>25 pages, 17 Figures</comments>
+            <license>http://creativecommons.org/licenses/by-nc-nd/4.0/</license>
+            <abstract>We present a framework for the solution of inverse problems in mechanics with high-order isogeometric and finite element discretizations of the governing equations, using the optimization of a discrete loss (ODIL). We study problems described by linear elliptic partial differential equations (PDEs) with unknown boundary conditions or material parameters, which are inferred together with the system state from sparse and noisy measurements. The PDE is first discretized and the inverse problem is then cast as the minimization of a loss comprising the residuals of the discrete system and the misfit between the discrete solution and the measurements, with gradients computed by automatic differentiation. The framework is flexible with respect to the underlying discretization: we employ B-spline discretizations on single- and multi-patch geometries, as well as immersed discretizations of level-set geometries on Cartesian background meshes with high-order quadrature on cut elements, thereby handling complex solids without body-fitted volumetric meshing. To accelerate the convergence of gradient-based optimizers, we deploy a hierarchy of nested spline spaces generated by knot refinement. This decomposition reduces the reconstruction error by an order of magnitude. We assess the framework on Poisson and linear elasticity problems in two and three dimensions, including the reconstruction of unknown Dirichlet data, the recovery of solution fields from sparse interior data at different noise levels, and the identification of the Young&#39;s modulus of an elastic plate and of an immersed three-dimensional gyroid from noisy displacement measurements. We demonstrate that the method infers material properties with high accuracy while it is highly computationally efficient.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <resumptionToken/>
+
+    </ListRecords>
+</OAI-PMH>

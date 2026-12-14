@@ -1,4 +1,7 @@
-def no_fetch(url: str) -> bytes:
+from axv.web import Reply
+
+
+def no_get(url: str) -> Reply:
     raise AssertionError(f"unexpected request for {url}")
 
 
