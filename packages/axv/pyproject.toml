@@ -1,0 +1,52 @@
+[project]
+name = "axv"
+version = "0.1.0"
+description = "Work with arXiv: a catalog of paper metadata, and the full text of single papers"
+requires-python = ">=3.12"
+dependencies = [
+    "rich>=15.0.0",
+]
+
+[project.scripts]
+axv = "axv.cli:entry"
+
+[project.optional-dependencies]
+catalog = [
+    "duckdb>=2.0.1",
+    "pyarrow>=26.0.1",
+]
+
+[dependency-groups]
+dev = [
+    "axv[catalog]",
+    "pyarrow-stubs>=20.0.0.20260819",
+    "pyright>=1.1.414",
+    "pytest>=9.2",
+    "ruff>=0.17.7",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+
+[tool.pyright]
+include = ["src", "tests"]
+extraPaths = ["src", "tests"]
+strict = ["src"]
+
+[tool.ruff]
+line-length = 160
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = ["D", "COM812", "EM", "TRY003", "CPY"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "ANN", "INP001", "PLR2004"]
+
+[tool.uv.sources]
+axv = { workspace = true }
