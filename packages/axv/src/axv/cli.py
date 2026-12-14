@@ -1,6 +1,4 @@
 import argparse
-import importlib
-import importlib.util
 import json
 import os
 import sys
@@ -10,12 +8,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from axv import web
+from axv.catalog import commands as catalog
 from axv.environment import Environment
 from axv.errors import AxvError
+from axv.papers import commands as papers
 
 EXIT_FAILED = 1
-CATALOG = "catalog"
-CATALOG_PACKAGES = ("pyarrow", "duckdb")
 
 
 def entry() -> None:
@@ -29,7 +27,17 @@ def entry() -> None:
 
 
 def real_environment() -> Environment:
-    return Environment(os.environ, Path.cwd(), Path.home(), lambda: datetime.now(UTC), sys.stdout, sys.stderr, web.get, time.sleep)
+    return Environment(
+        variables=os.environ,
+        directory=Path.cwd(),
+        home=Path.home(),
+        stdin=sys.stdin,
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+        now=lambda: datetime.now(UTC),
+        pause=time.sleep,
+        get=web.get,
+    )
 
 
 def discard_remaining_output() -> None:
@@ -38,7 +46,7 @@ def discard_remaining_output() -> None:
 
 def main(arguments: Sequence[str], environment: Environment) -> int:
     try:
-        options = parser(arguments).parse_args(arguments)
+        options = parser().parse_args(arguments)
         return options.run(options, environment)
     except BrokenPipeError:
         raise
@@ -47,16 +55,9 @@ def main(arguments: Sequence[str], environment: Environment) -> int:
         return EXIT_FAILED
 
 
-def parser(arguments: Sequence[str]) -> argparse.ArgumentParser:
+def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="axv", description="Work with arXiv: a catalog of paper metadata, and the full text of single papers.")
     commands = root.add_subparsers(dest="command", required=True, metavar="COMMAND")
-    catalog = commands.add_parser(CATALOG, help="the catalog of paper metadata")
-    if arguments[:1] == [CATALOG]:
-        configure_catalog(catalog)
+    catalog.configure(commands)
+    papers.configure(commands)
     return root
-
-
-def configure_catalog(catalog: argparse.ArgumentParser) -> None:
-    if any(importlib.util.find_spec(package) is None for package in CATALOG_PACKAGES):
-        raise AxvError('the catalog commands need more packages; install axv with its "catalog" extra, written axv[catalog]')
-    importlib.import_module("axv.catalog.commands").configure(catalog)

@@ -27,7 +27,8 @@ EXIT_INVALID = 3
 EXAMPLES = 10
 
 
-def configure(catalog: argparse.ArgumentParser) -> None:
+def configure(commands: Any) -> None:  # noqa: ANN401
+    catalog = commands.add_parser("catalog", help="the catalog of paper metadata")
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument(
         "--config", type=Path, metavar="PATH", help=f"the config file; otherwise ${VARIABLE}, then the nearest axv.toml upward, then ~/.config/axv.toml"

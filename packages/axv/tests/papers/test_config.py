@@ -1,18 +1,15 @@
-import io
 import re
-from datetime import UTC, datetime
 
 import pytest
-from support.offline import no_get, no_pause
+from support import offline
 
 from axv.config import ConfigError
-from axv.environment import Environment
 from axv.papers.config import arxiv_site
 from axv.sites import Site
 
 
 def environment(tmp_path):
-    return Environment({}, tmp_path / "repo", tmp_path / "home", lambda: datetime(2026, 12, 14, tzinfo=UTC), io.StringIO(), io.StringIO(), no_get, no_pause)
+    return offline.environment(tmp_path / "repo", tmp_path / "home")
 
 
 def configured(tmp_path, text):

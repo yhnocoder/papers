@@ -1,5 +1,6 @@
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from axv.errors import AxvError
@@ -32,6 +33,18 @@ class Paper:
 
     def at_version(self, version: int) -> "Paper":
         return Paper(self.id, version)
+
+
+@dataclass(frozen=True, slots=True)
+class Asked:
+    text: str
+    paper: Paper
+
+
+@dataclass(frozen=True, slots=True)
+class Local:
+    text: str
+    path: Path
 
 
 def parse_target(text: str) -> Paper:

@@ -1,16 +1,14 @@
-import io
 import re
 import tomllib
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import date
 from pathlib import Path
 
 import pytest
-from support.offline import no_get, no_pause
+from support import offline
 
 from axv.catalog.config import Scope, local_directory, read_bucket, read_scope
 from axv.config import ConfigError, find_config
-from axv.environment import Environment
 from axv.papers.config import arxiv_site, cache_folder
 
 FOLDERS = {"catalog": (local_directory, Path("catalog") / "v2026-12-14"), "papers": (cache_folder, Path("papers"))}
@@ -24,16 +22,7 @@ def folder_of(part, named, config, environment):
 
 
 def environment(tmp_path, variables=None):
-    return Environment(
-        variables or {},
-        tmp_path / "repo" / "packages" / "axv",
-        tmp_path / "home",
-        lambda: datetime(2026, 12, 14, tzinfo=UTC),
-        io.StringIO(),
-        io.StringIO(),
-        no_get,
-        no_pause,
-    )
+    return offline.environment(tmp_path / "repo" / "packages" / "axv", tmp_path / "home", variables=variables or {})
 
 
 def placed(tmp_path, *parts):

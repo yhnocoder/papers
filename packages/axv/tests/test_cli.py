@@ -1,16 +1,16 @@
 import io
 import json
+import subprocess
+import sys
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
-from support import oai_pages
-from support.offline import no_get, no_pause
+from support import oai_pages, offline
+from support.offline import NOW
 
 from axv.cli import main
-from axv.environment import Environment
 from axv.web import Reply
 
 CONFIG = '[catalog]\ncategories = ["cs.LG"]\nstart = 2026-01-01\n'
@@ -32,7 +32,6 @@ def record(**changes):
     } | changes
 
 
-NOW = datetime(2026, 12, 14, 9, 30, tzinfo=UTC)
 IMPORT = ["catalog", "import", "kaggle", "snapshot.json", "--dir", "built"]
 
 
@@ -61,7 +60,8 @@ def run(tmp_path, arguments, records=(), config: str | None = CONFIG, responses=
         answer = waiting.pop(0)
         return answer if isinstance(answer, Reply) else Reply(url, 200, answer)
 
-    code = main(arguments, Environment(variables, folder, tmp_path / "home", lambda: NOW, stdout, stderr, get, pauses.append))
+    environment = offline.environment(folder, tmp_path / "home", variables=variables, stdout=stdout, stderr=stderr, get=get, pause=pauses.append)
+    code = main(arguments, environment)
     return Run(code, stdout.getvalue(), stderr.getvalue(), folder, requests, pauses)
 
 
@@ -344,7 +344,7 @@ class ClosedReader(io.StringIO):
 def test_a_reader_that_stops_early_is_not_reported_as_a_failure_of_the_command(tmp_path):
     built = run(tmp_path, IMPORT, [record()])
     stderr = io.StringIO()
-    environment = Environment({}, built.folder, tmp_path / "home", lambda: NOW, ClosedReader(), stderr, no_get, no_pause)
+    environment = offline.environment(built.folder, tmp_path / "home", stdout=ClosedReader(), stderr=stderr)
     with pytest.raises(BrokenPipeError):
         main(["catalog", "list", "--dir", "built", "--date", "2026-06-04"], environment)
     assert stderr.getvalue() == ""
@@ -364,9 +364,36 @@ def test_a_dry_run_of_sql_runs_nothing_and_names_no_files(tmp_path):
     assert (ran.code, json.loads(ran.stdout)) == (0, {"dry_run": True, "files": []})
 
 
-def test_catalog_commands_say_how_to_get_their_packages_when_those_are_missing(tmp_path, monkeypatch):
-    monkeypatch.setattr("importlib.util.find_spec", lambda _name: None)
-    failed(run(tmp_path, IMPORT, [record()]), 'install axv with its "catalog" extra, written axv[catalog]')
+WITHOUT_OPTIONAL_PACKAGES = """
+import sys
+for name in ("bs4", "lxml", "markdownify", "pymupdf"):
+    sys.modules[name] = None
+from axv.cli import entry
+sys.argv = ["axv", *sys.argv[1:]]
+entry()
+"""
+
+
+def without_optional_packages(tmp_path, *arguments):
+    command = [sys.executable, "-c", WITHOUT_OPTIONAL_PACKAGES, *arguments]
+    return subprocess.run(command, capture_output=True, text=True, check=False, cwd=tmp_path)  # noqa: S603
+
+
+EXPLAINED = {"--help": "catalog", "catalog list --help": "--kind", "fetch --help": "--source", "to md --help": "--parts"}
+
+
+@pytest.mark.parametrize("command", EXPLAINED)
+def test_every_command_is_explained_without_any_optional_package(tmp_path, command):
+    ran = without_optional_packages(tmp_path, *command.split())
+    assert (ran.returncode, ran.stderr) == (0, "")
+    assert EXPLAINED[command] in ran.stdout
+
+
+def test_the_catalog_is_read_without_any_optional_package(tmp_path):
+    built = run(tmp_path, IMPORT, [record()])
+    ran = without_optional_packages(built.folder, "catalog", "list", "--dir", "built", "--date", "2026-06-04", "--format", "csv")
+    assert (ran.returncode, ran.stderr) == (0, "")
+    assert [line.split(",")[:2] for line in ran.stdout.splitlines()] == [["id", "version"], ["2606.01234", "1"]]
 
 
 @pytest.mark.parametrize(

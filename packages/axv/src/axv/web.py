@@ -47,6 +47,8 @@ def get(url: str) -> Reply:
             return Reply(url, error.code, b"", error.headers)
     except http.client.HTTPException as error:
         raise WebError(f"the answer of {urlsplit(url).hostname} broke off: {error!r}") from None
+    except OSError as error:
+        raise WebError(f"{urlsplit(url).hostname} could not be reached: {getattr(error, 'reason', error)}") from None
 
 
 def content_of(reply: Reply) -> bytes:
