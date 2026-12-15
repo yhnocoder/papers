@@ -90,3 +90,23 @@ def test_a_page_that_does_not_state_a_version_of_this_paper_has_no_version(body)
 def test_a_pdf_whose_headers_do_not_name_a_version_of_this_paper_has_no_version(headers):
     assert headers != PDF_HEADERS
     assert PDF.version_in(WITHOUT_PAGE, pdf(headers)) is None
+
+
+def test_a_page_that_latexml_broke_off_before_the_bibliography_falls_short_and_complete_pages_do_not():
+    assert ARXIV.shortfall((SERVED / "2612.17333v1" / "arxiv.html").read_bytes()) == (
+        "its html breaks off before the end: it cites works but holds no bibliography"
+    )
+    assert ARXIV.shortfall(PAGE) is None
+    assert ARXIV.shortfall((SERVED / "2606.06514v1" / "arxiv.html").read_bytes()) is None
+
+
+def test_a_page_whose_citations_found_no_entries_is_still_complete_when_latexml_reached_the_bibliography():
+    broken_off = (SERVED / "2612.17333v1" / "arxiv.html").read_bytes()
+    empty_bibliography = b'<section id="bib" class="ltx_bibliography" lang="en">\n<h2 class="ltx_title ltx_title_bibliography">References</h2>\n</section>\n'
+    reached = broken_off.replace(b"</article>", empty_bibliography + b"</article>")
+    assert ARXIV.shortfall(reached) is None
+
+
+def test_a_page_that_cites_nothing_is_not_judged_by_its_bibliography():
+    cited = (SERVED / "2612.17333v1" / "arxiv.html").read_bytes()
+    assert ARXIV.shortfall(cited.replace(b"ltx_cite ", b"ltx_text ")) is None

@@ -1,4 +1,5 @@
 import base64
+import socket
 import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
@@ -206,9 +207,20 @@ def test_a_secure_request_is_tunneled_through_the_proxy_of_the_environment_as_ur
     monkeypatch.setenv("HTTPS_PROXY", f"reader:secret@127.0.0.1:{port}")
     url = "https://papers.invalid/pdf/2606.02755"
     assert isinstance(by_urllib(url), OSError)
-    with pytest.raises(WebError, match=r"^papers\.invalid could not be reached: Tunnel connection failed: 403"):
+    with pytest.raises(WebError, match=rf"^papers\.invalid could not be reached through the proxy 127\.0\.0\.1:{port}: Tunnel connection failed: 403"):
         get(url)
     assert seen == [("CONNECT", "papers.invalid:443", "Basic " + base64.b64encode(b"reader:secret").decode())] * 2
+
+
+def test_a_proxy_that_cannot_be_reached_is_named_in_the_error_without_its_credentials(proxy):
+    _port, _seen, monkeypatch = proxy
+    closed = socket.socket()
+    closed.bind(("127.0.0.1", 0))
+    port = closed.getsockname()[1]
+    closed.close()
+    monkeypatch.setenv("https_proxy", f"http://reader:secret@127.0.0.1:{port}")
+    with pytest.raises(WebError, match=rf"^export\.arxiv\.org could not be reached through the proxy 127\.0\.0\.1:{port}: \[Errno \d+\] Connection refused$"):
+        get("https://export.arxiv.org/html/2606.06038")
 
 
 def test_a_host_named_in_no_proxy_is_reached_directly(proxy, storage):

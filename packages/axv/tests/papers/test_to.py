@@ -174,3 +174,24 @@ def test_without_the_packages_for_converting_the_command_says_how_to_get_them(tm
     ran = to_md(tmp_path, "2606.06038v1")
     assert (ran.code, ran.stdout, ran.requests) == (1, "", [])
     assert ran.stderr == 'axv: converting papers needs more packages; install axv with its "papers" extra, written axv[papers]\n'
+
+
+def test_a_paper_whose_page_breaks_off_is_converted_from_its_pdf_through_to_the_end(tmp_path):
+    ran = to_md(tmp_path, "2612.17333", "-o", "out")
+    assert (ran.code, ran.requests) == (0, [HTML + "2612.17333", PDFS + "2612.17333v1"])
+    (line,) = ran.lines
+    assert (line["source"], line["version"]) == ("pdf", 1)
+    body = (ran.folder / "out" / "2612.17333v1" / "paper.md").read_text()
+    assert ("Task formulation: a simulation of a training process" in body, "Discussion and limitations" in body, "Outlook." in body) == (True, True, True)
+
+
+def test_converting_a_paper_is_told_on_a_line_of_its_own_after_obtaining_it(tmp_path):
+    to_md(tmp_path, "2606.06038", "-o", "out")
+    ran = to_md(tmp_path, "2606.06038", "2606.02755", "-o", "out")
+    assert ran.stderr.splitlines() == [
+        "Converting 2 papers",
+        "Obtaining 2606.06038, after 0 of 2",
+        "Converting the html of 2606.06038v1 into Markdown, kept in the cache, after 0 of 2",
+        "Obtaining 2606.02755, after 1 of 2",
+        "Converting the pdf of 2606.02755v1 into Markdown, just downloaded, after 1 of 2",
+    ]

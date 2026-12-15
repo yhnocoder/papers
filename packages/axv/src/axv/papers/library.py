@@ -38,25 +38,35 @@ class Library:
         self.sources = sources
 
     def obtain(self, paper: Paper, *, refresh: bool) -> Obtained:
-        return (None if refresh else self.kept(paper)) or self.download(paper)
+        return (None if refresh else self.kept(paper)) or self.download(paper, refresh=refresh)
 
     def kept(self, paper: Paper) -> Obtained | None:
         by_file = {source.file: source for source in self.sources}
-        copies = self.cache.copies(paper, by_file)
-        return Obtained(copies[0], by_file[copies[0].name], cached=True) if copies else None
+        whole = (copy for copy in self.cache.copies(paper, by_file) if by_file[copy.name].shortfall(copy.path.read_bytes()) is None)
+        copy = next(whole, None)
+        return None if copy is None else Obtained(copy, by_file[copy.name], cached=True)
 
-    def download(self, paper: Paper) -> Obtained:
+    def download(self, paper: Paper, *, refresh: bool) -> Obtained:
         lacking: list[str] = []
         for source in self.sources:
-            reply = self.answer(source.url(paper))
-            if reply is None:
-                lacking.append(f"it has no {source.page} of it")
-                continue
-            version = paper.version or source.version_in(paper, reply)
-            if version is None:
-                lacking.append(f"its {source.page} does not state a version")
-                continue
-            return Obtained(self.cache.keep(paper, version, source.file, reply.body), source, cached=False)
+            held = [] if refresh else self.cache.copies(paper, [source.file])
+            if held:
+                copy = held[0]
+            else:
+                reply = self.answer(source.url(paper))
+                if reply is None:
+                    lacking.append(f"it has no {source.page} of it")
+                    continue
+                version = paper.version or source.version_in(paper, reply)
+                if version is None:
+                    lacking.append(f"its {source.page} does not state a version")
+                    continue
+                copy = self.cache.keep(paper, version, source.file, reply.body)
+            shortfall = source.shortfall(copy.path.read_bytes())
+            if shortfall is None:
+                return Obtained(copy, source, cached=bool(held))
+            lacking.append(shortfall)
+            paper = copy.paper
         raise AbsentError(f"arXiv does not offer {paper.name}: {' and '.join(lacking)}")
 
     def answer(self, url: str) -> Reply | None:

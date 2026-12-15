@@ -1,0 +1,19 @@
+connection: keep-alive
+content-length: 2279802
+last-modified: Fri, 11 Dec 2026 04:02:14 GMT
+via: 1.1 google, 1.1 varnish, 1.1 varnish, 1.1 varnish, 1.1 varnish, 1.1 varnish
+etag: "sha256:291b5bbbfca0707f89ebdb79999144bab102caf028920dec3a99a57b931e2730"
+x-cloud-trace-context: 4171702858197aa7022bd50abcb3c802
+content-type: application/pdf
+content-disposition: inline; filename="2612.17333v1.pdf"
+server: Google Frontend
+access-control-allow-origin: *
+link: <https://arxiv.org/pdf/2612.17333>; rel='canonical'
+accept-ranges: bytes
+age: 359919
+date: Tue, 15 Dec 2026 08:01:14 GMT
+x-served-by: cache-lga-kjfk8660064-LGA, cache-lga-kjfk8660064-LGA, cache-lga-kjfk8660066-LGA, cache-lga-kjfk8660066-LGA, cache-lga-kjfk8660066-LGA, cache-lga-kjfk8660027-LGA, cache-nrt-rjtt7900091-NRT
+x-cache: MISS, MISS, MISS, HIT, HIT
+x-cache-hits: 0, 8, 0
+x-timer: S1797321675.525134,VS0,VE1
+strict-transport-security: max-age=300

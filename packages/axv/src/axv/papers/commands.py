@@ -2,7 +2,7 @@ import argparse
 import importlib
 import importlib.util
 import json
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any, TextIO
@@ -112,7 +112,7 @@ def run_to(options: argparse.Namespace, environment: Environment) -> int:
         any_missed = obtain_each(
             [asked for asked in targets if isinstance(asked, Asked)],
             lambda each: lines.obtaining(each, library, refresh=options.refresh),
-            conversion.obtained,
+            lines.converting(conversion.obtained),
             conversion.missed,
         )
     return EXIT_MISSED if any_missed or conversion.any_failed else 0
@@ -158,6 +158,14 @@ class Lines:
     def obtaining(self, each: Asked, library: Library, *, refresh: bool) -> Obtained:
         self.say(f"Obtaining {each.paper.name}, after {self.told} of {self.total}")
         return library.obtain(each.paper, refresh=refresh)
+
+    def converting(self, convert: Callable[[Asked, Obtained], None]) -> Callable[[Asked, Obtained], None]:
+        def told_and_converted(each: Asked, got: Obtained) -> None:
+            whence = "kept in the cache" if got.cached else "just downloaded"
+            self.say(f"Converting the {got.source.page} of {got.copy.paper.name} into Markdown, {whence}, after {self.told} of {self.total}")
+            convert(each, got)
+
+        return told_and_converted
 
     def tell(self, text: str, result: Mapping[str, object]) -> None:
         self.told += 1

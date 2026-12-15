@@ -44,6 +44,11 @@ class Route:
     target: str
     headers: Mapping[str, str] = field(default_factory=dict[str, str])
     tunnel: str | None = None
+    proxy: str | None = None
+
+    @property
+    def via(self) -> str:
+        return f" through the proxy {self.proxy}" if self.proxy else ""
 
     def opened(self, scheme: str) -> http.client.HTTPConnection:
         connection = CONNECTIONS[scheme](self.host, timeout=TIMEOUT)
@@ -66,8 +71,8 @@ def route_of(parts: SplitResult) -> Route:
     credentials = f"{unquote(through.username)}:{unquote(through.password)}" if through.username and through.password else None
     headers = {} if credentials is None else {"Proxy-Authorization": f"Basic {base64.b64encode(credentials.encode()).decode('ascii')}"}
     if parts.scheme == "https":
-        return Route(host, target, headers, tunnel=parts.netloc)
-    return Route(host, parts.geturl(), headers)
+        return Route(host, target, headers, tunnel=parts.netloc, proxy=host)
+    return Route(host, parts.geturl(), headers, proxy=host)
 
 
 class Connections:
@@ -87,11 +92,11 @@ class Connections:
                     pass
             return self.asked(place, route.opened(parts.scheme), route, url)
         except StaleError as error:
-            raise WebError(f"{parts.hostname} closed the connection without answering: {error.__cause__!r}") from None
+            raise WebError(f"{parts.hostname} closed the connection{route.via} without answering: {error.__cause__!r}") from None
         except http.client.HTTPException as error:
-            raise WebError(f"the answer of {parts.hostname} broke off: {error!r}") from None
+            raise WebError(f"the answer of {parts.hostname}{route.via} broke off: {error!r}") from None
         except OSError as error:
-            raise WebError(f"{parts.hostname} could not be reached: {error}") from None
+            raise WebError(f"{parts.hostname} could not be reached{route.via}: {error}") from None
 
     def asked(self, place: tuple[str, str], connection: http.client.HTTPConnection, route: Route, url: str) -> Reply:
         try:

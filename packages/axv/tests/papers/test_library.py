@@ -1,7 +1,7 @@
 import re
 
 import pytest
-from support.served import HTML, NO_PAGE, PAGE, PDF, PDFS, WATERMARK, Arxiv
+from support.served import BROKEN_OFF_PAGE, BROKEN_OFF_PDF, HTML, NO_PAGE, PAGE, PDF, PDFS, WATERMARK, Arxiv
 
 from axv.papers.cache import Cache
 from axv.papers.library import AbsentError, Library, RefusedError, TroubleError
@@ -12,6 +12,7 @@ from axv.papers.target import Paper
 WITH_PAGE = Paper("2606.06038")
 WITHOUT_PAGE = Paper("2606.02755")
 NOWHERE = Paper("2606.09999")
+BROKEN_OFF = Paper("2612.17333")
 
 
 def library(tmp_path, arxiv, sources=SOURCES):
@@ -45,6 +46,31 @@ def test_a_paper_without_a_page_is_obtained_as_its_pdf_under_the_version_in_the_
     assert got.copy.path == tmp_path / "2606.02755v1" / "arxiv.pdf"
     assert got.copy.path.read_bytes() == PDF
     assert arxiv.requests == [HTML + "2606.02755", PDFS + "2606.02755"]
+
+
+def test_a_page_that_breaks_off_is_kept_but_the_pdf_of_the_version_it_states_is_obtained(tmp_path):
+    arxiv = Arxiv()
+    got = library(tmp_path, arxiv).obtain(BROKEN_OFF, refresh=False)
+    assert (got.copy.paper, got.source, got.cached) == (BROKEN_OFF.at_version(1), PDF_SOURCE, False)
+    assert got.copy.path.read_bytes() == BROKEN_OFF_PDF
+    assert arxiv.requests == [HTML + "2612.17333", PDFS + "2612.17333v1"]
+    assert kept_files(tmp_path) == ["2612.17333v1/arxiv.html", "2612.17333v1/arxiv.pdf"]
+
+
+def test_a_page_in_the_cache_that_breaks_off_is_not_requested_again_and_the_pdf_is_obtained_once(tmp_path):
+    (tmp_path / "2612.17333v1").mkdir()
+    (tmp_path / "2612.17333v1" / "arxiv.html").write_bytes(BROKEN_OFF_PAGE)
+    arxiv = Arxiv()
+    got = library(tmp_path, arxiv).obtain(BROKEN_OFF, refresh=False)
+    again = library(tmp_path, arxiv).obtain(BROKEN_OFF, refresh=False)
+    assert [(each.source, each.cached) for each in (got, again)] == [(PDF_SOURCE, False), (PDF_SOURCE, True)]
+    assert arxiv.requests == [PDFS + "2612.17333v1"]
+
+
+def test_a_page_that_breaks_off_is_absent_when_the_pdf_may_not_be_used(tmp_path):
+    told = "arXiv does not offer 2612.17333v1: its html breaks off before the end: it cites works but holds no bibliography"
+    with pytest.raises(AbsentError, match=f"^{re.escape(told)}$"):
+        library(tmp_path, Arxiv(), [ARXIV]).obtain(BROKEN_OFF, refresh=False)
 
 
 def test_what_the_cache_holds_is_not_requested_again(tmp_path):
