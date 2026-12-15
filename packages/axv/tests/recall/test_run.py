@@ -347,3 +347,17 @@ def test_ctrl_c_while_the_run_is_made_leaves_no_half_made_run_and_no_traceback(t
     assert (code, stdout, stderr.splitlines()[1:], calls) == (130, "", ["axv: interrupted"], [])
     assert list((tmp_path / "recall" / "runs" / LABEL).iterdir()) == []
     assert list((tmp_path / "recall" / "work" / LABEL).iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "blocker"),
+    [(REJECTED, "rejected"), (UNKNOWN_MODEL, "unknown model")],
+)
+def test_on_a_terminal_a_run_the_agents_cannot_run_shows_why_and_what_to_do(tmp_path, answer, blocker):
+    _code, stdout, _stderr, _calls = recall(tmp_path, {"01": [answer, answer], "02": [GOOD_SECOND]})
+    cannot = json.loads(stdout)["abstract"]["cannot_run"]
+    shown = Terminal()
+    main(["recall", "status", RUN], environment(tmp_path, stdout=shown))
+    flat = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", shown.getvalue()).split())
+    assert f"The agents cannot run ({blocker}): {' '.join(cannot['detail'].split())}" in flat
+    assert " ".join(cannot["fix"].split()) in flat

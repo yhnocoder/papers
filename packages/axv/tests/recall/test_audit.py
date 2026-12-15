@@ -29,6 +29,20 @@ def test_wildcards_inside_the_folder_are_not_taken_for_paths_outside_it(tmp_path
     assert audited(tmp_path, raw_log=FIXTURES / name) == []
 
 
+def test_what_a_quoted_heredoc_writes_is_not_taken_for_paths(tmp_path):
+    assert audited(tmp_path, raw_log=FIXTURES / "main-text-heredoc.raw.jsonl") == []
+
+
+def test_an_unquoted_heredoc_is_still_audited_since_the_shell_expands_it(tmp_path):
+    expanding = ("cat >> judged.jsonl <<'EOF'", "cat >> judged.jsonl <<EOF")
+    assert "Bash: /5.19\N{MULTIPLICATION SIGN}，LlamaGen-XL" in audited(tmp_path, expanding, raw_log=FIXTURES / "main-text-heredoc.raw.jsonl")
+
+
+def test_a_command_after_a_quoted_heredoc_ends_is_still_audited(tmp_path):
+    ended = (r"\nEOF", r"\nEOF\ncat /etc/hosts")
+    assert audited(tmp_path, ended, raw_log=FIXTURES / "main-text-heredoc.raw.jsonl") == ["Bash: /etc/hosts"]
+
+
 @pytest.mark.parametrize(
     ("change", "found"),
     [

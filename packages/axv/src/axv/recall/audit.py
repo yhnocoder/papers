@@ -7,6 +7,7 @@ from typing import cast
 PATH_KEYS = ("file_path", "path", "notebook_path")
 ABSOLUTE = re.compile(r"(?<![\w./*?\]}-])(/[^\s'\"`;|&<>()]+)")
 HARMLESS = ("/dev/null",)
+QUOTED_HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\(\w+))")
 
 
 def tool_uses(raw: Path) -> Iterator[tuple[str, dict[str, object]]]:
@@ -33,9 +34,24 @@ def named_paths(tool_input: dict[str, object]) -> list[str]:
     paths = [value for key in PATH_KEYS if isinstance(value := tool_input.get(key), str)]
     command = tool_input.get("command")
     if isinstance(command, str):
+        command = without_quoted_heredocs(command)
         paths += ABSOLUTE.findall(command)
         paths += [".."] if re.search(r"(^|[\s/'\"])\.\.(/|\s|$)", command) else []
     return paths
+
+
+def without_quoted_heredocs(command: str) -> str:
+    kept: list[str] = []
+    ends: list[tuple[str, bool]] = []
+    for line in command.split("\n"):
+        if ends:
+            word, tabs = ends[0]
+            if (line.lstrip("\t") if tabs else line) == word:
+                ends.pop(0)
+            continue
+        kept.append(line)
+        ends += [(next(filter(None, match.groups()[1:])), match[1] == "-") for match in QUOTED_HEREDOC.finditer(line)]
+    return "\n".join(kept)
 
 
 def outside(chunk: Path, raw: Path) -> list[str]:

@@ -143,14 +143,15 @@ def test_the_expectations_of_a_run_are_compared_with_where_each_paper_ends(tmp_p
     assert missed["note"] == SECOND_STEP[UNSURE]["answer"]
 
 
-def test_a_paper_only_good_enough_for_related_enters_ranking_and_is_counted_apart_from_the_dropped(tmp_path):
-    (tmp_path / "cases.txt").write_text(f"{UNSURE} in\n{WANTED} in\n")
+def test_a_paper_only_good_enough_for_related_stays_out_of_ranking_and_is_counted_apart_from_the_dropped(tmp_path):
+    (tmp_path / "cases.txt").write_text(f"{UNSURE} out\n{WANTED} in\n")
     capped = SECOND_STEP[UNSURE] | {"verdict": "related_only", "reason": "weak_contribution"}
     _code, stdout, _stderr, _calls = two_steps(tmp_path, FIRST | {"main-text/01": [text([capped, SECOND_STEP[WANTED]])]}, "--expect", "cases.txt")
     summary = json.loads(stdout)
     statistics = summary["main-text"]["statistics"]
     assert summary["expectations"]["as_expected"] == 2
     assert statistics["counts"] == {"keep": 1, "related_only": 1, "drop": 0, "cannot_judge": 0}
+    assert (statistics["enters_ranking"], statistics["enters_ranking_rate"]) == (1, 0.5)
     assert (statistics["related_only_by_reason"], statistics["dropped_by_reason"]) == ({"weak_contribution": 1}, {})
     assert [paper["id"] for paper in statistics["related_only_papers"]] == [UNSURE]
 
@@ -184,6 +185,20 @@ def test_main_text_of_a_day_reads_the_papers_let_in_by_the_latest_run_that_judge
     letting_in = [row["id"] for row in DAY if row["interest"] != "no"]
     assert [paper["id"] for paper in read_rows(result / "papers.jsonl")] == letting_in
     assert [paper["id"] for paper in summary["main-text"]["statistics"]["without_text"]] == letting_in
+
+
+def test_from_names_the_run_as_status_does_or_by_its_folder(tmp_path):
+    plan = {f"abstract/{number:02d}": [text(DAY[start : start + 6])] for number, start in enumerate(range(0, len(DAY), 6), 1)}
+    _code, stdout, _stderr, _calls = recall(tmp_path, plan, asked=["2026-06-04"])
+    finished = Path(json.loads(stdout)["result"])
+    named = f"{finished.parent.name}/{finished.name}"
+    for given in (named, finished.name, str(finished), str(finished.relative_to(tmp_path))):
+        code, stdout, stderr, _calls = recall(tmp_path, {}, "--from", given, asked=["2026-06-04"], command="main-text")
+        assert (code, json.loads(stdout)["from"]) == (0, str(finished)), stderr
+    code, _stdout, stderr, _calls = recall(tmp_path, {}, "--from", "date-2026-06-04/20990101T000000Z", asked=["2026-06-04"], command="main-text")
+    assert code == 1
+    assert "no run named date-2026-06-04/20990101T000000Z is in" in stderr
+    assert stderr.rstrip().endswith("no folder of that name exists either")
 
 
 def test_on_a_terminal_each_step_is_summed_up_and_the_kept_papers_come_with_their_summaries(tmp_path):

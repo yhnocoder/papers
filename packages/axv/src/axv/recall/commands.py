@@ -47,6 +47,7 @@ from axv.recall.stage import (
     staged,
     write_whole,
 )
+from axv.recall.status import StatusError, named_run
 from axv.recall.summary import (
     CANNOT_RUN,
     FINISHED,
@@ -109,9 +110,9 @@ EXPECT_HELP = {
     "run": (
         VERDICT_EXAMPLE,
         """\
-    in       it enters Ranking: Main text judges it keep, related only or
-             cannot judge
-    out      it does not: Abstract judges it no, or Main text judges it drop
+    in       it enters Ranking: Main text judges it keep or cannot judge
+    out      it does not: Abstract judges it no, or Main text judges it
+             related only or drop
     keep     Main text judges it keep
     related  Main text judges it related only
 """,
@@ -127,8 +128,8 @@ EXPECT_HELP = {
     MAIN_TEXT: (
         VERDICT_EXAMPLE,
         """\
-    in       it enters Ranking: keep, related only or cannot judge
-    out      it does not: drop
+    in       it enters Ranking: keep or cannot judge
+    out      it does not: related only or drop
     keep     it is judged keep
     related  it is judged related only
 """,
@@ -262,7 +263,12 @@ def configure(commands: Any) -> None:  # noqa: ANN401
                     f" otherwise chunk_chars in [recall.{MAIN_TEXT}] of the config, then {SIZES[MAIN_TEXT]['chunk_chars']}"
                 ),
             )
-            parser.add_argument("--from", dest="source_run", type=Path, metavar="RUN", help="the folder of the run whose Abstract step lets the papers in")
+            parser.add_argument(
+                "--from",
+                dest="source_run",
+                metavar="RUN",
+                help="the run whose Abstract step lets the papers in: LABEL/RUN, RUN alone when no other run has that name, or the folder of the run",
+            )
         unasked = {option(step, name): None for step in COMMANDS["run"] for name in ("instructions", *SIZES[step])}
         parser.set_defaults(**unasked, source_run=None)
         parser.set_defaults(run=partial(run_recall, chosen))
@@ -499,7 +505,7 @@ def finished_abstract(run: Path) -> bool:
 
 
 def abstract_run(asked: Asked, options: argparse.Namespace, settings: RecallSettings, environment: Environment) -> Path | None:
-    named = given_path(environment, options.source_run)
+    named = source_run(options, settings, environment)
     if named is not None:
         if not finished_abstract(named):
             raise RecallError(f"{named} is not a run whose Abstract step judged every paper")
@@ -511,6 +517,18 @@ def abstract_run(asked: Asked, options: argparse.Namespace, settings: RecallSett
     if found is None:
         raise RecallError(f"no run in {runs} has an Abstract step that judged every paper; make one with axv recall abstract {asked.day.isoformat()}")
     return found
+
+
+def source_run(options: argparse.Namespace, settings: RecallSettings, environment: Environment) -> Path | None:
+    if options.source_run is None:
+        return None
+    folder = (environment.directory / options.source_run).resolve()
+    if folder.is_dir():
+        return folder
+    try:
+        return named_run(settings.folder, options.source_run).run.result
+    except StatusError as error:
+        raise RecallError(f"{error}; no folder of that name exists either") from None
 
 
 def main_text_papers(asked: Asked, origin: Path | None, options: argparse.Namespace, environment: Environment) -> list[dict[str, Any]]:
@@ -554,7 +572,7 @@ def resumed_run(steps: Sequence[str], options: argparse.Namespace, asked: Asked,
         "taste": (str(taste) if (taste := given_path(environment, options.taste)) else None, described["taste"]),
     }
     if MAIN_TEXT in steps and described.get("from") is not None:
-        kept["from"] = (str(origin) if (origin := given_path(environment, options.source_run)) else None, described["from"])
+        kept["from"] = (str(origin) if (origin := source_run(options, settings, environment)) else None, described["from"])
     for step in steps:
         given = {"instructions": str(path) if (path := given_path(environment, getattr(options, option(step, "instructions")))) else None}
         given |= {name: getattr(options, option(step, name)) for name in SIZES[step]}

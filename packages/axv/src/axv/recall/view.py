@@ -50,7 +50,14 @@ def step_parts(step: str, part: Mapping[str, Any], steps: Sequence[str]) -> list
     parts = [opening, *(abstract_parts(statistics) if step == ABSTRACT else main_text_parts(statistics))]
     if unfinished := {name: state for name, state in part["states"].items() if state != PASSED}:
         parts.append(counts_table("Unfinished chunks", unfinished, style="red"))
+    if cannot := part.get("cannot_run"):
+        parts.append(cannot_run_part(cannot))
     return parts
+
+
+def cannot_run_part(cannot: Mapping[str, str]) -> Group:
+    reason = Text.assemble(("The agents cannot run ", "bold yellow"), (f"({cannot['blocker'].replace('_', ' ')})", "yellow"), ": ", cannot["detail"])
+    return Group(reason, Padding(Text(cannot["fix"], overflow="fold"), INDENT))
 
 
 def abstract_parts(statistics: Mapping[str, Any]) -> list[RenderableType]:
