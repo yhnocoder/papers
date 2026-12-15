@@ -10,6 +10,7 @@ from support import offline
 from axv.catalog.config import Scope, local_directory, read_bucket, read_scope
 from axv.config import ConfigError, find_config
 from axv.papers.config import arxiv_site, cache_folder
+from axv.recall.config import read_settings
 
 FOLDERS = {"catalog": (local_directory, Path("catalog") / "v2026-12-14"), "papers": (cache_folder, Path("papers"))}
 of_each_part = pytest.mark.parametrize("part", FOLDERS)
@@ -140,7 +141,16 @@ def test_the_example_names_the_interval_that_is_used_when_none_is_configured(tmp
     assert arxiv_site(EXAMPLE, environment(tmp_path)) == arxiv_site(None, environment(tmp_path))
 
 
+def test_the_example_names_the_recall_settings_that_are_used_when_none_are_configured(tmp_path):
+    at_home = replace(environment(tmp_path), home=Path.home())
+    assert read_settings(EXAMPLE, at_home) == read_settings(None, at_home)
+
+
 def test_the_example_holds_only_settings_that_axv_reads():
     settings = tomllib.loads(EXAMPLE.read_text())
-    assert {part: sorted(held) for part, held in settings.items()} == {"catalog": ["categories", "dir", "remote", "start"], "papers": ["dir", "interval"]}
+    assert {part: sorted(held) for part, held in settings.items()} == {
+        "catalog": ["categories", "dir", "remote", "start"],
+        "papers": ["dir", "interval"],
+        "recall": ["chunk_size", "concurrency", "dir", "model", "page_size", "timeout"],
+    }
     assert sorted(settings["catalog"]["remote"]) == ["bucket"]

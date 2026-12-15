@@ -1,10 +1,11 @@
 [project]
 name = "axv"
 version = "0.1.0"
-description = "Work with arXiv: a catalog of paper metadata, and the full text of single papers"
+description = "Work with arXiv: a catalog of paper metadata, the full text of single papers, and agents that sort the papers of a day"
 requires-python = ">=3.12"
 dependencies = [
     "duckdb>=2.0.1",
+    "pydantic>=2.12",
     "pyarrow>=26.0.1",
     "rich>=15.0.0",
 ]
@@ -42,6 +43,7 @@ filterwarnings = ["ignore:builtin type .* has no __module__ attribute:Deprecatio
 include = ["src", "tests"]
 extraPaths = ["src", "tests"]
 strict = ["src"]
+executionEnvironments = [{ root = "src/axv/skills/recall", extraPaths = ["src/axv/skills/recall"] }]
 
 [tool.ruff]
 line-length = 160
@@ -49,9 +51,11 @@ line-length = 160
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = ["D", "COM812", "EM", "TRY003", "CPY"]
+allowed-confusables = ["，", "：", "；", "（", "）"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "ANN", "INP001", "PLR2004"]
+"src/axv/skills/**" = ["INP001"]
 
 [tool.uv.sources]
 axv = { workspace = true }

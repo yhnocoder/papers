@@ -40,3 +40,27 @@ dir = "~/.cache/axv/papers"
 # 15 is what https://arxiv.org/robots.txt asks for (Crawl-delay). With less, arxiv.org may refuse
 # requests, and axv stops a run at the first request that is refused.
 interval = 15
+
+[recall]
+
+# Optional. The guideline the agents judge the papers by; without it, the one packaged with axv.
+# Each run keeps a copy of the one it used.
+# guideline = "~/.config/axv/guideline.md"
+
+# Optional. Where recall keeps its runs, one folder for each.
+dir = "~/.cache/axv/recall"
+
+# Optional. Agents at work at once; --concurrency on the command line wins over it.
+concurrency = 4
+
+# Optional. Seconds one agent may work on a chunk before agentrun stops it.
+timeout = 900
+
+# Optional. The model of the agents, as agentrun takes it; --model on the command line wins over it.
+model = "sonnet"
+
+# Optional. Papers one agent judges; --chunk-size on the command line wins over it.
+chunk_size = 100
+
+# Optional. Papers on each page the agent reads.
+page_size = 20

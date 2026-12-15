@@ -15,8 +15,13 @@ LISTING = "select * from catalog where oai_datestamp = ? and (kind = ? or ? = 'a
 BATCH = 2000
 CATALOG_VIEW = """
 create view catalog as
-select *, case when version = min(version) over (partition by id) then 'new' else 'replacement' end as kind
-from (select * from read_parquet([{files}]) qualify row_number() over (partition by id, version order by oai_datestamp, source) = 1)
+select stored.*, chosen.kind
+from read_parquet([{files}]) as stored
+join (
+    select file_index, file_row_number, case when version = min(version) over (partition by id) then 'new' else 'replacement' end as kind
+    from read_parquet([{files}])
+    qualify row_number() over (partition by id, version order by oai_datestamp, source) = 1
+) as chosen using (file_index, file_row_number)
 """
 
 
