@@ -13,7 +13,7 @@ SECOND_STEP = {row["id"]: row for row in map(json.loads, (TWO_STEPS / "main-text
 PDF_ROW = json.loads((FIXTURES / "main-text-chunk" / "judged.jsonl").read_text().splitlines()[0])
 DAY = [json.loads(line) for line in (FIXTURES / "batch-2026-06-04.judged.jsonl").read_text().splitlines()]
 UNSURE, WANTED, UNCACHED = "2606.05769", "2606.06477", "2606.05489"
-HTML, PDFS = "https://arxiv.org/html/", "https://arxiv.org/pdf/"
+HTML, PDFS = "https://export.arxiv.org/html/", "https://export.arxiv.org/pdf/"
 FIRST = {"abstract/01": [text([FIRST_STEP[UNSURE], FIRST_STEP[WANTED]])]}
 SECOND = text([SECOND_STEP[UNSURE], SECOND_STEP[WANTED]])
 BROKEN_SECOND = text([SECOND_STEP[UNSURE] | {"answer": None}, SECOND_STEP[WANTED]])
@@ -81,6 +81,14 @@ def test_a_paper_whose_main_text_cannot_be_obtained_is_named_and_left_unjudged(t
     assert [paper["id"] for paper in read_rows(work / "chunks" / "01" / "papers.jsonl")] == [WANTED]
     assert [paper["id"] for paper in statistics["without_text"]] == [UNCACHED]
     assert f"No main text, so not judged: {UNCACHED}" in stderr
+
+
+def test_a_refusal_while_obtaining_main_texts_stops_the_step_before_any_agent_and_asks_nothing_more(tmp_path):
+    arxiv = Arxiv(**{HTML + UNCACHED: 429})
+    code, _stdout, stderr, calls = recall(tmp_path, {}, asked=[UNCACHED, UNSURE], command="main-text", arxiv=arxiv)
+    assert (code, calls, arxiv.requests) == (1, [], [HTML + UNCACHED])
+    assert f"axv: arXiv refused a request: export.arxiv.org answered 429 for {HTML}{UNCACHED}" in stderr
+    assert "nothing more is requested in this run" in stderr
 
 
 def test_one_agent_reads_no_more_main_text_than_a_chunk_holds(tmp_path):

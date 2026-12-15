@@ -86,7 +86,7 @@ class Conversion:
             "cached": got.cached,
             "downloaded_at": datetime.fromtimestamp(copy.path.stat().st_mtime, UTC).isoformat(timespec="seconds"),
         }
-        self.convert(each.text, copy.paper.name, (got.source.page, copy.path, got.source.url(copy.paper)), about)
+        self.convert(each.text, copy.paper.name, (got.source.page, copy.path, got.source.canonical(copy.paper)), about)
 
     def missed(self, each: Asked, error: AxvError) -> None:
         self.delivery.missed(each.text, error)

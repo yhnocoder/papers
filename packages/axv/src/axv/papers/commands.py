@@ -13,10 +13,10 @@ from axv.errors import AxvError
 from axv.pacing import pacing_of
 from axv.papers.batch import obtain_each
 from axv.papers.cache import Cache
-from axv.papers.config import arxiv_site, cache_folder
+from axv.papers.config import cache_folder
 from axv.papers.library import Library, Obtained
 from axv.papers.rendering import BODY, PARTS
-from axv.papers.sources import SOURCES, Source
+from axv.papers.sources import EXPORT, SOURCES, Source
 from axv.papers.target import Asked, Local, TargetError, parse_target
 from axv.progress import Say, status_line
 
@@ -77,9 +77,9 @@ def run_fetch(options: argparse.Namespace, environment: Environment) -> int:
         asked = [Asked(text, parse_target(text)) for text in named(options.targets, environment.stdin)]
     except TargetError as error:
         return mistaken(error, environment)
-    library, interval = library_of(options, environment)
+    library = library_of(options, environment)
     if options.dry_run:
-        return foresee(asked, library, interval, refresh=options.refresh, environment=environment)
+        return foresee(asked, library, refresh=options.refresh, environment=environment)
     with status_line(environment.stderr, f"Obtaining {len(asked)} papers") as say:
         lines = Lines(environment.stdout, say, len(asked))
         any_missed = obtain_each(
@@ -97,7 +97,7 @@ def run_to(options: argparse.Namespace, environment: Environment) -> int:
         targets = targets_to_convert(options, environment)
     except TargetError as error:
         return mistaken(error, environment)
-    library, _interval = library_of(options, environment)
+    library = library_of(options, environment)
     with status_line(environment.stderr, f"Converting {len(targets)} papers") as say:
         lines = Lines(environment.stdout, say, len(targets))
         if options.output is None:
@@ -164,23 +164,22 @@ class Lines:
         emit(self.stdout, {"target": text, **result})
 
 
-def library_of(options: argparse.Namespace, environment: Environment) -> tuple[Library, float]:
+def library_of(options: argparse.Namespace, environment: Environment) -> Library:
     return arxiv_library(options.dir, options.config, options.source, environment)
 
 
-def arxiv_library(folder: Path | None, config: Path | None, sources: Sequence[Source], environment: Environment) -> tuple[Library, float]:
+def arxiv_library(folder: Path | None, config: Path | None, sources: Sequence[Source], environment: Environment) -> Library:
     cache = Cache(cache_folder(folder, config, environment))
-    site = arxiv_site(config, environment)
-    return Library(cache, pacing_of(environment).paced(environment.get, site), sources), site.interval
+    return Library(cache, pacing_of(environment).paced(environment.get, EXPORT), sources)
 
 
-def foresee(asked: Iterable[Asked], library: Library, interval: float, *, refresh: bool, environment: Environment) -> int:
+def foresee(asked: Iterable[Asked], library: Library, *, refresh: bool, environment: Environment) -> int:
     requested = 0
     for each in asked:
         kept = None if refresh else library.kept(each.paper)
         requested += kept is None
         emit(environment.stdout, {"target": each.text, "dry_run": True, **({"cached": False} if kept is None else described(kept))})
-    environment.stderr.write(f"{requested} papers would be requested from arxiv.org, {interval:g} seconds apart\n")
+    environment.stderr.write(f"{requested} papers would be requested from {EXPORT.host}, {EXPORT.pace}\n")
     return 0
 
 

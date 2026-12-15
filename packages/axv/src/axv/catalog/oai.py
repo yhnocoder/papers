@@ -9,7 +9,7 @@ from axv.catalog.raw import UNREADABLE, record_of
 from axv.catalog.record import Record
 from axv.catalog.text import one_line
 from axv.errors import AxvError
-from axv.sites import OAI_SITE
+from axv.pacing import Site
 from axv.web import Get, content_of
 
 OAI = "{http://www.openarchives.org/OAI/2.0/}"
@@ -18,6 +18,9 @@ DOCUMENT = OAI + "OAI-PMH"
 NOTHING_MATCHES = "noRecordsMatch"
 DELETED = "deleted"
 IDENTIFIER_PREFIX = "oai:arXiv.org:"
+PAGE_TAKES = 7.0
+REST = 3.0
+OAI_SITE = Site("oaipmh.arxiv.org", PAGE_TAKES + REST)
 ENDPOINT = f"https://{OAI_SITE.host}/oai"
 FORMAT = "arXivRaw"
 COMPUTER_SCIENCE = "cs"

@@ -69,15 +69,19 @@ def test_each_target_is_downloaded_into_the_cache_and_told_on_its_own_line(tmp_p
     assert ran.stderr.splitlines() == ["Obtaining 2 papers", "Obtaining 2606.06038v1, after 0 of 2", "Obtaining 2606.02755, after 1 of 2"]
 
 
-def test_requests_to_arxiv_wait_for_their_turn_and_the_turns_are_recorded(tmp_path):
-    ran = fetch(tmp_path, "2606.06038v1", "2606.02755")
-    assert ran.pauses == [15.0, 30.0]
-    assert json.loads((ran.home / ".cache" / "axv" / "schedule.json").read_text()) == {"arxiv.org": NOW.timestamp() + 45.0}
+def test_requests_to_export_go_three_at_a_time_with_a_second_of_rest_and_the_turns_are_recorded(tmp_path):
+    ran = fetch(tmp_path, "2606.06038v1", "2606.02755", "2606.06514")
+    assert ran.requests == [HTML + "2606.06038v1", HTML + "2606.02755", PDFS + "2606.02755", HTML + "2606.06514", PDFS + "2606.06514"]
+    assert ran.pauses == [1.0, 1.0]
+    record = json.loads((ran.home / ".cache" / "axv" / "pacing.json").read_text())
+    assert record == {"export.arxiv.org": {"free_at": NOW.timestamp() + 1.0, "done": 2, "busy": False}}
 
 
-def test_the_configured_interval_and_folder_are_used(tmp_path):
-    ran = fetch(tmp_path, "2606.06038v1", "2606.02755", config='[papers]\ninterval = 4\ndir = "originals"\n')
-    assert (ran.code, ran.pauses) == (0, [4.0, 8.0])
+def test_the_configured_folder_is_used_and_an_interval_left_in_an_old_config_changes_nothing(tmp_path):
+    asked = ("2606.06038v1", "2606.02755", "2606.06514")
+    ran = fetch(tmp_path / "old", *asked, config='[papers]\ninterval = 4\ndir = "originals"\n')
+    unconfigured = fetch(tmp_path / "new", *asked, "--dir", "originals")
+    assert (ran.code, ran.requests, ran.pauses) == (unconfigured.code, unconfigured.requests, unconfigured.pauses)
     assert ran.lines[0]["path"] == str(ran.folder / "originals" / "2606.06038v1" / "arxiv.html")
     assert kept(ran) == []
 
@@ -140,13 +144,13 @@ def test_a_paper_arxiv_does_not_offer_is_told_as_missed_and_the_rest_is_still_ob
     assert ran.lines[0] == {
         "target": "2606.09999v2",
         "ok": False,
-        "error": "arxiv.org does not offer 2606.09999v2: it has no html of it and it has no pdf of it",
+        "error": "arXiv does not offer 2606.09999v2: it has no html of it and it has no pdf of it",
     }
     assert (ran.lines[1]["target"], ran.lines[1]["ok"]) == ("2606.06038v1", True)
 
 
 def test_a_paper_in_trouble_once_is_obtained_at_the_end(tmp_path):
-    arxiv = Arxiv().serving(HTML + "2606.06038v1", 503, (200, PAGE, ""))
+    arxiv = Arxiv().serving(HTML + "2606.06038v1", 500, (200, PAGE, ""))
     ran = fetch(tmp_path, "2606.06038v1", "2606.02755", arxiv=arxiv)
     assert ran.code == 0
     assert [line["target"] for line in ran.lines] == ["2606.02755", "2606.06038v1"]
@@ -159,7 +163,10 @@ def test_a_refusal_stops_the_run_and_the_remaining_targets_are_not_requested(tmp
     assert ran.code == 1
     assert ran.requests == [HTML + "2606.06038v1", HTML + "2606.02755"]
     assert [(line["target"], line["ok"]) for line in ran.lines] == [("2606.06038v1", True), ("2606.02755", False)]
-    assert ran.stderr.splitlines()[-1] == "axv: arxiv.org refused https://arxiv.org/html/2606.02755 with status 429; nothing more is requested in this run"
+    assert ran.stderr.splitlines()[-1] == (
+        "axv: arXiv refused a request: export.arxiv.org answered 429 for https://export.arxiv.org/html/2606.02755; "
+        "more requests right after a refusal look like an attack to arXiv; nothing more is requested in this run"
+    )
 
 
 def test_arxiv_out_of_reach_stops_the_run_after_three_requests(tmp_path):
@@ -171,7 +178,7 @@ def test_arxiv_out_of_reach_stops_the_run_after_three_requests(tmp_path):
     assert ran.requests == [HTML + "2606.00001", HTML + "2606.00002", HTML + "2606.00003"]
     assert [(line["target"], line["ok"]) for line in ran.lines] == [("2606.00003", False), ("2606.00001", False), ("2606.00002", False)]
     assert ran.stderr.splitlines()[-1] == (
-        "axv: 3 requests in a row failed, the last one because arxiv.org could not be reached: timed out; nothing more is requested in this run"
+        "axv: 3 requests in a row failed, the last one because export.arxiv.org could not be reached: timed out; nothing more is requested in this run"
     )
 
 
@@ -193,7 +200,7 @@ def test_a_dry_run_tells_what_is_kept_and_what_would_be_requested_without_a_requ
         {"target": "2606.02755", "dry_run": True, "cached": False},
         {"target": "2606.09999v1", "dry_run": True, "cached": False},
     ]
-    assert ran.stderr == "2 papers would be requested from arxiv.org, 15 seconds apart\n"
+    assert ran.stderr == "2 papers would be requested from export.arxiv.org, in rounds of 3 with 1 second of rest after each\n"
     assert kept(ran) == ["2606.06038v1/arxiv.html"]
 
 

@@ -2,9 +2,12 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from axv.pacing import Site
 from axv.papers.target import Paper
-from axv.sites import ARXIV_SITE
 from axv.web import Reply
+
+EXPORT = Site("export.arxiv.org", 0.0, burst=3, rest=1.0)
+CANONICAL_HOST = "arxiv.org"
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,7 +18,10 @@ class Source:
     version_in: Callable[[Paper, Reply], int | None]
 
     def url(self, paper: Paper) -> str:
-        return f"https://{ARXIV_SITE.host}/{self.page}/{paper.name}"
+        return f"https://{EXPORT.host}/{self.page}/{paper.name}"
+
+    def canonical(self, paper: Paper) -> str:
+        return f"https://{CANONICAL_HOST}/{self.page}/{paper.name}"
 
 
 def version_in_watermark(paper: Paper, reply: Reply) -> int | None:

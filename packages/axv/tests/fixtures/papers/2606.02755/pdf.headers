@@ -1,10 +1,19 @@
-Connection: close
-Content-Length: 92928
+access-control-allow-origin: *
 content-disposition: inline; filename="2606.02755v1.pdf"
-content-type: application/pdf
+x-cloud-trace-context: 913dc77457bff1ffa1452095805ead2c
+last-modified: Sat, 07 Nov 2026 20:00:31 GMT
 etag: CPnPx57j6ZQDEAM=
 server: Google Frontend
+content-type: application/pdf
+via: 1.1 google, 1.1 varnish, 1.1 varnish, 1.1 varnish, 1.1 varnish, 1.1 varnish
 link: <https://arxiv.org/pdf/2606.02755>; rel='canonical'
-last-modified: Sat, 07 Nov 2026 20:00:31 GMT
-access-control-allow-origin: *
-Accept-Ranges: bytes
+accept-ranges: bytes
+age: 202110
+date: Tue, 15 Dec 2026 06:36:49 GMT
+x-served-by: cache-lga-kjfk8660076-LGA, cache-lga-kjfk8660076-LGA, cache-lga-kjfk8660079-LGA, cache-lga-kjfk8660079-LGA, cache-lga-kjfk8660079-LGA, cache-lga-kjfk8660060-LGA, cache-nrt-rjtt7900076-NRT
+x-cache: MISS, HIT, MISS, HIT, HIT
+x-cache-hits: 0, 3, 0
+x-timer: S1797316609.235237,VS0,VE167
+strict-transport-security: max-age=300
+content-length: 92928
+

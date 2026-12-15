@@ -158,7 +158,7 @@ def test_a_page_that_cannot_be_converted_is_told_as_failed_and_the_rest_is_still
 def test_a_paper_that_cannot_be_obtained_fails_the_one_paper_run_with_its_reason(tmp_path):
     ran = to_md(tmp_path, "2606.09999v1")
     assert (ran.code, ran.stdout) == (3, "")
-    assert ran.stderr.splitlines()[-1] == "axv: arxiv.org does not offer 2606.09999v1: it has no html of it and it has no pdf of it"
+    assert ran.stderr.splitlines()[-1] == "axv: arXiv does not offer 2606.09999v1: it has no html of it and it has no pdf of it"
 
 
 def test_converting_again_from_the_pdf_leaves_no_part_of_the_earlier_conversion_behind(tmp_path):

@@ -27,11 +27,17 @@ def test_the_page_is_asked_for_before_the_pdf_and_each_is_kept_under_its_own_nam
     assert [(source.name, source.file) for source in SOURCES] == [("arxiv", "arxiv.html"), ("pdf", "arxiv.pdf")]
 
 
-def test_a_paper_is_asked_for_at_the_address_arxiv_serves_it_at_with_its_version_when_one_was_named():
-    assert ARXIV.url(WITH_PAGE.at_version(1)) == "https://arxiv.org/html/2606.06038v1"
-    assert ARXIV.url(WITH_PAGE) == "https://arxiv.org/html/2606.06038"
-    assert PDF.url(WITHOUT_PAGE) == "https://arxiv.org/pdf/2606.02755"
-    assert PDF.url(WITHOUT_PAGE.at_version(1)) == "https://arxiv.org/pdf/2606.02755v1"
+def test_a_paper_is_asked_for_at_the_address_export_serves_it_at_with_its_version_when_one_was_named():
+    assert ARXIV.url(WITH_PAGE.at_version(1)) == "https://export.arxiv.org/html/2606.06038v1"
+    assert ARXIV.url(WITH_PAGE) == "https://export.arxiv.org/html/2606.06038"
+    assert PDF.url(WITHOUT_PAGE) == "https://export.arxiv.org/pdf/2606.02755"
+    assert PDF.url(WITHOUT_PAGE.at_version(1)) == "https://export.arxiv.org/pdf/2606.02755v1"
+
+
+def test_a_paper_is_named_by_the_address_on_arxiv_org_that_export_points_to_as_canonical():
+    assert "link: <https://arxiv.org/pdf/2606.02755>; rel='canonical'" in PDF_HEADERS
+    assert PDF.canonical(WITHOUT_PAGE) == "https://arxiv.org/pdf/2606.02755"
+    assert ARXIV.canonical(WITH_PAGE.at_version(1)) == "https://arxiv.org/html/2606.06038v1"
 
 
 def test_the_version_of_a_served_page_is_read_from_its_watermark():

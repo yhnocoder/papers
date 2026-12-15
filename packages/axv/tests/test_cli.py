@@ -547,7 +547,7 @@ def test_harvest_remote_reads_and_writes_the_bucket_and_nothing_local(tmp_path):
     assert [row["id"] for row in pq.read_table(remote / "data" / "daily" / "2026-12-14-2.parquet").to_pylist()] == ["2612.20002"]
     assert json.loads((remote / "state.json").read_text())["last_run"]["detail"] == summary
     assert sorted(path.name for path in ran.folder.iterdir()) == ["snapshot.json"]
-    assert [path.relative_to(tmp_path / "home").as_posix() for path in (tmp_path / "home").rglob("*") if path.is_file()] == [".cache/axv/schedule.json"]
+    assert [path.relative_to(tmp_path / "home").as_posix() for path in (tmp_path / "home").rglob("*") if path.is_file()] == [".cache/axv/pacing.json"]
 
 
 def test_harvest_remote_without_anything_new_writes_only_the_state(tmp_path):
@@ -672,9 +672,9 @@ def test_harvest_waits_between_pages_and_records_when_arxiv_may_be_asked_again(t
     run(tmp_path, IMPORT, [record()])
     more = oai_pages.page(UNSEEN, following=MORE)
     ran = run(tmp_path, HARVEST, responses=[more, more, oai_pages.page(LATER)])
-    record_of_requests = json.loads((tmp_path / "home" / ".cache" / "axv" / "schedule.json").read_text())
+    record_of_requests = json.loads((tmp_path / "home" / ".cache" / "axv" / "pacing.json").read_text())
     assert (ran.code, len(ran.requests), ran.pauses) == (0, 3, [10.0, 20.0])
-    assert record_of_requests == {"oaipmh.arxiv.org": NOW.timestamp() + 30.0}
+    assert record_of_requests == {"oaipmh.arxiv.org": {"free_at": NOW.timestamp() + 30.0, "done": 0, "busy": False}}
 
 
 def test_harvest_dry_run_asks_arxiv_nothing_and_keeps_no_record_of_requests(tmp_path):

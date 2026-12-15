@@ -11,7 +11,7 @@ from typing import Any, Protocol
 from axv.catalog.config import local_directory, read_bucket, read_scope
 from axv.catalog.harvest import harvested
 from axv.catalog.kaggle import SnapshotError, read_snapshot, require_snapshot
-from axv.catalog.oai import Page, pages
+from axv.catalog.oai import OAI_SITE, Page, pages
 from axv.catalog.query import FORMATS, KINDS, answer, listing, open_catalog
 from axv.catalog.record import Record
 from axv.catalog.remote import RemoteStore, open_remote
@@ -22,7 +22,6 @@ from axv.environment import Environment
 from axv.output import write_result
 from axv.pacing import pacing_of
 from axv.progress import Say, progress_bar, running_total, status_line
-from axv.sites import OAI_SITE
 
 EXIT_INVALID = 3
 EXAMPLES = 10

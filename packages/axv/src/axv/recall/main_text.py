@@ -46,7 +46,7 @@ def entering(abstract: Path, judgments: str) -> list[dict[str, Any]]:
 
 def obtain_texts(papers: Sequence[Mapping[str, Any]], config: Path | None, environment: Environment, say: Say) -> tuple[list[Text], dict[str, str]]:
     render = cast("Callable[[str, bytes, str], Rendering]", conversion_module().rendered)
-    library, _interval = arxiv_library(None, config, SOURCES, environment)
+    library = arxiv_library(None, config, SOURCES, environment)
     texts: dict[str, Text] = {}
     missing: dict[str, str] = {}
     done = 0
@@ -57,9 +57,11 @@ def obtain_texts(papers: Sequence[Mapping[str, Any]], config: Path | None, envir
 
     def obtained(paper: Mapping[str, Any], got: Obtained) -> None:
         nonlocal done
+        whence = "kept in the cache" if got.cached else "just downloaded"
+        say(f"Converting the {got.source.page} of {paper['id']} into Markdown, {whence}, after {done} of {len(papers)}")
         done += 1
         try:
-            rendering = render(got.source.page, got.copy.path.read_bytes(), got.source.url(got.copy.paper))
+            rendering = render(got.source.page, got.copy.path.read_bytes(), got.source.canonical(got.copy.paper))
         except AxvError as error:
             missing[paper["id"]] = str(error)
             return

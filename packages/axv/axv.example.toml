@@ -36,11 +36,6 @@ bucket = "dailypapers-catalog"
 # Optional. Where the downloaded originals of papers are kept. --dir on the command line wins over it.
 dir = "~/.cache/axv/papers"
 
-# Optional. Seconds from the start of one request to arxiv.org to the start of the next.
-# 15 is what https://arxiv.org/robots.txt asks for (Crawl-delay). With less, arxiv.org may refuse
-# requests, and axv stops a run at the first request that is refused.
-interval = 15
-
 [recall]
 
 # Optional. What papers the reader wants, which every step judges by; without it, the one packaged

@@ -9,7 +9,7 @@ from axv.papers.target import Paper
 from axv.web import OK, Get, Reply, WebError
 
 NOT_THERE = 404
-REFUSALS = frozenset({403, 429})
+REFUSALS = frozenset({403, 429, 503})
 
 
 class AbsentError(AxvError):
@@ -57,7 +57,7 @@ class Library:
                 lacking.append(f"its {source.page} does not state a version")
                 continue
             return Obtained(self.cache.keep(paper, version, source.file, reply.body), source, cached=False)
-        raise AbsentError(f"arxiv.org does not offer {paper.name}: {' and '.join(lacking)}")
+        raise AbsentError(f"arXiv does not offer {paper.name}: {' and '.join(lacking)}")
 
     def answer(self, url: str) -> Reply | None:
         host = urlsplit(url).hostname
@@ -66,7 +66,11 @@ class Library:
         except WebError as error:
             raise TroubleError(str(error)) from None
         if reply.status in REFUSALS:
-            raise RefusedError(f"{host} refused {url} with status {reply.status}")
+            later = reply.headers.get("Retry-After")
+            told = f", asking to wait {later} seconds" if later else ""
+            raise RefusedError(
+                f"arXiv refused a request: {host} answered {reply.status} for {url}{told}; more requests right after a refusal look like an attack to arXiv"
+            )
         if reply.status == NOT_THERE:
             return None
         if reply.status != OK:
