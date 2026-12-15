@@ -1,0 +1,28 @@
+{"id": "2606.05489", "summary_draft": "用大模型 Agent 按调参历史联合优化多阶段向量检索的耦合参数", "directions": ["retrieval"], "why": "改进向量索引与检索服务的吞吐，并在两种向量数据库上验证可迁移，属于检索系统与基础设施。", "interest": "want", "reason": null, "question": null}
+{"id": "2606.05769", "summary_draft": "让多模态模型交替生成文本与隐式视觉状态，以预测视频未来事件", "directions": ["model"], "why": "是多模态模型结构与训练上的改进，但摘要只在视频事件预测上设计和验证，第二步需要知道能否离开该任务。", "interest": "unsure", "reason": "generality", "question": "交替隐式视觉推理是否在事件预测以外的视频或视觉推理任务上验证过？"}
+{"id": "2606.06201", "summary_draft": "用深度强化学习制定药品供应链的库存补货策略", "directions": [], "why": "研究对象是库存管理的强化学习策略，不涉及大模型或检索推荐。", "interest": "no", "reason": "not_llm_or_retrieval", "question": null}
+{"id": "2606.05942", "summary_draft": "把 EML 符号树嵌入因果结构学习，恢复可解释的因果机制", "directions": [], "why": "改进对象是因果发现这一传统机器学习方法，不是大模型。", "interest": "no", "reason": "not_llm_or_retrieval", "question": null}
+{"id": "2606.06460", "summary_draft": "用协议带内信号要求 Agent 退出或停止，并测量其服从率", "directions": [], "why": "针对运维访问场景的协作式信号标准，只在少数几个 Agent 上测量，没有达到相邻方向的通用方法或新发现门槛。", "interest": "no", "reason": "direction_exclusion", "question": null}
+{"id": "2606.05957", "summary_draft": "从奇异学习理论出发，用 Fisher 度量退化方向刻画深度网络", "directions": [], "why": "是一般过参数模型的几何理论，摘要没有以大模型为对象，也没有在大模型上验证。", "interest": "no", "reason": "not_llm_or_retrieval", "question": null}
+{"id": "2606.06492", "summary_draft": "用超网络为代码仓库生成 LoRA 适配器，免去推理时的上下文开销", "directions": ["model"], "why": "提出用超网络生成适配器来注入上下文的微调方法，代码是主流任务，方法可用于其他需要注入知识的场景。", "interest": "want", "reason": null, "question": null}
+{"id": "2606.05363", "summary_draft": "分析卖家定价时忽略竞争对手价格对收敛与收益的影响", "directions": [], "why": "研究的是定价博弈与需求学习，与大模型和检索推荐无关。", "interest": "no", "reason": "not_llm_or_retrieval", "question": null}
+{"id": "2606.06218", "summary_draft": "学习力矩修正模块，使机器人策略跨本体稳健迁移", "directions": [], "why": "改进对象是机器人控制模块，不是大模型或检索推荐。", "interest": "no", "reason": "not_llm_or_retrieval", "question": null}
+{"id": "2606.06477", "summary_draft": "按逼近复杂度把扩散时间轴分给多个子网络，提升生成质量", "directions": ["model"], "why": "改进通用图像生成模型的结构与容量分配，在 SiT 等多种架构上验证。", "interest": "want", "reason": null, "question": null}
+{"id": "2606.06127", "summary_draft": "分析按 PG-Schema 校验图数据库实例的计算复杂度", "directions": [], "why": "研究的是数据库理论问题，与大模型无关。", "interest": "no", "reason": "not_llm_or_retrieval", "question": null}
+{"id": "2606.06147", "summary_draft": "用世界模型联合生成未来视频和动作，改进无人机导航", "directions": [], "why": "方法和评测围绕无人机导航，属于机器人领域，不满足条件二。", "interest": "no", "reason": "domain_specific", "question": null}
+{"id": "2606.05836", "summary_draft": "用数据画像加 SQL 与 Python 的 Agent 流程解决企业级 Text-to-SQL", "directions": [], "why": "是针对 Text-to-SQL 这一窄问题的 Agent 流程，没有达到相邻方向的通用方法门槛。", "interest": "no", "reason": "direction_exclusion", "question": null}
+{"id": "2606.06428", "summary_draft": "用强化学习训练模型利用上下文语言资料翻译未见语言", "directions": ["model"], "why": "后训练方法只在利用语言学资料做低资源翻译上设计和验证，贡献依赖翻译这一任务。", "interest": "no", "reason": "task_specific", "question": null}
+{"id": "2606.05435", "summary_draft": "在差分隐私训练中结合自适应裁剪与自适应动量", "directions": [], "why": "围绕差分隐私这一特殊训练设定展开，不满足条件二。", "interest": "no", "reason": "domain_specific", "question": null}
+{"id": "2606.06391", "summary_draft": "用共形校准实现带个体上限保证的风险分摊机制", "directions": [], "why": "研究成本分摊机制与统计保证，与大模型和检索推荐无关。", "interest": "no", "reason": "not_llm_or_retrieval", "question": null}
+{"id": "2606.05817", "summary_draft": "提出 MLP 与注意力层的一致性训练，抵御多类对齐威胁", "directions": ["safety", "model"], "why": "是通用的安全对齐训练方法，在多个模型和多种威胁设定上验证并分析机制。", "interest": "want", "reason": null, "question": null}
+{"id": "2606.06338", "summary_draft": "自动构建剧情视频问答大数据集，并提出层次化剧情理解 Agent", "directions": [], "why": "数据集和 Agent 只针对剧情类视频理解这一窄能力，没有达到相邻方向的门槛。", "interest": "no", "reason": "direction_exclusion", "question": null}
+{"id": "2606.05586", "summary_draft": "用强化学习组合 CNN 与 ViT 模块做遥感目标检测", "directions": [], "why": "方法和评测围绕遥感目标检测，不满足条件二。", "interest": "no", "reason": "domain_specific", "question": null}
+{"id": "2606.06046", "summary_draft": "用稀疏逼近学习偏微分方程的解算子", "directions": [], "why": "研究对象是 PDE 数值求解，与大模型无关。", "interest": "no", "reason": "not_llm_or_retrieval", "question": null}
+{"id": "2606.06002", "summary_draft": "用全局与局部树搜索让视觉语言模型生成三维室内场景", "directions": [], "why": "是不改权重、面向室内场景生成这一类内容的应用层方法，落在模型方向的「不要」里。", "interest": "no", "reason": "direction_exclusion", "question": null}
+{"id": "2606.05654", "summary_draft": "测量语码混合输入对仇恨内容审核流程决策稳定性的影响", "directions": [], "why": "研究平台内容审核流程，安全方向明确不看审核类工作。", "interest": "no", "reason": "direction_exclusion", "question": null}
+{"id": "2606.05449", "summary_draft": "分析 Agentic AI 的保险市场并提出承保与定价框架", "directions": [], "why": "围绕保险行业展开，不满足条件二。", "interest": "no", "reason": "domain_specific", "question": null}
+{"id": "2606.06011", "summary_draft": "结合模型预测控制与多智能体强化学习实现机器人协作", "directions": [], "why": "改进对象是机器人控制与多智能体强化学习，不是大模型。", "interest": "no", "reason": "not_llm_or_retrieval", "question": null}
+{"id": "2606.05553", "summary_draft": "评测角色扮演模型能否随剧情发展保持角色", "directions": [], "why": "只针对角色扮演这一窄能力的评测，没有达到行为与评测方向的门槛", "interest": "no", "reason": "direction_exclusion", "question": null}
+{"id": "2606.05421", "summary_draft": "评测文本复杂度与机器翻译之间的相互影响", "directions": [], "why": "只考察翻译中 CEFR 难度这一窄问题，未达行为与评测方向门槛。", "interest": "no", "reason": "direction_exclusion", "question": null}
+{"id": "2606.05342", "summary_draft": "评测长时监控类任务中的 Agent", "directions": ["agent"], "why": "面向长时运行 Agent 的普遍问题，覆盖十类网页环境和多种 Harness，属于通用 Agent 评测。", "interest": "want", "reason": null, "question": null}
+{"id": "2606.05362", "summary_draft": "提出异构NPU微架构的仿真与设计空间探索框架", "directions": [], "why": "面向多种网络架构的通用神经网络加速器设计，不针对大模型系统特有的问题", "interest": "no", "reason": "not_llm_or_retrieval", "question": null}

@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from axv.recall.stage import json_text, read_jsonl
+from axv.recall.stage import json_text, read_jsonl, write_whole
 
 ATTEMPTS_FILE = "attempts.jsonl"
 INVOCATIONS_FILE = "invocations.json"
@@ -26,6 +26,7 @@ class Attempt:
     detail: str
     blocker: str = ""
     usage: dict[str, float] = field(default_factory=dict[str, float])
+    session: str = ""
 
 
 def read_attempts(result: Path) -> list[Attempt]:
@@ -44,7 +45,7 @@ def read_invocations(result: Path) -> list[dict[str, Any]]:
 
 
 def write_invocations(result: Path, invocations: Sequence[dict[str, Any]]) -> None:
-    (result / INVOCATIONS_FILE).write_text(json_text(list(invocations)), encoding="utf-8")
+    write_whole(result / INVOCATIONS_FILE, json_text(list(invocations)))
 
 
 def usage_total(attempts: Sequence[Attempt]) -> dict[str, float]:

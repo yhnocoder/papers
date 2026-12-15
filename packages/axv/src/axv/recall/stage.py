@@ -1,27 +1,25 @@
-import hashlib
 import json
+import os
 import shutil
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from axv.errors import AxvError
-from axv.recall.batch import FIELDS
-from axv.recall.skill import COPIED, GUIDELINE, skill_folder
+from axv.recall.skill import COPIED
 
 PAPERS = "papers.jsonl"
 JUDGED = "judged.jsonl"
 RUN = "run.json"
-PAGES = "pages"
 CHUNKS = "chunks"
 RESULTS = "runs"
 WORK = "work"
 KEPT_SKILL = "skill"
+LOCK = "lock"
 SAME_SECOND_RUNS = 100
-WITHDRAWN_FIELDS = ("id", "title", "comments")
 
 
 class StageError(AxvError):
@@ -38,6 +36,13 @@ class Run:
     def at(cls, folder: Path, label: str, name: str) -> "Run":
         return cls(name, folder / RESULTS / label / name, folder / WORK / label / name)
 
+    @property
+    def label(self) -> str:
+        return self.result.parent.name
+
+    def part(self, step: str) -> "Run":
+        return Run(self.name, self.result / step, self.work / step)
+
 
 @dataclass(frozen=True, slots=True)
 class Batch:
@@ -47,16 +52,12 @@ class Batch:
     withdrawn: Sequence[Mapping[str, Any]] | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class Choices:
-    model: str
-    extra: str | None
-    chunk_size: int
-    page_size: int
-
-
 def read_jsonl(path: Path) -> list[Any]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def read_json(path: Path) -> Any:  # noqa: ANN401
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def jsonl_text(rows: Iterable[object]) -> str:
@@ -67,31 +68,19 @@ def json_text(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, indent=1) + "\n"
 
 
-def chunk_folders(run: Run) -> list[Path]:
-    return sorted((run.work / CHUNKS).iterdir())
+def write_whole(path: Path, text: str) -> None:
+    written = path.with_name(f".{path.name}.{os.getpid()}")
+    written.write_text(text, encoding="utf-8")
+    written.replace(path)
 
 
-def paper_text(paper: Mapping[str, Any]) -> str:
-    details = [
-        f"作者：{paper['authors']}" if paper.get("authors") else None,
-        f"分类：{', '.join(paper['cats'])}" if paper.get("cats") else None,
-        f"comment：{paper['comments']}" if paper.get("comments") else None,
-    ]
-    return "\n\n".join([f"## {paper['id']}", f"**{paper['title']}**", *filter(None, details), paper["abstract"]])
+def chunk_folders(part: Run) -> list[Path]:
+    folder = part.work / CHUNKS
+    return sorted(folder.iterdir()) if folder.is_dir() else []
 
 
-def write_pages(folder: Path, papers: Sequence[Mapping[str, Any]], size: int) -> None:
-    folder.mkdir()
-    for number, start in enumerate(range(0, len(papers), size), 1):
-        (folder / f"{number:02d}.md").write_text("\n\n".join(paper_text(paper) for paper in papers[start : start + size]) + "\n", encoding="utf-8")
-
-
-def write_chunk(folder: Path, papers: Sequence[Mapping[str, Any]], guideline: Path, page_size: int) -> None:
-    skill = folder / COPIED
-    shutil.copytree(skill_folder(), skill, ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copy(guideline, skill / GUIDELINE)
-    (folder / PAPERS).write_text(jsonl_text(papers), encoding="utf-8")
-    write_pages(folder / PAGES, papers, page_size)
+def staged(part: Run) -> bool:
+    return (part.result / PAPERS).is_file()
 
 
 def new_run(folder: Path, label: str, started: datetime) -> Run:
@@ -117,31 +106,12 @@ def removed_unless_whole(run: Run) -> Generator[None]:
         raise
 
 
-def stage(batch: Batch, folder: Path, guideline: Path, choices: Choices, started: datetime) -> Run:
-    run = new_run(folder, batch.label, started)
-    with removed_unless_whole(run):
-        run.work.mkdir(parents=True)
-        fill(run, batch, guideline, choices, started)
-    return run
-
-
-def fill(run: Run, batch: Batch, guideline: Path, choices: Choices, started: datetime) -> None:
-    papers = [{name: paper.get(name) for name in FIELDS} for paper in batch.papers]
-    shutil.copytree(skill_folder(), run.result / KEPT_SKILL, ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copy(guideline, run.result / KEPT_SKILL / GUIDELINE)
-    (run.result / PAPERS).write_text(jsonl_text(papers), encoding="utf-8")
-    starts = range(0, len(papers), choices.chunk_size)
-    width = max(2, len(str(len(starts))))
-    for number, start in enumerate(starts, 1):
-        write_chunk(run.work / CHUNKS / f"{number:0{width}d}", papers[start : start + choices.chunk_size], guideline, choices.page_size)
-    described = {
-        **batch.source,
-        **asdict(choices),
-        "started_at": started.isoformat(timespec="seconds"),
-        "guideline": str(guideline),
-        "guideline_sha256": hashlib.sha256(guideline.read_bytes()).hexdigest(),
-        "papers": len(papers),
-    }
-    if batch.withdrawn is not None:
-        described["withdrawn"] = [{name: paper.get(name) for name in WITHDRAWN_FIELDS} for paper in batch.withdrawn]
-    (run.result / RUN).write_text(json_text(described), encoding="utf-8")
+def stage[T](part: Run, papers: Sequence[Mapping[str, Any]], groups: Sequence[Sequence[T]], write: Callable[[Path, Sequence[T]], None]) -> None:
+    shutil.rmtree(part.work / CHUNKS, ignore_errors=True)
+    part.work.mkdir(parents=True, exist_ok=True)
+    width = max(2, len(str(len(groups))))
+    for number, group in enumerate(groups, 1):
+        folder = part.work / CHUNKS / f"{number:0{width}d}"
+        shutil.copytree(part.result / KEPT_SKILL, folder / COPIED, ignore=shutil.ignore_patterns("__pycache__"))
+        write(folder, group)
+    (part.result / PAPERS).write_text(jsonl_text(papers), encoding="utf-8")

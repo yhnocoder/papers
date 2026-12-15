@@ -17,13 +17,13 @@ from axv.progress import Board
 from axv.recall.audit import field, outside
 from axv.recall.history import USAGE_FIELDS, Attempt, read_attempts, record_attempt
 from axv.recall.processes import Children
-from axv.recall.skill import CHECK, COPIED, skill_folder
+from axv.recall.skill import CHECK, COPIED, INSTRUCTIONS, TASTE
 from axv.recall.stage import JUDGED, KEPT_SKILL, Run, chunk_folders
 
 AGENTRUN = "agentrun"
 AGENTRUN_INSTALL = "https://github.com/yhnocoder/agentrun#install"
 PROMPT = f"读 {COPIED / 'SKILL.md'}，按它做；只在当前目录读写。"
-EXTRA = "\n\n这一次的额外要求：{extra}\n它和 guideline.md 冲突时，以这条要求为准；它没有提到的地方，仍然按 guideline.md 判断。"
+EXTRA = f"\n\n这一次的额外要求：{{extra}}\n它和 {TASTE}、{INSTRUCTIONS} 冲突时，以这条要求为准；它没有提到的地方，仍然按 {TASTE} 和 {INSTRUCTIONS} 判断。"
 ATTEMPTS = 2
 DETAIL_CHARS = 300
 FINISHED = "finished"
@@ -35,6 +35,7 @@ UNKNOWN_MODEL = "unknown_model"
 UNKNOWN_MODEL_MARK = "[claude-code:unrecognized_model]"
 PYTHON_WRAPPER = '#!/bin/sh\nexec {interpreter} "$@"\n'
 LOGS = "logs"
+SESSIONS = "sessions"
 
 
 class SessionError(AxvError):
@@ -61,7 +62,7 @@ def prompt_of(extra: str | None) -> str:
     return PROMPT + (EXTRA.format(extra=extra) if extra else "")
 
 
-def agentrun_command(agent: Agent, chunk: Path, raw: Path) -> list[str]:
+def agentrun_command(agent: Agent, chunk: Path, raw: Path, sessions: Path) -> list[str]:
     return [
         agent.executable,
         "claude-code",
@@ -82,6 +83,8 @@ def agentrun_command(agent: Agent, chunk: Path, raw: Path) -> list[str]:
         "jsonl",
         "--raw",
         str(raw),
+        "--session-dir",
+        str(sessions),
         "--prompt",
         prompt_of(agent.extra),
     ]
@@ -102,10 +105,10 @@ def check_problems(script: Path, *arguments: str) -> list[str]:
     return [line for line in (finished.stderr or finished.stdout).splitlines() if line.strip()] or [f"{CHECK} exited with {finished.returncode}"]
 
 
-def guideline_problems(guideline: Path) -> list[str]:
-    if not guideline.is_file():
-        return [f"the guideline {guideline} is not a file"]
-    return check_problems(skill_folder() / CHECK, "--guideline", str(guideline))
+def guideline_problems(kept: Path, taste: Path, instructions: Path) -> list[str]:
+    if missing := [f"{path} is not a file" for path in (taste, instructions) if not path.is_file()]:
+        return missing
+    return check_problems(kept / CHECK, "--guideline", str(taste), str(instructions))
 
 
 def chunk_problems(run: Run, chunk: Path) -> list[str]:
@@ -178,6 +181,7 @@ class Judge:
         self.given_up: set[str] = set()
         (run.result / LOGS).mkdir(exist_ok=True)
         (run.work / LOGS).mkdir(exist_ok=True)
+        (run.work / SESSIONS).mkdir(exist_ok=True)
 
     def halted(self) -> bool:
         return self.children.stopping.is_set() or self.limited.is_set() or self.setup is not None
@@ -262,7 +266,7 @@ class Judge:
 
         started = time.monotonic()
         with log.open("wb") as events:
-            ended = self.children.run(agentrun_command(self.agent, chunk, raw), events, errors, on_line)
+            ended = self.children.run(agentrun_command(self.agent, chunk, raw, self.run.work / SESSIONS), events, errors, on_line)
         if ended.code is None:
             log.unlink(missing_ok=True)
             errors.unlink(missing_ok=True)
@@ -275,6 +279,7 @@ class Judge:
         passed = not problems
         end = ends[-1] if ends else None
         written = errors.read_text(encoding="utf-8", errors="replace") if errors.exists() else ""
+        session = field(end, "session_id")
         reported = field(end, "detail")
         detail = reported if isinstance(reported, str) and reported else written
         if status == REJECTED and written.strip() and written.strip() not in detail:
@@ -295,4 +300,5 @@ class Judge:
             detail=shown,
             blocker=blocker_of(status, written),
             usage=usage_of(end),
+            session=session if isinstance(session, str) else "",
         )

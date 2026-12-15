@@ -1,0 +1,121 @@
+{
+ "result": "/private/tmp/claude-501/s/969272339220/scratchpad/status/recall/runs/papers-466d1e17/20261215T055148Z/abstract",
+ "work": "/private/tmp/claude-501/s/969272339220/scratchpad/status/recall/work/papers-466d1e17/20261215T055148Z/abstract",
+ "sessions": "/private/tmp/claude-501/s/969272339220/scratchpad/status/recall/work/papers-466d1e17/20261215T055148Z/abstract/sessions",
+ "papers": 4,
+ "chunks": 2,
+ "ended": "finished",
+ "invocations": [
+  {
+   "started_at": "2026-12-15T05:51:48+00:00",
+   "finished_at": "2026-12-15T05:52:19+00:00",
+   "ended": "finished"
+  }
+ ],
+ "resumed": 0,
+ "states": {
+  "01": "passed",
+  "02": "passed"
+ },
+ "judged_by_attempt": {
+  "01": 1,
+  "02": 1
+ },
+ "attempts": {
+  "01": [
+   {
+    "chunk": "01",
+    "number": 1,
+    "invocation": 1,
+    "started_at": "2026-12-15T05:51:48+00:00",
+    "status": "finished",
+    "seconds": 30.7,
+    "passed": true,
+    "problems": [],
+    "outside": [],
+    "log": "/private/tmp/claude-501/s/969272339220/scratchpad/status/recall/runs/papers-466d1e17/20261215T055148Z/abstract/logs/01.1.jsonl",
+    "detail": "",
+    "blocker": "",
+    "usage": {
+     "input_tokens": 12,
+     "output_tokens": 5683,
+     "cache_read_tokens": 109104,
+     "cache_write_tokens": 26626,
+     "cost_usd": 0.00925894
+    },
+    "session": "4a1d5a0d-c1ac-4899-bfa2-4d2227e7aec5"
+   }
+  ],
+  "02": [
+   {
+    "chunk": "02",
+    "number": 1,
+    "invocation": 1,
+    "started_at": "2026-12-15T05:51:48+00:00",
+    "status": "finished",
+    "seconds": 20.2,
+    "passed": true,
+    "problems": [],
+    "outside": [],
+    "log": "/private/tmp/claude-501/s/969272339220/scratchpad/status/recall/runs/papers-466d1e17/20261215T055148Z/abstract/logs/02.1.jsonl",
+    "detail": "",
+    "blocker": "",
+    "usage": {
+     "input_tokens": 10,
+     "output_tokens": 3288,
+     "cache_read_tokens": 84204,
+     "cache_write_tokens": 20887,
+     "cost_usd": 0.00666444
+    },
+    "session": "5556fc29-0636-42e8-a4fc-a8de35a13a5f"
+   }
+  ]
+ },
+ "usage": {
+  "input_tokens": 22,
+  "output_tokens": 8971,
+  "cache_read_tokens": 193308,
+  "cache_write_tokens": 47513,
+  "cost_usd": 0.015923
+ },
+ "usage_by_chunk": {
+  "01": {
+   "input_tokens": 12,
+   "output_tokens": 5683,
+   "cache_read_tokens": 109104,
+   "cache_write_tokens": 26626,
+   "cost_usd": 0.009259
+  },
+  "02": {
+   "input_tokens": 10,
+   "output_tokens": 3288,
+   "cache_read_tokens": 84204,
+   "cache_write_tokens": 20887,
+   "cost_usd": 0.006664
+  }
+ },
+ "outside": {},
+ "complete": true,
+ "judgments": "/private/tmp/claude-501/s/969272339220/scratchpad/status/recall/runs/papers-466d1e17/20261215T055148Z/abstract/judgments.jsonl",
+ "statistics": {
+  "papers": 4,
+  "enters_main_text": 4,
+  "enters_main_text_rate": 1.0,
+  "counts": {
+   "want": 3,
+   "unsure": 1,
+   "cannot_judge": 0,
+   "no": 0
+  },
+  "want_by_direction": {
+   "model": 2,
+   "retrieval": 1
+  },
+  "unsure_by_reason": {
+   "generality": 1
+  },
+  "no_by_reason": {},
+  "cannot_judge": []
+ },
+ "finished_at": "2026-12-15T05:52:19+00:00"
+}

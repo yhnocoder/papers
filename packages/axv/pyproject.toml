@@ -43,7 +43,11 @@ filterwarnings = ["ignore:builtin type .* has no __module__ attribute:Deprecatio
 include = ["src", "tests"]
 extraPaths = ["src", "tests"]
 strict = ["src"]
-executionEnvironments = [{ root = "src/axv/skills/recall", extraPaths = ["src/axv/skills/recall"] }]
+executionEnvironments = [
+    { root = "src/axv/skills/recall/abstract", extraPaths = ["src/axv/skills/recall/abstract", "src/axv/skills/recall"] },
+    { root = "src/axv/skills/recall/main-text", extraPaths = ["src/axv/skills/recall/main-text", "src/axv/skills/recall"] },
+    { root = "src/axv/skills/recall", extraPaths = ["src/axv/skills/recall"] },
+]
 
 [tool.ruff]
 line-length = 160

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import cast
 
 PATH_KEYS = ("file_path", "path", "notebook_path")
-ABSOLUTE = re.compile(r"(?<![\w./-])(/[^\s'\"`;|&<>()]+)")
+ABSOLUTE = re.compile(r"(?<![\w./*?\]}-])(/[^\s'\"`;|&<>()]+)")
 HARMLESS = ("/dev/null",)
 
 

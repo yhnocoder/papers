@@ -4,12 +4,13 @@
 
 - `pages/`：按顺序分页放着要判断的论文，每篇有 id、标题、作者、分类、comment 和完整的摘要。
 - `papers.jsonl`：同样的论文，只用来核对 id 和顺序。
-- `.skills/recall/guideline.md`：判断标准。
-- `.skills/recall/schema.py`：每一行输出的格式。
+- `.skills/recall/taste.md`：读者要看什么样的论文，是判断标准。
+- `.skills/recall/instructions.md`：这一步怎么判断、怎么输出。
+- `.skills/recall/schema.py`：每一行输出的格式。它用到的方向和原因的取值定义在 `.skills/recall/taste.py`。
 
 ## 判断
 
-完整读 guideline.md 和 schema.py，再用 Read 按顺序读完 `pages/` 里的每一页，然后严格只依据 guideline.md 对每一篇论文做判断。每篇的摘要都要完整读，不要截断，也不要改用脚本打印摘要的一部分。除了这些文件和你自己的输出，不要读别的文件，不要上网查，不要写脚本用关键词批量判断，每篇都要亲自读摘要后判断。
+完整读 taste.md、instructions.md、schema.py 和 taste.py，再用 Read 按顺序读完 `pages/` 里的每一页，然后严格只依据 taste.md 和 instructions.md 对每一篇论文做判断。每篇的摘要都要完整读，不要截断，也不要改用脚本打印摘要的一部分。除了这些文件和你自己的输出，不要读别的文件，不要上网查，不要写脚本用关键词批量判断，每篇都要亲自读摘要后判断。
 
 ## 输出
 

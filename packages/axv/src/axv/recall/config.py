@@ -6,59 +6,80 @@ from typing import Any, cast
 
 from axv.config import ConfigError, configured_folder, nearest_config, settings_of
 from axv.environment import Environment
-from axv.recall.skill import packaged_guideline
+from axv.recall.skill import ABSTRACT, MAIN_TEXT, STEPS, packaged_instructions, packaged_taste
 
 PART = "recall"
 CONCURRENCY = 4
-TIMEOUT = 900
 MODEL = "sonnet"
-CHUNK_SIZE = 100
-PAGE_SIZE = 20
+QUIET_AFTER = 300
+TIMEOUTS = {ABSTRACT: 900, MAIN_TEXT: 1800}
+SIZES = {ABSTRACT: {"chunk_size": 100, "page_size": 20}, MAIN_TEXT: {"chunk_size": 7, "chunk_chars": 420_000}}
+
+
+@dataclass(frozen=True, slots=True)
+class StepSettings:
+    instructions: Path
+    timeout: float
+    sizes: Mapping[str, int]
 
 
 @dataclass(frozen=True, slots=True)
 class RecallSettings:
-    guideline: Path
     folder: Path
-    concurrency: int
-    timeout: float
+    taste: Path
     model: str
-    chunk_size: int
-    page_size: int
+    concurrency: int
+    quiet_after: float
+    steps: Mapping[str, StepSettings]
 
 
 def read_settings(config: Path | None, environment: Environment) -> RecallSettings:
     found = nearest_config(config, environment)
     if found is None:
-        return RecallSettings(packaged_guideline(), environment.cache / PART, CONCURRENCY, TIMEOUT, MODEL, CHUNK_SIZE, PAGE_SIZE)
-    settings = cast("object", settings_of(found, PART) or {})
-    if not isinstance(settings, Mapping):
-        raise ConfigError(f"{found}: [{PART}] must be a section")
-    held = cast("Mapping[str, Any]", settings)
+        defaults = {step: StepSettings(packaged_instructions(step), TIMEOUTS[step], SIZES[step]) for step in STEPS}
+        return RecallSettings(environment.cache / PART, packaged_taste(), MODEL, CONCURRENCY, QUIET_AFTER, defaults)
+    held = section(found, settings_of(found, PART), PART)
     return RecallSettings(
-        guideline=guideline_of(found, held),
         folder=configured_folder(found, PART) or environment.cache / PART,
-        concurrency=whole_number(found, held, "concurrency", CONCURRENCY),
-        timeout=timeout_of(found, held),
+        taste=file_of(found, held, "taste", PART) or packaged_taste(),
         model=model_of(found, held),
-        chunk_size=whole_number(found, held, "chunk_size", CHUNK_SIZE),
-        page_size=whole_number(found, held, "page_size", PAGE_SIZE),
+        concurrency=whole_number(found, held, "concurrency", CONCURRENCY, PART),
+        quiet_after=seconds_of(found, held, "quiet_after", QUIET_AFTER, PART),
+        steps={step: step_settings(found, step, held.get(step)) for step in STEPS},
     )
 
 
-def guideline_of(path: Path, settings: Mapping[str, Any]) -> Path:
-    guideline: object = settings.get("guideline")
-    if guideline is None:
-        return packaged_guideline()
-    if not isinstance(guideline, str) or not guideline.strip():
-        raise ConfigError(f"{path}: [{PART}] guideline must be the path of a guideline file")
-    return path.parent / Path(guideline).expanduser()
+def step_settings(path: Path, step: str, settings: object) -> StepSettings:
+    where = f"{PART}.{step}"
+    held = section(path, settings, where)
+    return StepSettings(
+        instructions=file_of(path, held, "instructions", where) or packaged_instructions(step),
+        timeout=seconds_of(path, held, "timeout", TIMEOUTS[step], where),
+        sizes={name: whole_number(path, held, name, default, where) for name, default in SIZES[step].items()},
+    )
 
 
-def whole_number(path: Path, settings: Mapping[str, Any], name: str, default: int) -> int:
+def section(path: Path, settings: object, where: str) -> Mapping[str, Any]:
+    if settings is None:
+        return {}
+    if not isinstance(settings, Mapping):
+        raise ConfigError(f"{path}: [{where}] must be a section")
+    return cast("Mapping[str, Any]", settings)
+
+
+def file_of(path: Path, settings: Mapping[str, Any], name: str, where: str) -> Path | None:
+    named: object = settings.get(name)
+    if named is None:
+        return None
+    if not isinstance(named, str) or not named.strip():
+        raise ConfigError(f"{path}: [{where}] {name} must be the path of a file")
+    return path.parent / Path(named).expanduser()
+
+
+def whole_number(path: Path, settings: Mapping[str, Any], name: str, default: int, where: str) -> int:
     number: object = settings.get(name, default)
     if isinstance(number, bool) or not isinstance(number, int) or number < 1:
-        raise ConfigError(f"{path}: [{PART}] {name} must be a whole number of at least 1")
+        raise ConfigError(f"{path}: [{where}] {name} must be a whole number of at least 1")
     return number
 
 
@@ -69,8 +90,8 @@ def model_of(path: Path, settings: Mapping[str, Any]) -> str:
     return model.strip()
 
 
-def timeout_of(path: Path, settings: Mapping[str, Any]) -> float:
-    timeout: object = settings.get("timeout", TIMEOUT)
-    if isinstance(timeout, bool) or not isinstance(timeout, int | float) or not math.isfinite(timeout) or timeout <= 0:
-        raise ConfigError(f"{path}: [{PART}] timeout must be a positive number of seconds")
-    return float(timeout)
+def seconds_of(path: Path, settings: Mapping[str, Any], name: str, default: int, where: str) -> float:
+    seconds: object = settings.get(name, default)
+    if isinstance(seconds, bool) or not isinstance(seconds, int | float) or not math.isfinite(seconds) or seconds <= 0:
+        raise ConfigError(f"{path}: [{where}] {name} must be a positive number of seconds")
+    return float(seconds)

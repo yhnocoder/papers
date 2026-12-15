@@ -4,6 +4,7 @@ import importlib.util
 import json
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
+from types import ModuleType
 from typing import Any, TextIO
 
 from axv.config import VARIABLE
@@ -91,13 +92,11 @@ def run_fetch(options: argparse.Namespace, environment: Environment) -> int:
 
 
 def run_to(options: argparse.Namespace, environment: Environment) -> int:
-    if any(importlib.util.find_spec(package) is None for package in CONVERSION_PACKAGES):
-        raise AxvError('converting papers needs more packages; install axv with its "papers" extra, written axv[papers]')
+    convert = conversion_module()
     try:
         targets = targets_to_convert(options, environment)
     except TargetError as error:
         return mistaken(error, environment)
-    convert = importlib.import_module("axv.papers.convert")
     library, _interval = library_of(options, environment)
     with status_line(environment.stderr, f"Converting {len(targets)} papers") as say:
         lines = Lines(environment.stdout, say, len(targets))
@@ -117,6 +116,12 @@ def run_to(options: argparse.Namespace, environment: Environment) -> int:
             conversion.missed,
         )
     return EXIT_MISSED if any_missed or conversion.any_failed else 0
+
+
+def conversion_module() -> ModuleType:
+    if any(importlib.util.find_spec(package) is None for package in CONVERSION_PACKAGES):
+        raise AxvError('converting papers needs more packages; install axv with its "papers" extra, written axv[papers]')
+    return importlib.import_module("axv.papers.convert")
 
 
 def targets_to_convert(options: argparse.Namespace, environment: Environment) -> list[Asked | Local]:
@@ -160,9 +165,12 @@ class Lines:
 
 
 def library_of(options: argparse.Namespace, environment: Environment) -> tuple[Library, float]:
-    cache = Cache(cache_folder(options.dir, options.config, environment))
-    site = arxiv_site(options.config, environment)
-    sources: Sequence[Source] = options.source
+    return arxiv_library(options.dir, options.config, options.source, environment)
+
+
+def arxiv_library(folder: Path | None, config: Path | None, sources: Sequence[Source], environment: Environment) -> tuple[Library, float]:
+    cache = Cache(cache_folder(folder, config, environment))
+    site = arxiv_site(config, environment)
     return Library(cache, pacing_of(environment).paced(environment.get, site), sources), site.interval
 
 

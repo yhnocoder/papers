@@ -151,6 +151,10 @@ def test_the_example_holds_only_settings_that_axv_reads():
     assert {part: sorted(held) for part, held in settings.items()} == {
         "catalog": ["categories", "dir", "remote", "start"],
         "papers": ["dir", "interval"],
-        "recall": ["chunk_size", "concurrency", "dir", "model", "page_size", "timeout"],
+        "recall": ["abstract", "concurrency", "dir", "main-text", "model", "quiet_after"],
     }
     assert sorted(settings["catalog"]["remote"]) == ["bucket"]
+    assert {step: sorted(settings["recall"][step]) for step in ("abstract", "main-text")} == {
+        "abstract": ["chunk_size", "page_size", "timeout"],
+        "main-text": ["chunk_chars", "chunk_size", "timeout"],
+    }
