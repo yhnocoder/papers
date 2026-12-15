@@ -1,0 +1,14 @@
+# A core direction widens what is in scope, not what is kept: core and adjacent papers face the same contribution bar,
+# and the preference for core directions belongs to Ranking (#7, 2026-12-15).
+# Six papers here are core (quantization and compression) but weak, so they must stay `related`; a lower bar for core
+# directions would keep them. FAIR-Calib is core and has enough contribution, so it must stay `keep`; a bar tightened to
+# hold the six back would lose it. It is borderline, so it alone flipping is not a signal.
+# Papers of 2026-06-04; verdicts from an independent close reading, accepted by the user on 2026-12-15.
+
+2606.06547 keep     # FAIR-Calib: Frontier-Aware Instability-Reweighted Calibration for Post-Training Quantization of Diffusion Large Language Models
+2606.05688 related  # Value-and-Structure Alignment for Routing-Consistent Quantization of Mixture-of-Experts Models
+2606.05861 related  # LLMCodec: Adapting Video Codecs for Efficient Weight Compression of Large Language Models
+2606.05682 related  # Beyond Output Matching: Preserving Internal Geometry in NVFP4 LLM Distillation
+2606.05538 related  # Less is MoE: Trimming Experts in Domain-Specialist Language Models
+2606.06098 related  # IR3DE: A Linear Router for Large Language Models
+2606.06031 related  # NAVIRA: Decoupled Stochastic Remasking for Masked Diffusion Language Models
