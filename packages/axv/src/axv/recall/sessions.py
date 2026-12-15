@@ -1,5 +1,7 @@
+import errno
 import json
 import math
+import os
 import shlex
 import shutil
 import subprocess
@@ -12,7 +14,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from axv.errors import AxvError
 from axv.progress import Board
 from axv.recall.audit import field, outside
 from axv.recall.history import USAGE_FIELDS, Attempt, read_attempts, record_attempt
@@ -33,38 +34,49 @@ EXIT_STATUSES = {0: FINISHED, 1: "failed", 2: "rejected", 3: "timeout", 4: LIMIT
 REJECTED = "rejected"
 UNKNOWN_MODEL = "unknown_model"
 UNKNOWN_MODEL_MARK = "[claude-code:unrecognized_model]"
+CANNOT_START = "cannot_start"
+START_REASONS = {
+    errno.ENOENT: "it does not exist",
+    errno.EACCES: "it is not executable",
+    errno.ENOEXEC: "it is not a program this machine can run; a script must start with #! and the path of its interpreter",
+}
+MISSING_INTERPRETER = "the interpreter that its #! line names does not exist"
 PYTHON_WRAPPER = '#!/bin/sh\nexec {interpreter} "$@"\n'
 LOGS = "logs"
 SESSIONS = "sessions"
 
 
-class SessionError(AxvError):
-    pass
-
-
 @dataclass(frozen=True, slots=True)
 class Agent:
-    executable: str
+    executable: str | None
     model: str
     extra: str | None
     timeout: float
     python: Path
 
 
-def find_agentrun(variables: Mapping[str, str]) -> str:
-    found = shutil.which(AGENTRUN, path=variables.get("PATH"))
-    if found is None:
-        raise SessionError(f"{AGENTRUN} is not in PATH; axv recall starts each agent with it. Install it: {AGENTRUN_INSTALL}")
-    return found
+def find_agentrun(variables: Mapping[str, str]) -> str | None:
+    folders = variables.get("PATH", "").split(os.pathsep)
+    present = (str(Path(folder) / AGENTRUN) for folder in folders if folder and os.path.lexists(Path(folder) / AGENTRUN))
+    return shutil.which(AGENTRUN, path=variables.get("PATH")) or next(present, None)
+
+
+def start_problem(executable: str | None, error: OSError | None) -> str:
+    if executable is None or error is None:
+        return f"cannot start {AGENTRUN}: it is not in PATH; axv recall starts each agent with it. Install it: {AGENTRUN_INSTALL}"
+    reason = START_REASONS.get(error.errno or 0, "the system refused to run it")
+    if error.errno == errno.ENOENT and Path(executable).exists():
+        reason = MISSING_INTERPRETER
+    return f"cannot start {AGENTRUN} at {executable}: {reason} ([Errno {error.errno}] {error.strerror})"
 
 
 def prompt_of(extra: str | None) -> str:
     return PROMPT + (EXTRA.format(extra=extra) if extra else "")
 
 
-def agentrun_command(agent: Agent, chunk: Path, raw: Path, sessions: Path) -> list[str]:
+def agentrun_command(executable: str, agent: Agent, chunk: Path, raw: Path, sessions: Path) -> list[str]:
     return [
-        agent.executable,
+        executable,
         "claude-code",
         "--cwd",
         str(chunk),
@@ -265,8 +277,13 @@ class Judge:
                 ends.append(event)
 
         started = time.monotonic()
+        executable = self.agent.executable
+        if executable is None:
+            return self.unstarted(chunk, number, started_at, start_problem(None, None))
         with log.open("wb") as events:
-            ended = self.children.run(agentrun_command(self.agent, chunk, raw, self.run.work / SESSIONS), events, errors, on_line)
+            ended = self.children.run(agentrun_command(executable, self.agent, chunk, raw, self.run.work / SESSIONS), events, errors, on_line)
+        if ended.unstarted is not None:
+            return self.unstarted(chunk, number, started_at, start_problem(executable, ended.unstarted))
         if ended.code is None:
             log.unlink(missing_ok=True)
             errors.unlink(missing_ok=True)
@@ -301,4 +318,22 @@ class Judge:
             blocker=blocker_of(status, written),
             usage=usage_of(end),
             session=session if isinstance(session, str) else "",
+        )
+
+    def unstarted(self, chunk: Path, number: int, started_at: str, detail: str) -> Attempt:
+        log = self.run.result / LOGS / f"{chunk.name}.{number}.jsonl"
+        log.touch()
+        return Attempt(
+            chunk=chunk.name,
+            number=number,
+            invocation=self.invocation,
+            started_at=started_at,
+            status=CANNOT_START,
+            seconds=0,
+            passed=False,
+            problems=[],
+            outside=[],
+            log=str(log),
+            detail=detail,
+            blocker=CANNOT_START,
         )

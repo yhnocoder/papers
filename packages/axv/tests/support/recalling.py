@@ -70,7 +70,7 @@ def planned(plan):
     return {key if "/" in key else f"abstract/{key}": answers for key, answers in plan.items()}
 
 
-def recall(tmp_path, plan, *arguments, asked=IDS, command="abstract", arxiv=None):
+def fake_agentrun(tmp_path, plan):
     bin_folder = tmp_path / "bin"
     bin_folder.mkdir(exist_ok=True)
     (bin_folder / "calls.jsonl").unlink(missing_ok=True)
@@ -79,6 +79,13 @@ def recall(tmp_path, plan, *arguments, asked=IDS, command="abstract", arxiv=None
     fake.write_text(FAKE_AGENTRUN.format(python=sys.executable))
     fake.chmod(0o755)
     (bin_folder / "plan.json").write_text(json.dumps(planned(plan)))
+    return fake
+
+
+def recall(tmp_path, plan, *arguments, asked=IDS, command="abstract", arxiv=None):
+    bin_folder = tmp_path / "bin"
+    if plan is not None:
+        fake_agentrun(tmp_path, plan)
     if not (tmp_path / "axv.toml").exists():
         (tmp_path / "axv.toml").write_text(CONFIG)
     stdout, stderr = io.StringIO(), io.StringIO()

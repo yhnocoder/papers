@@ -3,6 +3,7 @@ import io
 import json
 import re
 
+import pytest
 from support.recalling import (
     BROKEN_FIRST,
     CONFIG,
@@ -17,6 +18,7 @@ from support.recalling import (
     UNKNOWN_MODEL,
     Terminal,
     environment,
+    fake_agentrun,
     judged_ids,
     recall,
     result_of,
@@ -153,6 +155,37 @@ def test_an_unknown_model_stops_every_chunk_at_once_and_does_not_offer_a_resume_
     assert json.loads(stdout)["abstract"]["cannot_run"]["blocker"] == "unknown_model"
     assert "start a new run with another --model" in stderr
     assert "--resume" not in stderr
+
+
+def without_execute(fake):
+    fake.chmod(0o644)
+
+
+def without_shebang(fake):
+    fake.write_text("\n" + fake.read_text())
+
+
+@pytest.mark.parametrize(
+    ("broken", "reason"),
+    [
+        (lambda fake: fake.unlink(), "cannot start agentrun: it is not in PATH"),
+        (without_execute, "it is not executable ([Errno 13] Permission denied)"),
+        (without_shebang, "it is not a program this machine can run"),
+    ],
+)
+def test_an_agentrun_that_cannot_be_started_stops_the_run_at_once_and_a_resume_goes_on_once_it_is_fixed(tmp_path, broken, reason):
+    broken(fake_agentrun(tmp_path, {}))
+    code, stdout, stderr, calls = recall(tmp_path, None)
+    summary = json.loads(stdout)["abstract"]
+    assert (code, calls) == (5, [])
+    assert summary["states"] == {"01": "cannot_run", "02": "not_started"}
+    assert summary["cannot_run"]["blocker"] == "cannot_start"
+    assert reason in summary["cannot_run"]["detail"]
+    assert "then go on with --resume 20261214T093000Z" in stderr
+    code, stdout, _stderr, calls = recall(tmp_path, {"01": [GOOD_FIRST], "02": [GOOD_SECOND]}, "--resume", "20261214T093000Z")
+    summary = json.loads(stdout)["abstract"]
+    assert (code, [call["chunk"] for call in calls]) == (0, ["01", "02"])
+    assert [(each["number"], each["status"]) for each in summary["attempts"]["01"]] == [(1, "cannot_start"), (2, "finished")]
 
 
 def test_the_tokens_and_cost_of_each_session_are_summed(tmp_path):

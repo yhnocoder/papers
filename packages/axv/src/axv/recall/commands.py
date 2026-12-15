@@ -162,12 +162,13 @@ where the results go:
 
 exit codes:
   0    every chunk passed the check; the judgments are written
-  1    axv could not start judging: a wrong config, input or run, no agentrun,
-       or the main texts could not be obtained
+  1    axv could not start judging: a wrong config, input or run, or the main
+       texts could not be obtained
   2    the command line is wrong
   {EXIT_UNFINISHED}    some chunk failed all its attempts; --resume tries it again
   {EXIT_LIMITED}    the agents reached their usage limit; --resume once it resets
-  {EXIT_CANNOT_RUN}    the agents cannot run here: the sandbox cannot start, or the model is unknown
+  {EXIT_CANNOT_RUN}    the agents cannot run here: agentrun cannot be started, the sandbox
+       cannot start, or the model is unknown
   130  interrupted by Ctrl-C (143 by SIGTERM); --resume goes on
 """
 DESCRIPTIONS = {

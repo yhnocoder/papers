@@ -39,6 +39,7 @@ for sent in (signal.SIGTERM, signal.SIGKILL):
 class Ended:
     code: int | None
     stopped: bool
+    unstarted: OSError | None = None
 
 
 class Children:
@@ -53,7 +54,10 @@ class Children:
             if self.stopping.is_set():
                 return Ended(None, stopped=True)
             with errors.open("wb") as written:
-                child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=written, start_new_session=True)  # noqa: S603
+                try:
+                    child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=written, start_new_session=True)  # noqa: S603
+                except OSError as error:
+                    return Ended(None, stopped=False, unstarted=error)
             self.running.add(child.pid)
             self.tell(f"+{child.pid}")
         try:

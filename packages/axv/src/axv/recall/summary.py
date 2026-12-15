@@ -3,7 +3,7 @@ from dataclasses import asdict
 from typing import Any
 
 from axv.recall.history import Attempt, usage_total
-from axv.recall.sessions import ATTEMPTS, INTERRUPTED, LIMIT, REJECTED, UNKNOWN_MODEL, counted, one_line
+from axv.recall.sessions import ATTEMPTS, CANNOT_START, INTERRUPTED, LIMIT, REJECTED, UNKNOWN_MODEL, counted, one_line
 from axv.recall.skill import TITLES
 from axv.recall.stage import JUDGED, Run, chunk_folders, read_jsonl
 
@@ -17,6 +17,7 @@ CANNOT_RUN = "cannot_run"
 FINISHED = "finished"
 UNFINISHED = "unfinished"
 FIXES = {
+    CANNOT_START: "This is about the machine, not the papers: agentrun itself could not be started. Fix what the message names, then go on with --resume {run}",
     REJECTED: "This is about the machine, not the papers: agentrun refused to start the agents. Fix what its message names, then go on with --resume {run}",
     UNKNOWN_MODEL: "The model {model} is not available to the agents. A run keeps its model, so start a new run with another --model or model in the config",
 }
