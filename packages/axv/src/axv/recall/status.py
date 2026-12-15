@@ -9,7 +9,7 @@ from axv.errors import AxvError
 from axv.recall.history import ATTEMPTS_FILE, INVOCATIONS_FILE, Attempt
 from axv.recall.lock import Holder, holder
 from axv.recall.sessions import ATTEMPTS, INTERRUPTED, LIMIT, LOGS, parsed
-from axv.recall.skill import ABSTRACT, MAIN_TEXT
+from axv.recall.skill import ABSTRACT, FEATURED, MAIN_TEXT
 from axv.recall.stage import PAPERS, RESULTS, RUN, Run, chunk_folders
 from axv.recall.summary import FINISHED, SUMMARY
 
@@ -17,7 +17,7 @@ WAITING = "waiting"
 PREPARING = "preparing"
 JUDGING = "judging"
 STOPPED = "stopped"
-ENTERED = {ABSTRACT: "enters_main_text", MAIN_TEXT: "enters_ranking"}
+ENTERED = {ABSTRACT: "enters_main_text", MAIN_TEXT: "enters_featured", FEATURED: "counts"}
 
 
 class StatusError(AxvError):
@@ -143,7 +143,7 @@ def step_status(step: str, part: Run, begun: str | None, now: datetime, quiet_af
         status["state"] = current["ended"]
         summary = json_of(part.result / SUMMARY)
         if isinstance(summary, dict):
-            status[ENTERED[step]] = cast("dict[str, Any]", summary)["statistics"][ENTERED[step]]
+            status[ENTERED[step]] = cast("dict[str, Any]", summary)["statistics"].get(ENTERED[step])
     if status["state"] == JUDGING:
         status["active"] = active_agents(part, attempts, now, quiet_after)
     return status

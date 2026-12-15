@@ -48,7 +48,8 @@ dir = "~/.cache/axv/recall"
 # Optional. Agents at work at once; --concurrency on the command line wins over it.
 concurrency = 4
 
-# Optional. The model of the agents, as agentrun takes it; --model on the command line wins over it.
+# Optional. The model of the agents of Abstract and Main text, as agentrun takes it; --model on the
+# command line wins over it.
 model = "sonnet"
 
 # Optional. Seconds an agent may go without an event before axv recall status marks it quiet.
@@ -85,3 +86,18 @@ chunk_size = 7
 # own. --chunk-chars on the command line wins over it. The main text of a paper is about 40,000
 # characters at the median.
 chunk_chars = 420000
+
+[recall.featured]
+
+# Optional. How the agent that reviews the Featured candidates judges, and how the agent that looks
+# over Interested picks, beside the taste; without them, the instructions packaged with axv.
+# --review-instructions and --pick-instructions on the command line win over them.
+# review_instructions = "~/.config/axv/featured-review.md"
+# pick_instructions = "~/.config/axv/featured-pick.md"
+
+# Optional. The model of the agents of Featured, as agentrun takes it; --model on the command line
+# wins over it.
+model = "opus"
+
+# Optional. Seconds one agent may work before agentrun stops it.
+timeout = 3600

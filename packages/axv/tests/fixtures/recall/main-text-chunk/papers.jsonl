@@ -1,2 +1,2 @@
 {"id": "2606.06201", "title": "Learning to replenish: A hybrid deep reinforcement learning for dynamic inventory management in the pharmaceutical supply chains", "question": null}
-{"id": "2606.05769", "title": "Imagine Before You Predict: Interleaved Latent Visual Reasoning for Video Event Prediction", "question": "这套潜在视觉推理和 LA-DAPO 训练方法，是否也在视频事件预测之外的通用视觉推理或文本推理任务上验证过？"}
+{"id": "2606.05769", "title": "Imagine Before You Predict: Interleaved Latent Visual Reasoning for Video Event Prediction", "question": "隐空间视觉推理的方法是否在视频事件预测以外的任务上验证过，或能直接迁移？"}

@@ -1,35 +1,35 @@
-# Main text keeps an in-scope paper only when its contribution has weight, and sends the rest to Related (#7).
-# These papers sit on both sides of that bar, so the bar shows up in their verdicts: if it drifts looser,
-# papers expected `related` come back kept; if it drifts stricter, papers expected `keep` come back as Related.
+# Main text puts an in-scope paper in Related or above only when its contribution has weight, and sends the rest to Noted (#7).
+# These papers sit on both sides of that bar, so the bar shows up in their tiers: if it drifts looser,
+# papers expected `noted` come back Related or above; if it drifts stricter, papers expected `related+` come back as Noted.
 # A few borderline papers flip between runs of the same text; read a change as drift only when it goes one way across several papers.
 # Papers of 2026-06-04, verdicts confirmed by the user on 2026-12-15: 12 from the first trial run of Main text on that day (ColBERTSaR left out as borderline),
 # 15 held out from tuning.
 
-2606.06302 keep     # Tangram: Unlocking Non-Uniform KV Cache Compression for Efficient Multi-turn LLM Serving
-2606.06467 keep     # You Only Index Once: Cross-Layer Sparse Attention with Shared Routing
-2606.06260 keep     # OneReason Technical Report
-2606.05484 keep     # Learned Subspace Compression for Communication-Efficient Pipeline Parallelism
-2606.06309 keep     # RhymeFlow: Training-Free Acceleration for Video Generation with Asynchronous Denoising Flow Scheduling
-2606.05610 related  # Predictable Scaling Laws of Optimal Hyperparameters for LLM Continued Pre-training
-2606.05345 related  # PJ-RoPE: A Fourier-Jet-Affine Position Space for Relative Attention
-2606.05478 related  # Can We Predict The Human Preference For Text-to-Image Content Prior To Generation And Is It Even Useful To Do So?
-2606.05734 related  # When AI Says It Feels
-2606.05646 related  # Enhancing Software Engineering Through Closed-Loop Memory Optimization
+2606.06302 related+ # Tangram: Unlocking Non-Uniform KV Cache Compression for Efficient Multi-turn LLM Serving
+2606.06467 related+ # You Only Index Once: Cross-Layer Sparse Attention with Shared Routing
+2606.06260 related+ # OneReason Technical Report
+2606.05484 related+ # Learned Subspace Compression for Communication-Efficient Pipeline Parallelism
+2606.06309 related+ # RhymeFlow: Training-Free Acceleration for Video Generation with Asynchronous Denoising Flow Scheduling
+2606.05610 noted    # Predictable Scaling Laws of Optimal Hyperparameters for LLM Continued Pre-training
+2606.05345 noted    # PJ-RoPE: A Fourier-Jet-Affine Position Space for Relative Attention
+2606.05478 noted    # Can We Predict The Human Preference For Text-to-Image Content Prior To Generation And Is It Even Useful To Do So?
+2606.05734 noted    # When AI Says It Feels
+2606.05646 noted    # Enhancing Software Engineering Through Closed-Loop Memory Optimization
 2606.06160 out      # Where does Absolute Position come from in decoder-only Transformers?
 2606.05621 out      # ANCHOR: Agentic Noise Creation Framework for Human Simulation and Denoising Recommendation
 
-2606.05614 keep     # Safety Paradox: How Enhanced Safety Awareness Leaves LLMs Vulnerable to Posterior Attack
-2606.06444 keep     # USAD 2.0: Scaling Representation Distillation for Universal Audio Understanding
-2606.05933 keep     # Beyond Greedy Chunking: SLO-Aware Sliding-Window Scheduling for LLM Inference
-2606.06188 keep     # The Tell-Tale Norm: $\ell_2$ Magnitude as a Signal for Reasoning Dynamics in Large Language Models
-2606.06324 keep     # From Failed Trajectories to Reliable LLM Agents: Diagnosing and Repairing Harness Flaws
-2606.06448 keep     # Agent Memory: Characterization and System Implications of Stateful Long-Horizon Workloads
-2606.05315 related  # LoRi: Low-Rank Distillation for Implicit Reasoning
-2606.05742 related  # AdaPLD: Adaptive Retrieval and Reuse for Efficient Model-Free Speculative Decoding
-2606.05296 related  # Agentic Monte Carlo: Simulating Reinforcement Learning for Black-Box Agents
-2606.05736 related  # VTI-CoT: Visual-Textual Interleaved Chain of Thought for Video Reasoning
-2606.23700 related  # Self-Modeling Interventions can Modulate Emergent Misalignment
-2606.06474 related  # Self-Augmenting Retrieval for Diffusion Language Models
-2606.06538 related  # WorldBench: A Challenging and Visually Diverse Multimodal Reasoning Benchmark
+2606.05614 related+ # Safety Paradox: How Enhanced Safety Awareness Leaves LLMs Vulnerable to Posterior Attack
+2606.06444 related+ # USAD 2.0: Scaling Representation Distillation for Universal Audio Understanding
+2606.05933 related+ # Beyond Greedy Chunking: SLO-Aware Sliding-Window Scheduling for LLM Inference
+2606.06188 related+ # The Tell-Tale Norm: $\ell_2$ Magnitude as a Signal for Reasoning Dynamics in Large Language Models
+2606.06324 related+ # From Failed Trajectories to Reliable LLM Agents: Diagnosing and Repairing Harness Flaws
+2606.06448 related+ # Agent Memory: Characterization and System Implications of Stateful Long-Horizon Workloads
+2606.05315 noted    # LoRi: Low-Rank Distillation for Implicit Reasoning
+2606.05742 noted    # AdaPLD: Adaptive Retrieval and Reuse for Efficient Model-Free Speculative Decoding
+2606.05296 noted    # Agentic Monte Carlo: Simulating Reinforcement Learning for Black-Box Agents
+2606.05736 noted    # VTI-CoT: Visual-Textual Interleaved Chain of Thought for Video Reasoning
+2606.23700 noted    # Self-Modeling Interventions can Modulate Emergent Misalignment
+2606.06474 noted    # Self-Augmenting Retrieval for Diffusion Language Models
+2606.06538 noted    # WorldBench: A Challenging and Visually Diverse Multimodal Reasoning Benchmark
 2606.05931 out      # To Be Multimodal or Not to Be: Query-Adaptive Audio-Visual Person Retrieval via Active Modality Detection
 2606.06476 out      # Thinking with Imagination: Agentic Visual Spatial Reasoning with World Simulators

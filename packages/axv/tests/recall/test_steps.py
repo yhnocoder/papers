@@ -54,8 +54,8 @@ def test_a_run_reads_the_main_text_of_the_papers_let_in_with_the_question_left_b
         assert row["summary_draft"] not in written
     assert not re.search(r'"(interest|why|summary_draft|directions)"', written)
     statistics = summary["main-text"]["statistics"]
-    assert statistics["counts"] == {"keep": 1, "related_only": 0, "drop": 1, "cannot_judge": 0}
-    assert [paper["summary"] for paper in statistics["kept_papers"]] == [SECOND_STEP[WANTED]["summary"]]
+    assert statistics["counts"] == {"interested": 1, "related": 0, "noted": 0, "out": 1}
+    assert [paper["summary"] for paper in statistics["interested_papers"]] == [SECOND_STEP[WANTED]["summary"]]
 
 
 def test_a_paper_converted_from_a_pdf_is_read_with_the_note_that_its_appendix_and_references_are_at_its_end(tmp_path):
@@ -135,40 +135,40 @@ def test_a_run_is_resumed_only_by_the_command_that_made_it(tmp_path):
 
 
 def test_the_expectations_of_a_run_are_compared_with_where_each_paper_ends(tmp_path):
-    (tmp_path / "cases.txt").write_text(f"{UNSURE} in\n{WANTED} in\n")
+    (tmp_path / "cases.txt").write_text(f"{UNSURE} related+\n{WANTED} related+\n")
     _code, stdout, _stderr, _calls = two_steps(tmp_path, FIRST | {"main-text/01": [SECOND]}, "--expect", "cases.txt")
     compared = json.loads(stdout)["expectations"]
     [missed] = compared["not_as_expected"]
-    assert (compared["as_expected"], missed["id"], missed["step"], missed["judged"]) == (1, UNSURE, "main-text", "drop · task_specific · model")
+    assert (compared["as_expected"], missed["id"], missed["step"], missed["judged"]) == (1, UNSURE, "main-text", "out · task_specific · model")
     assert missed["note"] == SECOND_STEP[UNSURE]["answer"]
 
 
-def test_a_paper_only_good_enough_for_related_stays_out_of_ranking_and_is_counted_apart_from_the_dropped(tmp_path):
-    (tmp_path / "cases.txt").write_text(f"{UNSURE} out\n{WANTED} in\n")
-    capped = SECOND_STEP[UNSURE] | {"verdict": "related_only", "reason": "weak_contribution"}
-    _code, stdout, _stderr, _calls = two_steps(tmp_path, FIRST | {"main-text/01": [text([capped, SECOND_STEP[WANTED]])]}, "--expect", "cases.txt")
+def test_a_paper_whose_contribution_is_weak_is_noted_and_counted_apart_from_the_ones_out_of_scope(tmp_path):
+    (tmp_path / "cases.txt").write_text(f"{UNSURE} noted\n{WANTED} related+\n")
+    weak = SECOND_STEP[UNSURE] | {"tier": "noted", "reason": "weak_contribution"}
+    _code, stdout, _stderr, _calls = two_steps(tmp_path, FIRST | {"main-text/01": [text([weak, SECOND_STEP[WANTED]])]}, "--expect", "cases.txt")
     summary = json.loads(stdout)
     statistics = summary["main-text"]["statistics"]
     assert summary["expectations"]["as_expected"] == 2
-    assert statistics["counts"] == {"keep": 1, "related_only": 1, "drop": 0, "cannot_judge": 0}
-    assert (statistics["enters_ranking"], statistics["enters_ranking_rate"]) == (1, 0.5)
-    assert (statistics["related_only_by_reason"], statistics["dropped_by_reason"]) == ({"weak_contribution": 1}, {})
-    assert [paper["id"] for paper in statistics["related_only_papers"]] == [UNSURE]
+    assert statistics["counts"] == {"interested": 1, "related": 0, "noted": 1, "out": 0}
+    assert (statistics["featured_candidates"], statistics["enters_featured"]) == (1, 1)
+    assert (statistics["noted_by_reason"], statistics["out_by_reason"]) == ({"weak_contribution": 1}, {})
+    assert [paper["id"] for paper in statistics["noted_papers"]] == [UNSURE]
 
 
-def test_expecting_keep_or_related_tells_a_paper_kept_from_one_only_good_enough_for_related(tmp_path):
-    (tmp_path / "cases.txt").write_text(f"{UNSURE} keep\n{WANTED} related\n")
-    capped = SECOND_STEP[UNSURE] | {"verdict": "related_only", "reason": "weak_contribution"}
-    _code, stdout, _stderr, _calls = two_steps(tmp_path, FIRST | {"main-text/01": [text([capped, SECOND_STEP[WANTED]])]}, "--expect", "cases.txt")
+def test_expecting_a_tier_or_a_tier_and_above_tells_each_tier_apart(tmp_path):
+    (tmp_path / "cases.txt").write_text(f"{UNSURE} related+\n{WANTED} related\n")
+    weak = SECOND_STEP[UNSURE] | {"tier": "noted", "reason": "weak_contribution"}
+    _code, stdout, _stderr, _calls = two_steps(tmp_path, FIRST | {"main-text/01": [text([weak, SECOND_STEP[WANTED]])]}, "--expect", "cases.txt")
     compared = json.loads(stdout)["expectations"]
     assert compared["as_expected"] == 0
-    missed = [(row["id"], row["expected"], row["verdict"]) for row in compared["not_as_expected"]]
-    assert missed == [(UNSURE, "keep", "related_only"), (WANTED, "related", "keep")]
+    missed = [(row["id"], row["expected"], row["tier"]) for row in compared["not_as_expected"]]
+    assert missed == [(UNSURE, "related+", "noted"), (WANTED, "related", "interested")]
     terminal = Terminal()
     main(["recall", "run", UNSURE, WANTED, "--resume", json.loads(stdout)["run"], "--expect", "cases.txt"], environment(tmp_path, stdout=terminal))
     shown = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", terminal.getvalue()).split())
-    assert "expected keep, judged related only" in shown
-    assert "expected related, judged keep" in shown
+    assert "expected related+, judged noted · weak_contribution · model" in shown
+    assert "expected related, judged interested · featured candidate · model" in shown
 
 
 def test_main_text_of_a_day_reads_the_papers_let_in_by_the_latest_run_that_judged_every_abstract(tmp_path):
@@ -201,13 +201,14 @@ def test_from_names_the_run_as_status_does_or_by_its_folder(tmp_path):
     assert stderr.rstrip().endswith("no folder of that name exists either")
 
 
-def test_on_a_terminal_each_step_is_summed_up_and_the_kept_papers_come_with_their_summaries(tmp_path):
+def test_on_a_terminal_each_step_is_summed_up_and_the_papers_of_each_tier_come_with_their_summaries(tmp_path):
     _code, stdout, _stderr, _calls = two_steps(tmp_path, FIRST | {"main-text/01": [SECOND]})
     name = json.loads(stdout)["run"]
     shown = Terminal()
     main(["recall", "run", UNSURE, WANTED, "--resume", name], environment(tmp_path, stdout=shown))
     flat = "".join(re.sub(r"\x1b\[[0-9;]*m", "", shown.getvalue()).split())
     assert "Abstract" in flat
-    assert "EntersRanking:1of2(50%)" in flat
-    assert "Dropped,byreasontask_specific1" in flat
+    assert "TiersInterested1Related0Noted0Out1" in flat
+    assert "Featuredcandidates:1;Featuredreads1paper" in flat
+    assert "Out,byreasontask_specific1" in flat
     assert "".join(SECOND_STEP[WANTED]["summary"].split()) in flat

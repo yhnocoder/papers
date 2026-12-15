@@ -19,7 +19,7 @@ from axv.recall.audit import field, outside
 from axv.recall.history import USAGE_FIELDS, Attempt, read_attempts, record_attempt
 from axv.recall.processes import Children
 from axv.recall.skill import CHECK, COPIED, INSTRUCTIONS, TASTE
-from axv.recall.stage import JUDGED, KEPT_SKILL, Run, chunk_folders
+from axv.recall.stage import JUDGED, Run, chunk_folders, kept_skill_of
 
 AGENTRUN = "agentrun"
 AGENTRUN_INSTALL = "https://github.com/yhnocoder/agentrun#install"
@@ -124,7 +124,7 @@ def guideline_problems(kept: Path, taste: Path, instructions: Path) -> list[str]
 
 
 def chunk_problems(run: Run, chunk: Path) -> list[str]:
-    return check_problems(run.result / KEPT_SKILL / CHECK, str(chunk))
+    return check_problems(kept_skill_of(run, chunk.name) / CHECK, str(chunk))
 
 
 def passed_chunks(run: Run) -> list[str]:

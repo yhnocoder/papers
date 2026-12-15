@@ -1,4 +1,4 @@
-# 读正文，判断一份论文
+# 读正文，判断一份论文并分档
 
 当前目录是你这一份的工作目录：
 
@@ -27,4 +27,4 @@ python3 .skills/recall/check.py
 
 不要改 `papers.md`、`papers.jsonl`、`papers/` 和 `.skills/` 里的文件。
 
-最后报告四种 verdict 各自的数量。
+最后报告四个档位各自的篇数，以及标为 Featured 候选的篇数。

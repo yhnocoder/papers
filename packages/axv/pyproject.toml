@@ -46,6 +46,8 @@ strict = ["src"]
 executionEnvironments = [
     { root = "src/axv/skills/recall/abstract", extraPaths = ["src/axv/skills/recall/abstract", "src/axv/skills/recall"] },
     { root = "src/axv/skills/recall/main-text", extraPaths = ["src/axv/skills/recall/main-text", "src/axv/skills/recall"] },
+    { root = "src/axv/skills/recall/featured/review", extraPaths = ["src/axv/skills/recall/featured/review", "src/axv/skills/recall"] },
+    { root = "src/axv/skills/recall/featured/pick", extraPaths = ["src/axv/skills/recall/featured/pick", "src/axv/skills/recall"] },
     { root = "src/axv/skills/recall", extraPaths = ["src/axv/skills/recall"] },
 ]
 

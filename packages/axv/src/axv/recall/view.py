@@ -9,12 +9,12 @@ from rich.text import Text
 
 from axv.recall.abstract import INTERESTS
 from axv.recall.abstract import LABELS as INTEREST_LABELS
-from axv.recall.main_text import VERDICTS
+from axv.recall.main_text import CANDIDATE
 from axv.recall.sessions import counted
-from axv.recall.skill import ABSTRACT, TITLES
-from axv.recall.summary import NOT_STARTED, PASSED
+from axv.recall.skill import ABSTRACT, MAIN_TEXT, TITLES
+from axv.recall.summary import NOT_STARTED, PASSED, SUMMARY
+from axv.recall.tiers import LABELS, MAIN_TEXT_TIERS, TIERS
 
-VERDICT_LABELS = {verdict: verdict.replace("_", " ") for verdict in VERDICTS}
 INDENT = (0, 0, 0, 2)
 
 
@@ -47,7 +47,8 @@ def step_parts(step: str, part: Mapping[str, Any], steps: Sequence[str]) -> list
         opening = Text(f"Judged all {counted(judged, 'paper')}", style="green")
     else:
         opening = Text(f"Judged {judged} of {counted(part['papers'], 'paper')}, so the step is incomplete", style="yellow")
-    parts = [opening, *(abstract_parts(statistics) if step == ABSTRACT else main_text_parts(statistics))]
+    shown = {ABSTRACT: abstract_parts, MAIN_TEXT: main_text_parts}.get(step, featured_parts)
+    parts = [opening, *shown(statistics)]
     if unfinished := {name: state for name, state in part["states"].items() if state != PASSED}:
         parts.append(counts_table("Unfinished chunks", unfinished, style="red"))
     if cannot := part.get("cannot_run"):
@@ -80,27 +81,30 @@ def abstract_parts(statistics: Mapping[str, Any]) -> list[RenderableType]:
 
 
 def main_text_parts(statistics: Mapping[str, Any]) -> list[RenderableType]:
+    if "featured_candidates" not in statistics:
+        return [Text(f"Judged before Main text gave tiers, so its verdicts are shown only in {SUMMARY}", style="yellow")]
     papers = statistics["papers"]
     parts: list[RenderableType] = []
     if papers:
-        rate = statistics["enters_ranking_rate"]
-        parts.append(Text.assemble("Enters Ranking: ", (f"{statistics['enters_ranking']} of {papers}", "bold"), f" ({rate:.0%})"))
-        parts.append(counts_table("Verdicts", {VERDICT_LABELS[verdict]: statistics["counts"][verdict] for verdict in VERDICTS}))
+        parts.append(counts_table("Tiers", {LABELS[tier]: statistics["counts"][tier] for tier in MAIN_TEXT_TIERS}))
+        candidates = statistics["featured_candidates"]
+        parts.append(Text.assemble("Featured candidates: ", (str(candidates), "bold"), f"; Featured reads {counted(statistics['enters_featured'], 'paper')}"))
         parts += [
             counts_table(title, statistics[key])
             for title, key in (
-                ("Kept, by direction", "kept_by_direction"),
-                ("Related only, by reason", "related_only_by_reason"),
-                ("Dropped, by reason", "dropped_by_reason"),
+                ("Related or above, by direction", "related_or_above_by_direction"),
+                ("Noted, by reason", "noted_by_reason"),
+                ("Out, by reason", "out_by_reason"),
             )
             if statistics[key]
         ]
         parts += [
             summed_up(title, statistics[key])
             for title, key in (
-                ("Kept papers", "kept_papers"),
-                ("Related only papers", "related_only_papers"),
-                ("Cannot judge, so they enter Ranking", "cannot_judge"),
+                ("Interested papers", "interested_papers"),
+                ("Related papers", "related_papers"),
+                ("Noted papers", "noted_papers"),
+                ("Cannot judge, so they are Noted", "cannot_judge"),
             )
             if statistics[key]
         ]
@@ -109,12 +113,37 @@ def main_text_parts(statistics: Mapping[str, Any]) -> list[RenderableType]:
     return parts
 
 
+def featured_parts(statistics: Mapping[str, Any]) -> list[RenderableType]:
+    parts: list[RenderableType] = [counts_table("Final tiers", {LABELS[tier]: statistics["counts"][tier] for tier in TIERS})]
+    reviewed = ", ".join(f"{count} {LABELS[tier]}" for tier, count in statistics["reviewed"].items())
+    parts.append(Text.assemble("Reviewed ", (counted(statistics["candidates"], "Featured candidate"), "bold"), f": {reviewed}" if reviewed else ""))
+    if statistics["reviewed_papers"]:
+        parts.append(Padding(reviewed_grid(statistics["reviewed_papers"]), INDENT))
+    looked = counted(statistics["interested_looked_over"], "paper")
+    parts.append(Text.assemble("Looked over ", (f"{looked} judged Interested", "bold"), f": picked {statistics['picked']} as Featured"))
+    if statistics["featured_papers"]:
+        parts.append(summed_up("Featured papers", statistics["featured_papers"]))
+    return parts
+
+
+def reviewed_grid(rows: Sequence[Mapping[str, Any]]) -> Table:
+    grid = Table.grid(padding=(0, 2))
+    grid.add_column(no_wrap=True, style="bold")
+    grid.add_column()
+    for row in rows:
+        grid.add_row(row["id"], row["title"])
+        grid.add_row("", Text.assemble(f"{LABELS[row['main_text']]} in Main text, now ", (LABELS[row["tier"]], "bold")))
+        grid.add_row("", Text(row["why"], style="dim", overflow="fold"))
+    return grid
+
+
 def summed_up(title: str, rows: Sequence[Mapping[str, Any]]) -> Group:
     grid = Table.grid(padding=(0, 2))
     grid.add_column(no_wrap=True, style="bold")
     grid.add_column()
     for row in rows:
-        marks = " · ".join([*row["directions"], *filter(None, [row["reason"]])]) if "directions" in row else row["reason"]
+        own = [*(["featured candidate"] if row.get(CANDIDATE) else []), *([f"by {row['decided_by']}"] if "decided_by" in row else [])]
+        marks = " · ".join([*own, *row["directions"], *filter(None, [row.get("reason")])]) if "directions" in row else row["reason"]
         grid.add_row(row["id"], Text.assemble(row["title"], ("  " + marks, "dim")))
         grid.add_row("", Text(row["summary"], overflow="fold"))
         if "why" in row:

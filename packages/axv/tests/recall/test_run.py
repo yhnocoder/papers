@@ -290,12 +290,16 @@ def test_expectations_of_papers_the_run_does_not_judge_are_refused_before_any_ru
     assert not (tmp_path / "recall").exists()
 
 
-def test_the_abstract_step_refuses_expectations_that_only_main_text_can_meet_before_any_run_is_made(tmp_path):
-    for wanted in ("keep", "related"):
+def test_each_command_refuses_expectations_that_only_a_step_it_does_not_run_can_meet_before_any_run_is_made(tmp_path):
+    for command, wanted in (("abstract", "related+"), ("abstract", "noted"), ("main-text", "featured"), ("main-text", "featured+")):
         (tmp_path / "cases.txt").write_text(f"2606.04031 out\n2606.03770 {wanted}\n")
-        code, _stdout, stderr, calls = recall(tmp_path, {}, "--expect", "cases.txt")
+        code, _stdout, stderr, calls = recall(tmp_path, {}, "--expect", "cases.txt", command=command)
         assert (code, calls) == (1, [])
-        assert f"cases.txt line 2: {wanted} is a verdict of Main text" in stderr
+        assert f"cases.txt line 2: {wanted} is decided by a step this command does not run" in stderr
+    (tmp_path / "cases.txt").write_text("2606.04031 out+\n")
+    code, _stdout, stderr, _calls = recall(tmp_path, {}, "--expect", "cases.txt", command="main-text")
+    assert code == 1
+    assert "cases.txt line 1: write a paper, then interested, related, noted or out, or interested+, related+ or noted+" in stderr
     assert not (tmp_path / "recall").exists()
 
 

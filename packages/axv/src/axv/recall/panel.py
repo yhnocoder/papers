@@ -10,14 +10,19 @@ from rich.table import Table
 from rich.text import Text
 
 from axv.recall.sessions import counted
-from axv.recall.skill import ABSTRACT, COMMANDS, MAIN_TEXT, TITLES
+from axv.recall.skill import ABSTRACT, COMMANDS, FEATURED, MAIN_TEXT, TITLES
 from axv.recall.status import ENTERED, JUDGING, PREPARING, STOPPED, WAITING
 from axv.recall.summary import FINISHED
+from axv.recall.tiers import LABELS
 from axv.recall.view import INDENT, spaced
 
 BAR_WIDTH = 32
-NEXT_STEP = {ABSTRACT: "Main text", MAIN_TEXT: "Ranking"}
-PREPARING_TEXT = {ABSTRACT: "Writing the chunks", MAIN_TEXT: "Obtaining the main texts and writing the chunks"}
+NEXT_STEP = {ABSTRACT: "Main text", MAIN_TEXT: "Featured"}
+PREPARING_TEXT = {
+    ABSTRACT: "Writing the chunks",
+    MAIN_TEXT: "Obtaining the main texts and writing the chunks",
+    FEATURED: "Copying the main texts and writing the chunks",
+}
 ENDED_TEXT = {
     "unfinished": "some chunks failed every attempt",
     "limit": "the agents reached their usage limit",
@@ -109,6 +114,8 @@ def result_line(step: str, part: Mapping[str, Any]) -> Text:
     entered = part.get(ENTERED[step])
     if entered is None:
         return Text("Finished", style="dim")
+    if step == FEATURED:
+        return Text(", ".join(f"{count} {LABELS[tier]}" for tier, count in entered.items()), style="dim")
     return Text(f"{entered} of {part['papers']} enter {NEXT_STEP[step]}", style="dim")
 
 

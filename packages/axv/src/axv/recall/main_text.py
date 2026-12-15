@@ -15,17 +15,14 @@ from axv.papers.target import Paper
 from axv.progress import Say
 from axv.recall.abstract import enters_main_text
 from axv.recall.stage import PAPERS, Run, jsonl_text, read_jsonl, stage
+from axv.recall.tiers import INTERESTED, MAIN_TEXT_TIERS, NOTED, OUT, RELATED
 
 TEXTS = "papers"
 LIST = "papers.md"
 BODY_FILE = "paper.md"
 APPENDIX_FILE = "appendix.md"
-KEEP = "keep"
-RELATED_ONLY = "related_only"
-DROP = "drop"
-CANNOT_JUDGE = "cannot_judge"
-VERDICTS = (KEEP, RELATED_ONLY, DROP, CANNOT_JUDGE)
-ENTERS_RANKING = (KEEP, CANNOT_JUDGE)
+CANDIDATE = "featured_candidate"
+CONTRIBUTION_REASONS = ("weak_contribution", "vague_claims")
 CHUNK_FIELDS = ("id", "title", "question")
 LINE_CHARS = 1000
 
@@ -90,21 +87,23 @@ def grouped(texts: Sequence[Text], size: int, chars: int) -> list[list[Text]]:
     return [*groups, current] if current else groups
 
 
+def file_lines(paper: str, body: int, appendix: int, *, from_pdf: bool) -> list[str]:
+    folder = f"{TEXTS}/{paper}"
+    text = f"- 正文：`{folder}/{BODY_FILE}`，{body:,} 字符"
+    if from_pdf:
+        return [text + "。这篇从 PDF 转出，附录和参考文献分不出来，都在这个文件的末尾，判断时可以跳过", "- 附录：没有单独的文件，见上一条"]
+    if appendix:
+        return [text, f"- 附录：`{folder}/{APPENDIX_FILE}`，{appendix:,} 字符，读完正文仍判断不出时才读"]
+    return [text, "- 附录：没有"]
+
+
 def listing(texts: Sequence[Text]) -> str:
     lines = ["# 这一份的论文", "", f"共 {len(texts)} 篇，按顺序判断。"]
     for number, text in enumerate(texts, 1):
         paper = text.paper
-        folder = f"{TEXTS}/{paper['id']}"
-        body = f"- 正文：`{folder}/{BODY_FILE}`，{len(text.body):,} 字符"
-        if text.from_pdf:
-            body += "。这篇从 PDF 转出，附录和参考文献分不出来，都在这个文件的末尾，判断时可以跳过"
-            appendix = "- 附录：没有单独的文件，见上一条"
-        elif text.appendix:
-            appendix = f"- 附录：`{folder}/{APPENDIX_FILE}`，{len(text.appendix):,} 字符，读完正文仍判断不出时才读"
-        else:
-            appendix = "- 附录：没有"
+        files = file_lines(paper["id"], len(text.body), len(text.appendix), from_pdf=text.from_pdf)
         question = f"- 摘要筛选留下的问题：{paper['question']}" if paper["question"] else "- 摘要筛选留下的问题：没有"
-        lines += ["", f"## {number}. {paper['id']}", "", paper["title"], "", body, appendix, question]
+        lines += ["", f"## {number}. {paper['id']}", "", paper["title"], "", *files, question]
     return "\n".join(lines) + "\n"
 
 
@@ -150,38 +149,49 @@ def stage_main_text(part: Run, texts: Sequence[Text], missing: Mapping[str, str]
     stage(part, rows, grouped(texts, sizes["chunk_size"], sizes["chunk_chars"]), write_chunk)
 
 
-def enters_ranking(row: Mapping[str, Any]) -> bool:
-    return row["verdict"] in ENTERS_RANKING
+def candidate(row: Mapping[str, Any]) -> bool:
+    return bool(row.get(CANDIDATE))
 
 
-def listed(judgments: Sequence[Mapping[str, Any]], titles: Mapping[str, str], verdict: str, fields: Sequence[str]) -> list[dict[str, Any]]:
-    return [{"id": row["id"], "title": titles.get(row["id"], ""), **{name: row[name] for name in fields}} for row in judgments if row["verdict"] == verdict]
+def enters_featured(row: Mapping[str, Any]) -> bool:
+    return candidate(row) or row["tier"] == INTERESTED
+
+
+def cannot_judge(row: Mapping[str, Any]) -> bool:
+    return row["tier"] == NOTED and row["reason"] not in CONTRIBUTION_REASONS
+
+
+def listed(judgments: Sequence[Mapping[str, Any]], titles: Mapping[str, str], fields: Sequence[str]) -> list[dict[str, Any]]:
+    return [{"id": row["id"], "title": titles.get(row["id"], ""), **{name: row[name] for name in fields}} for row in judgments]
 
 
 def statistics(judgments: Sequence[Mapping[str, Any]], papers: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     titles = {paper["id"]: paper["title"] for paper in papers}
-    counts = Counter(row["verdict"] for row in judgments)
-    entering = sum(counts[verdict] for verdict in ENTERS_RANKING)
+    counts = Counter(row["tier"] for row in judgments)
+    enough = [row for row in judgments if row["tier"] in (INTERESTED, RELATED)]
+    noted = [row for row in judgments if row["tier"] == NOTED and not cannot_judge(row)]
 
-    def by_reason(verdict: str) -> dict[str, int]:
-        return dict(Counter(row["reason"] for row in judgments if row["verdict"] == verdict).most_common())
+    def by_reason(rows: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+        return dict(Counter(row["reason"] for row in rows).most_common())
 
+    enough_fields = ("directions", "reason", CANDIDATE, "summary")
     return {
         "papers": len(judgments),
-        "enters_ranking": entering,
-        "enters_ranking_rate": round(entering / len(judgments), 3) if judgments else None,
-        "counts": {verdict: counts[verdict] for verdict in VERDICTS},
-        "kept_by_direction": dict(Counter(direction for row in judgments if row["verdict"] == KEEP for direction in row["directions"]).most_common()),
-        "related_only_by_reason": by_reason(RELATED_ONLY),
-        "dropped_by_reason": by_reason(DROP),
+        "counts": {tier: counts[tier] for tier in MAIN_TEXT_TIERS},
+        "featured_candidates": sum(map(candidate, judgments)),
+        "enters_featured": sum(map(enters_featured, judgments)),
+        "related_or_above_by_direction": dict(Counter(direction for row in enough for direction in row["directions"]).most_common()),
+        "noted_by_reason": by_reason([row for row in judgments if row["tier"] == NOTED]),
+        "out_by_reason": by_reason([row for row in judgments if row["tier"] == OUT]),
         "technical_reports": sum(row["reason"] == "technical_report" for row in judgments),
-        "kept_papers": listed(judgments, titles, KEEP, ("directions", "reason", "summary")),
-        "related_only_papers": listed(judgments, titles, RELATED_ONLY, ("directions", "reason", "why", "summary")),
-        "cannot_judge": listed(judgments, titles, CANNOT_JUDGE, ("reason", "why", "summary")),
+        "interested_papers": listed([row for row in enough if row["tier"] == INTERESTED], titles, enough_fields),
+        "related_papers": listed([row for row in enough if row["tier"] == RELATED], titles, enough_fields),
+        "noted_papers": listed(noted, titles, ("directions", "reason", "why", "summary")),
+        "cannot_judge": listed([row for row in judgments if cannot_judge(row)], titles, ("reason", "why", "summary")),
         "without_text": [{"id": paper["id"], "title": paper["title"], "missing": paper["missing"]} for paper in papers if paper["missing"]],
     }
 
 
 def verdict(row: Mapping[str, Any]) -> dict[str, Any]:
-    judged = " · ".join([row["verdict"].replace("_", " "), *filter(None, [row["reason"]]), *row["directions"]])
-    return {"judged": judged, "why": row["why"], "note": row["answer"]}
+    marks = [row["tier"], *(["featured candidate"] if candidate(row) else []), *filter(None, [row["reason"]]), *row["directions"]]
+    return {"judged": " · ".join(marks), "why": row["why"], "note": row["answer"]}

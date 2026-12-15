@@ -26,7 +26,7 @@ description: 调优论文筛选的判断标准：找出判错的论文，并行�
 
 ## 流程
 
-1. **找问题。** 用户指出了论文，就从这些论文开始。只给了一天时，先对照篇数，再分三类找可能判错的论文：Abstract 判了不想看的核心方向论文；Main text 判成只够 Related 或筛掉的核心方向论文；留下的论文里贡献弱或不在范围内的。每篇可疑的论文都读原文，说出依据：标准里的哪一句，加上论文里的哪个事实；并分清是标准写错或写得不清楚，还是模型没按标准判。只有后一种、且只出现在单篇上的，不算要修的问题。
+1. **找问题。** 用户指出了论文，就从这些论文开始。只给了一天时，先对照篇数，再分三类找可能判错的论文：Abstract 判了不想看的核心方向论文；Main text 判成 Noted 或筛掉的核心方向论文；Related 及以上的论文里贡献弱或不在范围内的。每篇可疑的论文都读原文，说出依据：标准里的哪一句，加上论文里的哪个事实；并分清是标准写错或写得不清楚，还是模型没按标准判。只有后一种、且只出现在单篇上的，不算要修的问题。
    把找到的问题和每篇论文你认为的正确结论交给用户确认。再挑几篇护栏论文：当前判对、又靠近这次要动的那条界线的论文，改动越界时它们会先翻。合起来一般不到 10 篇，写成一个预期文件（格式见下文的标准集）。
 2. **并行试改。** 每个问题各改出一份说明或 taste，放在仓库外的临时目录，用命令行参数指定，不直接改原文件。每份只跑第 1 步的那几篇，最多跑 2 次；对照就用问题出现的那次运行，不为对照另跑。用哪条命令取决于改了哪份文件，见下文 Recall 的「命令」。
 3. **合并。** 把有效的改法合进一份，再跑这几篇。
@@ -71,13 +71,13 @@ description: 调优论文筛选的判断标准：找出判错的论文，并行�
 
 结果在运行目录的 `summary.json` 里。
 
-- 篇数：Abstract 看 `abstract.statistics.enters_main_text`；Main text 看 `main-text.statistics.counts.keep`。流程表里 Main text 的范围只数留下的，只够 Related 的论文不进 Ranking，所以不要用 `enters_ranking`。
+- 篇数：Abstract 看 `abstract.statistics.enters_main_text`；Main text 看 `main-text.statistics.counts`，按档位数，和流程表里各档的范围对照。
 - 预期：`expectations.not_as_expected` 列出不符合预期的论文和当时的理由；`expectations.unjudged` 列出没有判断的论文，比如拿不到正文的，它们不在前一项里，但也没有通过检查。
 - 接着某个 agent 的会话问它的命令，见 `axv recall run --help` 的「where the results go」。
 
 ### 标准集
 
-放在 `evals/recall/<命令>/` 下，目录名就是它要配的命令：`abstract/` 给 `axv recall abstract`，`run/` 给 `axv recall run`。`run/` 下的用 `run` 跑，不用 `--from`，因为期望留下或只够 Related 的论文被 Abstract 判了不想看，也算不符合预期；期望结论只用 `keep`、`related`、`out`。
+放在 `evals/recall/<命令>/` 下，目录名就是它要配的命令：`abstract/` 给 `axv recall abstract`，`run/` 给 `axv recall run`。`run/` 下的用 `run` 跑，不用 `--from`，因为期望 Related 及以上或 Noted 的论文被 Abstract 判了不想看，也算不符合预期；期望结论只用 `related+`、`noted`、`out`。
 
 `--expect` 只接受一个文件。要一起检查几份，把它们合成一个临时文件再传。
 

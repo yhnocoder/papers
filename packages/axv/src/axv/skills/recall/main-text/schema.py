@@ -1,10 +1,11 @@
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Literal, Self, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 from taste import CannotJudgeReason, Directions, NarrowReason, Text, UnrelatedReason
 
 ContributionReason = Literal["weak_contribution", "vague_claims"]
-KeepReason = Literal["technical_report"]
+EnoughReason = Literal["technical_report"]
+NotedReason = Literal[ContributionReason, CannotJudgeReason]
 OutOfScopeReason = Literal[UnrelatedReason, NarrowReason]
 
 
@@ -18,31 +19,43 @@ class Judgment(BaseModel):
     why: Text = Field(description="一到两句中文，做出这个判断的依据，写明依据的是正文里的哪项事实")
 
 
-class Keep(Judgment):
+class Enough(Judgment):
     directions: Directions = Field(min_length=1, description="论文所属的全部方向，不分先后，至少一个")
-    verdict: Literal["keep"] = Field(description="留下：在范围里，贡献也够。进入 Ranking，可以进任何一档。")
-    reason: KeepReason | None = Field(description="满足「工业级的技术报告」时写 technical_report，否则为 null")
+    reason: EnoughReason | None = Field(description="满足「工业级的技术报告」时写 technical_report，否则为 null")
+    featured_candidate: bool = Field(description="觉得论文有意思或做得好时为 true，下一步会读正文复判它够不够 Featured；否则为 false")
 
 
-class RelatedOnly(Judgment):
-    directions: Directions = Field(min_length=1, description="论文所属的全部方向，不分先后，至少一个")
-    why: Text = Field(description="一到两句中文，写明「贡献够不够」的哪一条站不住，依据是正文里的哪项事实")
-    verdict: Literal["related_only"] = Field(description="只够 Related：在范围里，但贡献太弱或说法空泛。进入 Ranking，最高只到 Related 档。")
-    reason: ContributionReason
+class Interested(Enough):
+    why: Text = Field(description="一到两句中文，写明它为什么值得读一篇完整的笔记，依据的是正文里的哪项事实")
+    tier: Literal["interested"] = Field(description="Interested：在范围里，贡献够，并且值得读一篇完整的笔记。")
 
 
-class OutOfScope(Judgment):
+class Related(Enough):
+    tier: Literal["related"] = Field(description="Related：在范围里，贡献够，但读者知道它存在、看一两句总结就够了。")
+
+
+class Noted(Judgment):
+    why: Text = Field(
+        description=(
+            "一到两句中文。贡献不够的，写明「贡献够不够」的哪一条站不住、依据是正文里的哪项事实；判断不了的，写明是 taste.md 的哪一处规定出了问题、问题是什么"
+        )
+    )
+    tier: Literal["noted"] = Field(description="Noted：在范围里，但贡献弱或说法空泛；或者读完正文，仍然因为 taste.md 的问题判断不了。默认折叠。")
+    reason: NotedReason
+
+    @model_validator(mode="after")
+    def in_a_direction_when_judged_weak(self) -> Self:
+        if self.reason in get_args(ContributionReason) and not self.directions:
+            raise ValueError(f"reason 是 {self.reason} 时，论文在范围里，directions 至少写一个方向")
+        return self
+
+
+class Out(Judgment):
     why: Text = Field(description="一到两句中文，写明论文不满足 taste.md 的哪个条件，或者落在哪个主题、哪条「不要」里，或者贡献依赖哪一个任务")
-    verdict: Literal["drop"] = Field(description="筛掉：不在范围里，即 taste.md 判为不想看。不进入 Ranking。")
+    tier: Literal["out"] = Field(description="筛掉：不在范围里，即 taste.md 判为不想看。不出现。")
     reason: OutOfScopeReason
 
 
-class CannotJudge(Judgment):
-    why: Text = Field(description="一到两句中文，写明是 taste.md 的哪一处规定出了问题、问题是什么")
-    verdict: Literal["cannot_judge"] = Field(description="无法判断：读完正文，仍然因为 taste.md 的问题下不了结论。论文进入 Ranking，并单独列出。")
-    reason: CannotJudgeReason
-
-
-AnyJudgment = Annotated[Keep | RelatedOnly | OutOfScope | CannotJudge, Field(discriminator="verdict")]
+AnyJudgment = Annotated[Interested | Related | Noted | Out, Field(discriminator="tier")]
 JUDGMENT = TypeAdapter(AnyJudgment)
-REASONS = [reason for group in (KeepReason, ContributionReason, OutOfScopeReason, CannotJudgeReason) for reason in get_args(group)]
+REASONS = [reason for group in (EnoughReason, NotedReason, OutOfScopeReason) for reason in get_args(group)]

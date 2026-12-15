@@ -6,21 +6,24 @@ from typing import Any, cast
 
 from axv.config import ConfigError, configured_folder, nearest_config, settings_of
 from axv.environment import Environment
-from axv.recall.skill import ABSTRACT, MAIN_TEXT, STEPS, packaged_instructions, packaged_taste
+from axv.recall.skill import ABSTRACT, FEATURED, MAIN_TEXT, STEPS, instructions_key, packaged_instructions, packaged_taste, skills_of
 
 PART = "recall"
 CONCURRENCY = 4
 MODEL = "sonnet"
+FEATURED_MODEL = "opus"
 QUIET_AFTER = 300
-TIMEOUTS = {ABSTRACT: 900, MAIN_TEXT: 1800}
-SIZES = {ABSTRACT: {"chunk_size": 100, "page_size": 20}, MAIN_TEXT: {"chunk_size": 7, "chunk_chars": 420_000}}
+TIMEOUTS = {ABSTRACT: 900, MAIN_TEXT: 1800, FEATURED: 3600}
+SIZES: Mapping[str, Mapping[str, int]] = {ABSTRACT: {"chunk_size": 100, "page_size": 20}, MAIN_TEXT: {"chunk_size": 7, "chunk_chars": 420_000}, FEATURED: {}}
+OWN_MODEL = (FEATURED,)
 
 
 @dataclass(frozen=True, slots=True)
 class StepSettings:
-    instructions: Path
+    instructions: Mapping[str, Path]
     timeout: float
     sizes: Mapping[str, int]
+    model: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,26 +39,29 @@ class RecallSettings:
 def read_settings(config: Path | None, environment: Environment) -> RecallSettings:
     found = nearest_config(config, environment)
     if found is None:
-        defaults = {step: StepSettings(packaged_instructions(step), TIMEOUTS[step], SIZES[step]) for step in STEPS}
+        defaults = {step: step_settings(Path(), step, None, MODEL) for step in STEPS}
         return RecallSettings(environment.cache / PART, packaged_taste(), MODEL, CONCURRENCY, QUIET_AFTER, defaults)
     held = section(found, settings_of(found, PART), PART)
+    model = model_of(found, held, MODEL, PART)
     return RecallSettings(
         folder=configured_folder(found, PART) or environment.cache / PART,
         taste=file_of(found, held, "taste", PART) or packaged_taste(),
-        model=model_of(found, held),
+        model=model,
         concurrency=whole_number(found, held, "concurrency", CONCURRENCY, PART),
         quiet_after=seconds_of(found, held, "quiet_after", QUIET_AFTER, PART),
-        steps={step: step_settings(found, step, held.get(step)) for step in STEPS},
+        steps={step: step_settings(found, step, held.get(step), model) for step in STEPS},
     )
 
 
-def step_settings(path: Path, step: str, settings: object) -> StepSettings:
+def step_settings(path: Path, step: str, settings: object, model: str) -> StepSettings:
     where = f"{PART}.{step}"
     held = section(path, settings, where)
+    keys = {instructions_key(step, skill): skill for skill in skills_of(step)}
     return StepSettings(
-        instructions=file_of(path, held, "instructions", where) or packaged_instructions(step),
+        instructions={key: file_of(path, held, key, where) or packaged_instructions(step, skill) for key, skill in keys.items()},
         timeout=seconds_of(path, held, "timeout", TIMEOUTS[step], where),
         sizes={name: whole_number(path, held, name, default, where) for name, default in SIZES[step].items()},
+        model=model_of(path, held, FEATURED_MODEL, where) if step in OWN_MODEL else model,
     )
 
 
@@ -83,10 +89,10 @@ def whole_number(path: Path, settings: Mapping[str, Any], name: str, default: in
     return number
 
 
-def model_of(path: Path, settings: Mapping[str, Any]) -> str:
-    model: object = settings.get("model", MODEL)
+def model_of(path: Path, settings: Mapping[str, Any], default: str, where: str) -> str:
+    model: object = settings.get("model", default)
     if not isinstance(model, str) or not model.strip():
-        raise ConfigError(f"{path}: [{PART}] model must name a model, as agentrun takes it")
+        raise ConfigError(f"{path}: [{where}] model must name a model, as agentrun takes it")
     return model.strip()
 
 

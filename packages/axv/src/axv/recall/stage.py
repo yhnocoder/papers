@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from axv.errors import AxvError
-from axv.recall.skill import COPIED
+from axv.recall.skill import CHECK, COPIED
 
 PAPERS = "papers.jsonl"
 JUDGED = "judged.jsonl"
@@ -39,6 +39,10 @@ class Run:
     @property
     def label(self) -> str:
         return self.result.parent.name
+
+    @classmethod
+    def of(cls, result: Path) -> "Run":
+        return cls(result.name, result, result.parent.parent.parent / WORK / result.parent.name / result.name)
 
     def part(self, step: str) -> "Run":
         return Run(self.name, self.result / step, self.work / step)
@@ -106,12 +110,22 @@ def removed_unless_whole(run: Run) -> Generator[None]:
         raise
 
 
+def kept_skill_of(part: Run, chunk: str) -> Path:
+    kept = part.result / KEPT_SKILL
+    own = kept / chunk
+    return own if (own / CHECK).is_file() else kept
+
+
 def stage[T](part: Run, papers: Sequence[Mapping[str, Any]], groups: Sequence[Sequence[T]], write: Callable[[Path, Sequence[T]], None]) -> None:
+    width = max(2, len(str(len(groups))))
+    stage_named(part, papers, {f"{number:0{width}d}": group for number, group in enumerate(groups, 1)}, write)
+
+
+def stage_named[T](part: Run, papers: Sequence[Mapping[str, Any]], groups: Mapping[str, Sequence[T]], write: Callable[[Path, Sequence[T]], None]) -> None:
     shutil.rmtree(part.work / CHUNKS, ignore_errors=True)
     part.work.mkdir(parents=True, exist_ok=True)
-    width = max(2, len(str(len(groups))))
-    for number, group in enumerate(groups, 1):
-        folder = part.work / CHUNKS / f"{number:0{width}d}"
-        shutil.copytree(part.result / KEPT_SKILL, folder / COPIED, ignore=shutil.ignore_patterns("__pycache__"))
+    for name, group in groups.items():
+        folder = part.work / CHUNKS / name
+        shutil.copytree(kept_skill_of(part, name), folder / COPIED, ignore=shutil.ignore_patterns("__pycache__"))
         write(folder, group)
     (part.result / PAPERS).write_text(jsonl_text(papers), encoding="utf-8")
