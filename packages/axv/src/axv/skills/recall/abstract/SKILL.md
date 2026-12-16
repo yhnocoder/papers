@@ -14,7 +14,7 @@
 
 ## 输出
 
-写入 `judged.jsonl`，每篇一行 JSON，顺序与 `papers.jsonl` 一致。`summary_draft` 每篇单独写，不想看的论文也一样，不要多篇共用同一句话。
+写入 `judged.jsonl`，每篇一行 JSON，顺序与 `papers.jsonl` 一致。`summary` 每篇单独写，不想看的论文也一样，不要多篇共用同一句话。
 
 写完后运行下面的命令，它会列出不合格的行：
 

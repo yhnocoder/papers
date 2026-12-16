@@ -8,7 +8,7 @@ class Judgment(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(description="原样照抄输入里的 id")
-    summary_draft: Text = Field(description="一句中文，只说这篇论文解决了什么问题、贡献是什么，不带判断，不超过 40 字")
+    summary: Text = Field(description="一句中文，只说这篇论文解决了什么问题、贡献是什么，不带判断，不超过 40 字")
     directions: Directions = Field(description="论文所属的全部方向，不分先后")
     why: Text = Field(description="一到两句中文，做出这个判断的依据")
 

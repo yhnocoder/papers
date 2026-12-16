@@ -50,7 +50,7 @@ def directed_too_early(rows):
 
 
 def sharing_a_draft(rows):
-    return [row | {"summary_draft": "提出一种新方法"} for row in rows]
+    return [row | {"summary": "提出一种新方法"} for row in rows]
 
 
 @pytest.mark.parametrize(
@@ -61,7 +61,7 @@ def sharing_a_draft(rows):
         (unordered, "顺序和 papers.jsonl 不一致，从第 1 行"),
         (misreasoned, "第 1 行（2606.04031）整行：Value error, reason 是 generality，"),
         (directed_too_early, "第 1 行（2606.04031）整行：Value error, reason 是 field，"),
-        (sharing_a_draft, "12 篇共用同一句 summary_draft"),
+        (sharing_a_draft, "12 篇共用同一句 summary"),
     ],
 )
 def test_each_kind_of_broken_output_is_named(skill, tmp_path, broken, complaint):

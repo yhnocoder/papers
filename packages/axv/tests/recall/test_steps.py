@@ -51,8 +51,8 @@ def test_a_run_reads_the_main_text_of_the_papers_let_in_with_the_question_left_b
     assert FIRST_STEP[UNSURE]["question"] in written
     for row in FIRST_STEP.values():
         assert row["why"] not in written
-        assert row["summary_draft"] not in written
-    assert not re.search(r'"(interest|why|summary_draft|directions)"', written)
+        assert row["summary"] not in written
+    assert not re.search(r'"(interest|why|summary|directions)"', written)
     statistics = summary["main-text"]["statistics"]
     assert statistics["counts"]["by_tier"] == {"interested": 1, "related": 0, "out": 1}
     assert [(paper["summary"], paper["why"]) for paper in statistics["interested_papers"]] == [(SECOND_STEP[WANTED]["summary"], SECOND_STEP[WANTED]["why"])]
