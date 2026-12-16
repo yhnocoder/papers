@@ -32,7 +32,7 @@
 2606.05742 related  # AdaPLD: Adaptive Retrieval and Reuse for Efficient Model-Free Speculative Decoding
 2606.05296 related  # Agentic Monte Carlo: Simulating Reinforcement Learning for Black-Box Agents
 2606.05736 related  # VTI-CoT: Visual-Textual Interleaved Chain of Thought for Video Reasoning
-2606.23700 related  # Self-Modeling Interventions can Modulate Emergent Misalignment
+2606.23700 related+ # Self-Modeling Interventions can Modulate Emergent Misalignment
 2606.06474 related  # Self-Augmenting Retrieval for Diffusion Language Models
 2606.06538 related  # WorldBench: A Challenging and Visually Diverse Multimodal Reasoning Benchmark
 2606.05931 out      # To Be Multimodal or Not to Be: Query-Adaptive Audio-Visual Person Retrieval via Active Modality Detection
