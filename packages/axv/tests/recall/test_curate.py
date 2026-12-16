@@ -175,3 +175,25 @@ def test_only_interested_papers_enter_curate_even_when_an_earlier_main_text_mark
     assert (code, [call["chunk"] for call in calls]) == (0, ["pick"])
     assert {row["id"]: row["tier"] for row in rows_of(Path(summary["curate"]["tiers"]))} == {UNSURE: "interested", WANTED: "related"}
     assert summary["curate"]["statistics"]["counts"]["review"]["candidates"] == 0
+
+
+def test_papers_that_abstract_filtered_out_are_skipped_with_a_word_and_a_paper_without_a_main_text_is_refused_by_name(tmp_path):
+    day = {row["id"]: row for row in map(json.loads, (FIXTURES / "batch-2026-06-04.judged.jsonl").read_text().splitlines())}
+    without_text, filtered = "2606.05489", "2606.06201"
+    asked = [UNSURE, WANTED, without_text, filtered]
+    cached(tmp_path, f"{UNSURE}v1", f"{WANTED}v1")
+    plan = {
+        "abstract/01": [text([FIRST_STEP[UNSURE], FIRST_STEP[WANTED], FIRST_STEP[without_text], day[filtered]])],
+        "main-text/01": [text([INTERESTED, CANDIDATE])],
+    }
+    code, stdout, _stderr, _calls = recall(tmp_path, plan, asked=asked, command="run")
+    origin = json.loads(stdout)["result"]
+    assert code == 0
+    plan = {"curate/review": [text([PROMOTED])], "curate/pick": [text([KEPT])]}
+    code, stdout, stderr, calls = recall(tmp_path, plan, "--from", origin, asked=[UNSURE, WANTED, filtered], command="curate")
+    assert (code, sorted(call["chunk"] for call in calls)) == (0, ["pick", "review"])
+    assert f"Skipped, because Abstract filtered them out and so they are not in scope: {filtered} (field)" in stderr
+    assert [row["id"] for row in rows_of(Path(json.loads(stdout)["curate"]["tiers"]))] == [UNSURE, WANTED]
+    code, _stdout, stderr, calls = recall(tmp_path, {}, "--from", origin, asked=asked, command="curate")
+    assert (code, calls) == (1, [])
+    assert f"did not judge 1 of the papers asked: {without_text} had no main text (" in stderr

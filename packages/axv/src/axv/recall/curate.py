@@ -1,14 +1,16 @@
 import shutil
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from axv.errors import AxvError
+from axv.recall.abstract import enters_main_text
 from axv.recall.config import SIZES
 from axv.recall.main_text import APPENDIX_FILE, BODY_FILE, LIST, TEXTS, candidate, enters_curate, file_lines, grouped_by
-from axv.recall.skill import MAIN_TEXT, PICK, REVIEW, role_of
-from axv.recall.stage import CHUNKS, PAPERS, Run, jsonl_text, read_jsonl, stage_named
+from axv.recall.skill import ABSTRACT, MAIN_TEXT, PICK, REVIEW, role_of
+from axv.recall.stage import CHUNKS, PAPERS, RUN, Run, jsonl_text, read_json, read_jsonl, stage_named
 from axv.recall.tiers import FEATURED_TIER, INTERESTED, RELATED, TIERS
 
 TIERED = "tiers.jsonl"
@@ -20,16 +22,51 @@ class CurateError(AxvError):
     pass
 
 
-def taken(origin: Path, judgments: str, ids: Sequence[str]) -> list[dict[str, Any]]:
+@dataclass(frozen=True, slots=True)
+class Chosen:
+    papers: list[dict[str, Any]]
+    filtered_by_abstract: dict[str, str]
+
+
+def taken(origin: Path, judgments: str, ids: Sequence[str]) -> Chosen:
     step = origin / MAIN_TEXT
     staged = {paper["id"]: paper for paper in read_jsonl(step / PAPERS)}
     rows = {row["id"]: row for row in read_jsonl(step / judgments)}
     if any("tier" not in row for row in rows.values()):
         raise CurateError(f"the Main text step of {origin} judged before it gave tiers; judge the papers again with axv recall main-text")
-    if missing := [paper for paper in ids if paper not in rows]:
-        raise CurateError(f"the Main text step of {origin} did not judge {', '.join(missing)}")
-    chosen = [rows[paper] for paper in ids] if ids else list(rows.values())
-    return [{name: (row | staged[row["id"]]).get(name) for name in CARRIED} for row in chosen]
+    if not ids:
+        return Chosen(carried(list(rows.values()), staged), {})
+    unjudged = [paper for paper in ids if paper not in rows]
+    abstract = abstract_rows(origin, judgments)
+    filtered = {paper: abstract[paper]["reason"] for paper in unjudged if paper not in staged and paper in abstract and not enters_main_text(abstract[paper])}
+    if missing := [paper for paper in unjudged if paper not in filtered]:
+        reasons = "; ".join(unjudged_because(paper, staged, abstract) for paper in missing)
+        raise CurateError(f"the Main text step of {origin} did not judge {len(missing)} of the papers asked: {reasons}")
+    if not (left := [paper for paper in ids if paper in rows]):
+        raise CurateError(f"Abstract filtered out every paper asked ({', '.join(filtered)}), so nothing is left to curate")
+    return Chosen(carried([rows[paper] for paper in left], staged), filtered)
+
+
+def carried(rows: Iterable[dict[str, Any]], staged: Mapping[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{name: (row | staged[row["id"]]).get(name) for name in CARRIED} for row in rows]
+
+
+def abstract_rows(origin: Path, judgments: str) -> dict[str, Mapping[str, Any]]:
+    went_on_from = read_json(origin / RUN).get("from")
+    for run in (origin, *([Path(went_on_from)] if went_on_from else [])):
+        if (path := run / ABSTRACT / judgments).is_file():
+            return {row["id"]: row for row in read_jsonl(path)}
+    return {}
+
+
+def unjudged_because(paper: str, staged: Mapping[str, Mapping[str, Any]], abstract: Mapping[str, Mapping[str, Any]]) -> str:
+    if paper in staged and staged[paper]["missing"]:
+        return f"{paper} had no main text ({staged[paper]['missing']})"
+    if paper in staged:
+        return f"{paper} reached Main text but has no judgment"
+    if paper in abstract:
+        return f"{paper} was let through by Abstract but never reached Main text"
+    return f"{paper} is not among the papers of this run"
 
 
 def roles_of(papers: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:

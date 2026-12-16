@@ -592,9 +592,13 @@ def taken_papers(first: str, asked: Asked, options: argparse.Namespace, settings
         return Taken(main_text_papers(asked, origin, options, environment), asked.source, origin=origin)
     origin = main_text_run(asked, options, settings, environment)
     try:
-        return Taken(curate.taken(origin, JUDGMENTS, asked.ids), asked.source, origin=origin)
+        chosen = curate.taken(origin, JUDGMENTS, asked.ids)
     except curate.CurateError as error:
         raise RecallError(str(error)) from None
+    if chosen.filtered_by_abstract:
+        skipped = ", ".join(f"{paper} ({reason})" for paper, reason in chosen.filtered_by_abstract.items())
+        environment.stderr.write(f"Skipped, because Abstract filtered them out and so they are not in scope: {skipped}\n")
+    return Taken(chosen.papers, asked.source, origin=origin)
 
 
 def keep_skills(run: Run, steps: Sequence[str], choices: dict[str, dict[str, Any]], taste: Path) -> None:

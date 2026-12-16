@@ -1,7 +1,7 @@
 from typing import Annotated, Literal, Self, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
-from taste import Aspect, CannotJudgeReason, Directions, Text
+from taste import Aspect, CannotJudgeReason, Directions, Text, directions_against_aspect
 
 InterestedReason = Literal["technical_report"]
 
@@ -42,6 +42,12 @@ class Related(Judgment):
 
 
 class Out(Judgment):
+    directions: Directions = Field(
+        description=(
+            "论文所属的全部方向，不分先后。方向只在论文通过「方向」这个方面时记下："
+            "reason 是 generality 时，论文已经通过了方向，至少写一个；reason 是其余四个方面之一时，检查在方向或更早的方面停下，写空数组"
+        )
+    )
     why: Text = Field(
         description=(
             "一到两句中文，写明论文在这个方面差在哪里、依据的是正文里的哪项事实："
@@ -50,6 +56,11 @@ class Out(Judgment):
     )
     tier: Literal["out"] = Field(description="筛掉：不在范围里，即 taste.md 的五个方面里有一个不满足")
     reason: Aspect = Field(description="不满足的那个方面的名字；不止一个不满足时，写顺序最靠前的那个")
+
+    @model_validator(mode="after")
+    def directions_only_past_the_direction_aspect(self) -> Self:
+        directions_against_aspect(self.reason, self.directions)
+        return self
 
 
 AnyJudgment = Annotated[Interested | Related | Out, Field(discriminator="tier")]

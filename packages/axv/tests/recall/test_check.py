@@ -45,6 +45,10 @@ def misreasoned(rows):
     return [rows[0] | {"reason": "generality", "directions": []}, *rows[1:]]
 
 
+def directed_too_early(rows):
+    return [rows[0] | {"directions": ["model"]}, *rows[1:]]
+
+
 def sharing_a_draft(rows):
     return [row | {"summary_draft": "提出一种新方法"} for row in rows]
 
@@ -55,7 +59,8 @@ def sharing_a_draft(rows):
         (lambda rows: rows[:-1], "缺少这些论文：2606."),
         (lambda rows: [*rows, rows[0]], "这些 id 写了不止一行"),
         (unordered, "顺序和 papers.jsonl 不一致，从第 1 行"),
-        (misreasoned, "第 1 行（2606.04031）directions："),
+        (misreasoned, "第 1 行（2606.04031）整行：Value error, reason 是 generality，"),
+        (directed_too_early, "第 1 行（2606.04031）整行：Value error, reason 是 field，"),
         (sharing_a_draft, "12 篇共用同一句 summary_draft"),
     ],
 )
@@ -120,6 +125,8 @@ def test_the_main_text_output_of_a_real_agent_passes_and_so_do_the_packaged_tast
             "第 1 行（2606.06201）整行：Value error, reason 为 null 时",
         ),
         (lambda rows: [rows[0] | {"tier": "related", "reason": "unclear"}, rows[1]], None),
+        (lambda rows: [rows[0] | {"directions": ["model"]}, rows[1]], "第 1 行（2606.06201）整行：Value error, reason 是 field，"),
+        (lambda rows: [rows[0], rows[1] | {"directions": []}], "第 2 行（2606.05769）整行：Value error, reason 是 generality，"),
         (lambda rows: [rows[0], rows[1] | {"tier": "related", "reason": "weak_contribution"}], "第 2 行（2606.05769）reason："),
         (lambda rows: [rows[0], rows[1] | {"tier": "noted", "reason": "unclear"}], "第 2 行（2606.05769）整行：Input tag 'noted'"),
         (lambda rows: [rows[0], rows[1] | {"tier": "interested", "reason": None}], "第 2 行（2606.05769）featured_candidate："),

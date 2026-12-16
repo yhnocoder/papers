@@ -129,7 +129,7 @@ Featured 的条件是读完会改变读者的看法或做法，值得细读全�
 
 ```jsonl
 {"id": "0000.00001", "summary": "把 KV cache 按层分组、每组共享缩放因子量化到 2 bit；在 Llama-3-8B 和 70B 上，128K 上下文的显存降到 FP16 的 1/7，LongBench 平均分只比 FP16 低 0.4，比 KIVI 高 1.8", "directions": ["efficiency"], "answer": null, "why": "和当前主流的 KV cache 量化方法比较，并有分组方式的消融，做得扎实；把显存降到 1/7 而几乎不掉分，值得了解具体做法", "tier": "interested", "reason": null, "featured_candidate": false}
-{"id": "0000.00002", "summary": "在 MovieLens-1M 和 Amazon Beauty 上，为序列推荐加入时间间隔感知的注意力，NDCG@10 比 SASRec 高 3%", "directions": ["retrieval"], "answer": "没有。实验只用了 MovieLens-1M 和 Amazon Beauty 两个学术数据集，没有线上实验", "why": "推荐建模方法，正文里没有任何工业信号，只在小型学术数据集上刷分", "tier": "out", "reason": "direction"}
+{"id": "0000.00002", "summary": "在 MovieLens-1M 和 Amazon Beauty 上，为序列推荐加入时间间隔感知的注意力，NDCG@10 比 SASRec 高 3%", "directions": [], "answer": "没有。实验只用了 MovieLens-1M 和 Amazon Beauty 两个学术数据集，没有线上实验", "why": "推荐建模方法，正文里没有任何工业信号，只在小型学术数据集上刷分", "tier": "out", "reason": "direction"}
 {"id": "0000.00003", "summary": "给 GRPO 的优势估计加一个按回答长度归一化的系数；在 Qwen2.5-1.5B 上做数学推理，GSM8K 比 GRPO 高 0.6 分", "directions": ["model"], "answer": null, "why": "对 GRPO 优势估计的一处小改动，只在一个 1.5B 模型和一个数据集上验证，提升在波动范围内，也没有消融", "tier": "related", "reason": null}
 {"id": "0000.00004", "summary": "发布 32B 的开源推理模型，说明了 20T token 的预训练数据配比和两阶段强化学习；AIME 2025 得分 81.3，和同规模的闭源模型相当", "directions": ["model"], "answer": null, "why": "团队自己训练并开放权重的模型，训练规模是工业级的，满足工业级技术报告的三点；公开了数据配比和强化学习的做法", "tier": "interested", "reason": "technical_report", "featured_candidate": true}
 ```
