@@ -1,0 +1,12 @@
+{"id": "2606.04031", "summary": "给出级联梯度迭代瞬时放大的精确极小极大公式", "directions": [], "why": "研究的是优化算法的有限时间动力学，对象不是大模型，属于优化与运筹", "interest": "no", "reason": "field", "question": null}
+{"id": "2606.03770", "summary": "在异构边缘设备上把模型复制成预填充与解码两类副本来部署大模型推理", "directions": ["efficiency"], "why": "属于大模型推理服务的调度与部署优化，预填充和解码分离的思路不依赖边缘场景本身", "interest": "want", "reason": null, "question": null}
+{"id": "2606.03381", "summary": "展示分布式查询可绕过模型窃取防御的单客户端假设", "directions": ["safety"], "why": "模型窃取属于安全方向，但摘要只说被保护的是军事系统里的 AI 模型，看不出对象是否包含大模型", "interest": "unsure", "reason": "field", "question": "被攻击和防御的模型是大模型，还是图像分类器等小模型？结论能否迁移到大模型 API？"}
+{"id": "2606.03287", "summary": "用迭代式 Transformer 层做两视图光束法平差的三维重建", "directions": [], "why": "改进的是前馈三维重建模型，对象不是大模型或检索推荐", "interest": "no", "reason": "field", "question": null}
+{"id": "2606.03598", "summary": "为视觉语言动作模型设计分阶段经验回放以缓解持续学习遗忘", "directions": [], "why": "方法围绕机器人操作轨迹的子技能阶段设计，换掉机器人场景就不成立", "interest": "no", "reason": "audience", "question": null}
+{"id": "2606.02962", "summary": "把手部轨迹融入第一人称视频自然语言查询的时间定位", "directions": [], "why": "贡献是视频时间定位这一传统任务的专用特征，不是大模型本身", "interest": "no", "reason": "direction", "question": null}
+{"id": "2606.03705", "summary": "让大模型通过生成可执行代码在知识图谱上做迭代推理", "directions": ["retrieval", "agent"], "why": "提出从知识图谱检索事实并用代码推理的框架，属于检索增强生成的使用方法，思路可换到其他结构化知识源", "interest": "want", "reason": null, "question": null}
+{"id": "2606.03307", "summary": "用双曲空间检索增强提升图基础模型的泛化", "directions": [], "why": "改进对象是图基础模型，属于图学习，不是大模型也不是文本检索推荐", "interest": "no", "reason": "field", "question": null}
+{"id": "2609.05426", "summary": "为硬件模型检测中的 PDR 算法设计并行共享策略", "directions": [], "why": "对象是形式化验证算法的并行化，与大模型无关", "interest": "no", "reason": "field", "question": null}
+{"id": "2606.03308", "summary": "证明代码大模型仅看通过率的提示加固存在安全预算下限", "directions": ["safety"], "why": "属于大模型安全方向的分析，但摘要看不出结论是否局限于代码生成任务", "interest": "unsure", "reason": "generality", "question": "提示加固的结论是否依赖代码生成的可执行等价任务，换成一般任务是否仍成立？"}
+{"id": "2606.03144", "summary": "评测大模型在图论课程题上的数学研究助手能力的基准", "directions": ["behavior"], "why": "衡量的内容只存在于图论这一个数学分支里，换掉图论基准就失去意义", "interest": "no", "reason": "generality", "question": null}
+{"id": "2606.03385", "summary": "先抓取再规划并做失败归因的机器人操作框架", "directions": [], "why": "方法为机器人抓取与运动规划设计，受益的是机器人场景", "interest": "no", "reason": "audience", "question": null}

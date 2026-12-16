@@ -2,8 +2,9 @@ import argparse
 import importlib
 import importlib.util
 import json
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
+from types import ModuleType
 from typing import Any, TextIO
 
 from axv.config import VARIABLE
@@ -12,10 +13,10 @@ from axv.errors import AxvError
 from axv.pacing import pacing_of
 from axv.papers.batch import obtain_each
 from axv.papers.cache import Cache
-from axv.papers.config import arxiv_site, cache_folder
+from axv.papers.config import cache_folder
 from axv.papers.library import Library, Obtained
 from axv.papers.rendering import BODY, PARTS
-from axv.papers.sources import SOURCES, Source
+from axv.papers.sources import EXPORT, SOURCES, Source
 from axv.papers.target import Asked, Local, TargetError, parse_target
 from axv.progress import Say, status_line
 
@@ -76,9 +77,9 @@ def run_fetch(options: argparse.Namespace, environment: Environment) -> int:
         asked = [Asked(text, parse_target(text)) for text in named(options.targets, environment.stdin)]
     except TargetError as error:
         return mistaken(error, environment)
-    library, interval = library_of(options, environment)
+    library = library_of(options, environment)
     if options.dry_run:
-        return foresee(asked, library, interval, refresh=options.refresh, environment=environment)
+        return foresee(asked, library, refresh=options.refresh, environment=environment)
     with status_line(environment.stderr, f"Obtaining {len(asked)} papers") as say:
         lines = Lines(environment.stdout, say, len(asked))
         any_missed = obtain_each(
@@ -91,14 +92,12 @@ def run_fetch(options: argparse.Namespace, environment: Environment) -> int:
 
 
 def run_to(options: argparse.Namespace, environment: Environment) -> int:
-    if any(importlib.util.find_spec(package) is None for package in CONVERSION_PACKAGES):
-        raise AxvError('converting papers needs more packages; install axv with its "papers" extra, written axv[papers]')
+    convert = conversion_module()
     try:
         targets = targets_to_convert(options, environment)
     except TargetError as error:
         return mistaken(error, environment)
-    convert = importlib.import_module("axv.papers.convert")
-    library, _interval = library_of(options, environment)
+    library = library_of(options, environment)
     with status_line(environment.stderr, f"Converting {len(targets)} papers") as say:
         lines = Lines(environment.stdout, say, len(targets))
         if options.output is None:
@@ -113,10 +112,16 @@ def run_to(options: argparse.Namespace, environment: Environment) -> int:
         any_missed = obtain_each(
             [asked for asked in targets if isinstance(asked, Asked)],
             lambda each: lines.obtaining(each, library, refresh=options.refresh),
-            conversion.obtained,
+            lines.converting(conversion.obtained),
             conversion.missed,
         )
     return EXIT_MISSED if any_missed or conversion.any_failed else 0
+
+
+def conversion_module() -> ModuleType:
+    if any(importlib.util.find_spec(package) is None for package in CONVERSION_PACKAGES):
+        raise AxvError('converting papers needs more packages; install axv with its "papers" extra, written axv[papers]')
+    return importlib.import_module("axv.papers.convert")
 
 
 def targets_to_convert(options: argparse.Namespace, environment: Environment) -> list[Asked | Local]:
@@ -154,25 +159,35 @@ class Lines:
         self.say(f"Obtaining {each.paper.name}, after {self.told} of {self.total}")
         return library.obtain(each.paper, refresh=refresh)
 
+    def converting(self, convert: Callable[[Asked, Obtained], None]) -> Callable[[Asked, Obtained], None]:
+        def told_and_converted(each: Asked, got: Obtained) -> None:
+            whence = "kept in the cache" if got.cached else "just downloaded"
+            self.say(f"Converting the {got.source.page} of {got.copy.paper.name} into Markdown, {whence}, after {self.told} of {self.total}")
+            convert(each, got)
+
+        return told_and_converted
+
     def tell(self, text: str, result: Mapping[str, object]) -> None:
         self.told += 1
         emit(self.stdout, {"target": text, **result})
 
 
-def library_of(options: argparse.Namespace, environment: Environment) -> tuple[Library, float]:
-    cache = Cache(cache_folder(options.dir, options.config, environment))
-    site = arxiv_site(options.config, environment)
-    sources: Sequence[Source] = options.source
-    return Library(cache, pacing_of(environment).paced(environment.get, site), sources), site.interval
+def library_of(options: argparse.Namespace, environment: Environment) -> Library:
+    return arxiv_library(options.dir, options.config, options.source, environment)
 
 
-def foresee(asked: Iterable[Asked], library: Library, interval: float, *, refresh: bool, environment: Environment) -> int:
+def arxiv_library(folder: Path | None, config: Path | None, sources: Sequence[Source], environment: Environment) -> Library:
+    cache = Cache(cache_folder(folder, config, environment))
+    return Library(cache, pacing_of(environment).paced(environment.get, EXPORT), sources)
+
+
+def foresee(asked: Iterable[Asked], library: Library, *, refresh: bool, environment: Environment) -> int:
     requested = 0
     for each in asked:
         kept = None if refresh else library.kept(each.paper)
         requested += kept is None
         emit(environment.stdout, {"target": each.text, "dry_run": True, **({"cached": False} if kept is None else described(kept))})
-    environment.stderr.write(f"{requested} papers would be requested from arxiv.org, {interval:g} seconds apart\n")
+    environment.stderr.write(f"{requested} papers would be requested from {EXPORT.host}, {EXPORT.pace}\n")
     return 0
 
 

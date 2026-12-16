@@ -1,3 +1,4 @@
+import base64
 import http.client
 import io
 import urllib.error
@@ -5,7 +6,7 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from email.message import Message
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, unquote, urlsplit
 
 from axv.errors import AxvError
 
@@ -29,26 +30,90 @@ class Reply:
 Get = Callable[[str], Reply]
 
 
-class NoRedirects(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *_arguments: object, **_options: object) -> None:
-        return None
+UNANSWERED = (ConnectionResetError, BrokenPipeError)
+CONNECTIONS = {"http": http.client.HTTPConnection, "https": http.client.HTTPSConnection}
 
 
-OPENER = urllib.request.build_opener(NoRedirects)
+class StaleError(Exception):
+    pass
 
 
-def get(url: str) -> Reply:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})  # noqa: S310
-    try:
-        with OPENER.open(request, timeout=TIMEOUT) as response:
-            return Reply(url, response.status, response.read(), response.headers)
-    except urllib.error.HTTPError as error:
-        with error:
-            return Reply(url, error.code, b"", error.headers)
-    except http.client.HTTPException as error:
-        raise WebError(f"the answer of {urlsplit(url).hostname} broke off: {error!r}") from None
-    except OSError as error:
-        raise WebError(f"{urlsplit(url).hostname} could not be reached: {getattr(error, 'reason', error)}") from None
+@dataclass(frozen=True, slots=True)
+class Route:
+    host: str
+    target: str
+    headers: Mapping[str, str] = field(default_factory=dict[str, str])
+    tunnel: str | None = None
+    proxy: str | None = None
+
+    @property
+    def via(self) -> str:
+        return f" through the proxy {self.proxy}" if self.proxy else ""
+
+    def opened(self, scheme: str) -> http.client.HTTPConnection:
+        connection = CONNECTIONS[scheme](self.host, timeout=TIMEOUT)
+        if self.tunnel is not None:
+            connection.set_tunnel(self.tunnel, headers=dict(self.headers))
+        return connection
+
+    @property
+    def sent(self) -> dict[str, str]:
+        return {"User-Agent": USER_AGENT, **({} if self.tunnel else self.headers)}
+
+
+def route_of(parts: SplitResult) -> Route:
+    target = parts.path + (f"?{parts.query}" if parts.query else "")
+    proxy = urllib.request.getproxies().get(parts.scheme)
+    if not proxy or urllib.request.proxy_bypass(parts.netloc):
+        return Route(parts.netloc, target)
+    through = urlsplit(proxy if "://" in proxy else f"//{proxy}")
+    host = through.netloc.rpartition("@")[2]
+    credentials = f"{unquote(through.username)}:{unquote(through.password)}" if through.username and through.password else None
+    headers = {} if credentials is None else {"Proxy-Authorization": f"Basic {base64.b64encode(credentials.encode()).decode('ascii')}"}
+    if parts.scheme == "https":
+        return Route(host, target, headers, tunnel=parts.netloc, proxy=host)
+    return Route(host, parts.geturl(), headers, proxy=host)
+
+
+class Connections:
+    def __init__(self) -> None:
+        self.open: dict[tuple[str, str], http.client.HTTPConnection] = {}
+
+    def get(self, url: str) -> Reply:
+        parts = urlsplit(url)
+        place = (parts.scheme, parts.netloc)
+        route = route_of(parts)
+        kept = self.open.pop(place, None)
+        try:
+            if kept is not None:
+                try:
+                    return self.asked(place, kept, route, url)
+                except StaleError:
+                    pass
+            return self.asked(place, route.opened(parts.scheme), route, url)
+        except StaleError as error:
+            raise WebError(f"{parts.hostname} closed the connection{route.via} without answering: {error.__cause__!r}") from None
+        except http.client.HTTPException as error:
+            raise WebError(f"the answer of {parts.hostname}{route.via} broke off: {error!r}") from None
+        except OSError as error:
+            raise WebError(f"{parts.hostname} could not be reached{route.via}: {error}") from None
+
+    def asked(self, place: tuple[str, str], connection: http.client.HTTPConnection, route: Route, url: str) -> Reply:
+        try:
+            try:
+                connection.request("GET", route.target, headers=route.sent)
+                response = connection.getresponse()
+            except UNANSWERED as error:
+                raise StaleError from error
+            body = response.read()
+        except BaseException:
+            connection.close()
+            raise
+        if response.will_close:
+            connection.close()
+        else:
+            self.open[place] = connection
+        return Reply(url, response.status, body, response.headers)
 
 
 def content_of(reply: Reply) -> bytes:

@@ -11,7 +11,7 @@ from typing import Any, Protocol
 from axv.catalog.config import local_directory, read_bucket, read_scope
 from axv.catalog.harvest import harvested
 from axv.catalog.kaggle import SnapshotError, read_snapshot, require_snapshot
-from axv.catalog.oai import Page, pages
+from axv.catalog.oai import OAI_SITE, Page, pages
 from axv.catalog.query import FORMATS, KINDS, answer, listing, open_catalog
 from axv.catalog.record import Record
 from axv.catalog.remote import RemoteStore, open_remote
@@ -19,9 +19,9 @@ from axv.catalog.store import BASE_PATTERN, STATE, Held, Holding, Store, StoreEr
 from axv.catalog.sync import SyncError, pull_plan, push_plan
 from axv.config import VARIABLE, find_config
 from axv.environment import Environment
+from axv.output import write_result
 from axv.pacing import pacing_of
 from axv.progress import Say, progress_bar, running_total, status_line
-from axv.sites import OAI_SITE
 
 EXIT_INVALID = 3
 EXAMPLES = 10
@@ -75,7 +75,7 @@ def import_kaggle(options: argparse.Namespace, environment: Environment) -> int:
     if options.dry_run:
         require_snapshot(file)
         planned = {"dry_run": True, "files": [str(store.folder / name) for name in (BASE_PATTERN, STATE)]}
-        environment.stdout.write(json.dumps(planned, ensure_ascii=False) + "\n")
+        write_result(environment.stdout, planned)
         return 0
     with progress_bar(environment.stderr, "Reading the snapshot") as report:
         snapshot = read_snapshot(file, scope, report)
@@ -90,7 +90,7 @@ def import_kaggle(options: argparse.Namespace, environment: Environment) -> int:
         "files": [str(store.folder / name) for name in (base_name(snapshot.latest_datestamp), STATE)],
     }
     build(store, base_name(snapshot.latest_datestamp), snapshot.records, summary, environment)
-    environment.stdout.write(json.dumps(summary, ensure_ascii=False) + "\n")
+    write_result(environment.stdout, summary)
     return EXIT_INVALID if snapshot.invalid else 0
 
 
@@ -123,7 +123,7 @@ def run_harvest(options: argparse.Namespace, environment: Environment) -> int:
     name = store.daily_name(environment.now().astimezone(UTC).date())
     summary: dict[str, Any] = {"requested_from": held.latest_datestamp.isoformat(), "dry_run": options.dry_run}
     if options.dry_run:
-        environment.stdout.write(json.dumps({**summary, "files": [store.shown(name), store.shown(STATE)]}, ensure_ascii=False) + "\n")
+        write_result(environment.stdout, {**summary, "files": [store.shown(name), store.shown(STATE)]})
         return 0
     with status_line(environment.stderr, f"Requesting the records changed since {held.latest_datestamp.isoformat()} from arXiv") as say:
         read = pages(held.latest_datestamp, scope, pacing_of(environment).paced(environment.get, OAI_SITE))
@@ -136,7 +136,7 @@ def run_harvest(options: argparse.Namespace, environment: Environment) -> int:
             store.add(name, result.records)
         say(f"Writing {store.shown(STATE)}")
         store.write_state({"last_run": {"command": "harvest", "result": "ok", "at": environment.now().isoformat(timespec="seconds"), "detail": summary}})
-    environment.stdout.write(json.dumps(summary, ensure_ascii=False) + "\n")
+    write_result(environment.stdout, summary)
     return EXIT_INVALID if result.invalid else 0
 
 
@@ -158,7 +158,7 @@ def run_pull(options: argparse.Namespace, environment: Environment) -> int:
     summary: dict[str, Any] = {"remote": remote.name, "downloaded": len(plan.missing), "bytes": sum(plan.missing.values())}
     summary |= {"already_there": plan.present, "only_local": plan.only_local, "dry_run": options.dry_run, "files": [str(store.folder / name) for name in names]}
     if options.dry_run:
-        environment.stdout.write(json.dumps(summary, ensure_ascii=False) + "\n")
+        write_result(environment.stdout, summary)
         return 0
     with progress_bar(environment.stderr, "Downloading the catalog") as report:
         advance = running_total(report, summary["bytes"])
@@ -171,7 +171,7 @@ def run_pull(options: argparse.Namespace, environment: Environment) -> int:
         store.write_state(json.loads(remote.read(STATE)))
     latest = store.held().latest_datestamp
     summary["latest_datestamp"] = None if latest is None else latest.isoformat()
-    environment.stdout.write(json.dumps(summary, ensure_ascii=False) + "\n")
+    write_result(environment.stdout, summary)
     return 0
 
 
@@ -190,7 +190,7 @@ def run_push(options: argparse.Namespace, environment: Environment) -> int:
                 remote.create(name, (store.folder / name).read_bytes(), advance)
         if state is not None:
             remote.replace(STATE, state_text(state).encode())
-    environment.stdout.write(json.dumps(summary, ensure_ascii=False) + "\n")
+    write_result(environment.stdout, summary)
     return 0
 
 
@@ -208,7 +208,7 @@ def asked(options: argparse.Namespace, environment: Environment, query: str, par
     if not files:
         raise StoreError(f"{folder} holds no catalog; name another folder with --dir, or build one there with axv catalog import")
     if options.dry_run:
-        environment.stdout.write(json.dumps({"dry_run": True, "files": []}) + "\n")
+        write_result(environment.stdout, {"dry_run": True, "files": []})
         return 0
     answer(open_catalog(files), query, options.format, environment.stdout, parameters)
     return 0

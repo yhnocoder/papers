@@ -8,3 +8,6 @@ start = 2026-01-01
 
 [catalog.remote]
 bucket = "dailypapers-catalog"
+
+[recall]
+dir = "data/recall"

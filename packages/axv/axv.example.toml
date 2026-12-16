@@ -36,7 +36,71 @@ bucket = "dailypapers-catalog"
 # Optional. Where the downloaded originals of papers are kept. --dir on the command line wins over it.
 dir = "~/.cache/axv/papers"
 
-# Optional. Seconds from the start of one request to arxiv.org to the start of the next.
-# 15 is what https://arxiv.org/robots.txt asks for (Crawl-delay). With less, arxiv.org may refuse
-# requests, and axv stops a run at the first request that is refused.
-interval = 15
+[recall]
+
+# Optional. What papers the reader wants, which every step judges by; without it, the one packaged
+# with axv. --taste on the command line wins over it. Each run keeps a copy of the one it used.
+# taste = "~/.config/axv/taste.md"
+
+# Optional. Where recall and curate keep their runs, one folder for each.
+dir = "~/.cache/axv/recall"
+
+# Optional. Agents at work at once; --concurrency on the command line wins over it.
+concurrency = 4
+
+# Optional. The model of the agents of Abstract and Main text, as agentrun takes it; --model on the
+# command line wins over it.
+model = "sonnet"
+
+# Optional. Seconds an agent may go without an event before axv recall status marks it quiet.
+quiet_after = 300
+
+[recall.abstract]
+
+# Optional. How the Abstract step judges, beside the taste; without it, the instructions packaged
+# with axv. --instructions or --abstract-instructions on the command line wins over it.
+# instructions = "~/.config/axv/abstract.md"
+
+# Optional. Seconds one agent may work on a chunk before agentrun stops it.
+timeout = 900
+
+# Optional. Papers one agent judges; --chunk-size on the command line wins over it.
+chunk_size = 100
+
+# Optional. Papers on each page the agent reads.
+page_size = 20
+
+[recall.main-text]
+
+# Optional. How the Main text step judges, beside the taste; without it, the instructions packaged
+# with axv. --instructions or --main-text-instructions on the command line wins over it.
+# instructions = "~/.config/axv/main-text.md"
+
+# Optional. Seconds one agent may work on a chunk before agentrun stops it.
+timeout = 1800
+
+# Optional. The most papers one agent judges; --chunk-size on the command line wins over it.
+chunk_size = 7
+
+# Optional. The most characters of main text one agent reads; a longer paper gets a chunk of its
+# own. --chunk-chars on the command line wins over it. The main text of a paper is about 40,000
+# characters at the median.
+chunk_chars = 420000
+
+[curate]
+
+# axv curate keeps its runs in the dir of [recall], beside the runs they go on from, and takes
+# taste, concurrency and quiet_after from there.
+
+# Optional. How the agent that reviews the Featured candidates judges, and how the agent that looks
+# over the rest of Interested picks, beside the taste; without them, the instructions packaged
+# with axv. --review-instructions and --pick-instructions on the command line win over them.
+# review_instructions = "~/.config/axv/curate-review.md"
+# pick_instructions = "~/.config/axv/curate-pick.md"
+
+# Optional. The model of the agents of Curate, as agentrun takes it; --model on the command line
+# wins over it.
+model = "opus"
+
+# Optional. Seconds one agent may work before agentrun stops it.
+timeout = 3600

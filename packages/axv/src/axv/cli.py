@@ -12,8 +12,10 @@ from axv.catalog import commands as catalog
 from axv.environment import Environment
 from axv.errors import AxvError
 from axv.papers import commands as papers
+from axv.recall import commands as recall
 
 EXIT_FAILED = 1
+EXIT_INTERRUPTED = 130
 
 
 def entry() -> None:
@@ -36,7 +38,7 @@ def real_environment() -> Environment:
         stderr=sys.stderr,
         now=lambda: datetime.now(UTC),
         pause=time.sleep,
-        get=web.get,
+        get=web.Connections().get,
     )
 
 
@@ -53,11 +55,17 @@ def main(arguments: Sequence[str], environment: Environment) -> int:
     except (AxvError, OSError, json.JSONDecodeError) as error:
         environment.stderr.write(f"axv: {error}\n")
         return EXIT_FAILED
+    except KeyboardInterrupt:
+        environment.stderr.write("axv: interrupted\n")
+        return EXIT_INTERRUPTED
 
 
 def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(prog="axv", description="Work with arXiv: a catalog of paper metadata, and the full text of single papers.")
+    root = argparse.ArgumentParser(
+        prog="axv", description="Work with arXiv: a catalog of paper metadata, the full text of single papers, and agents that sort the papers of a day."
+    )
     commands = root.add_subparsers(dest="command", required=True, metavar="COMMAND")
     catalog.configure(commands)
     papers.configure(commands)
+    recall.configure(commands)
     return root

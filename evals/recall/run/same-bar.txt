@@ -1,0 +1,16 @@
+# A core direction widens what is in scope, not what reaches Interested: core and adjacent papers face the same bar for
+# Interested, and every in-scope paper below it is Related (#7, 2026-12-15).
+# Five papers here are core (quantization and compression) but weak, so they must come back `related`; a lower bar for
+# core directions would lift them to Interested. FAIR-Calib and Less is MoE are core and done solidly, so they must stay
+# `related+`; they come back `out` only if the scope check starts weighing how solid the work is. FAIR-Calib is borderline,
+# so it alone flipping is not a signal.
+# Papers of 2026-06-04; verdicts from an independent close reading, accepted by the user on 2026-12-15; the user moved
+# Less is MoE from `related` to `related+` on 2026-12-17.
+
+2606.06547 related+ # FAIR-Calib: Frontier-Aware Instability-Reweighted Calibration for Post-Training Quantization of Diffusion Large Language Models
+2606.05688 related  # Value-and-Structure Alignment for Routing-Consistent Quantization of Mixture-of-Experts Models
+2606.05861 related  # LLMCodec: Adapting Video Codecs for Efficient Weight Compression of Large Language Models
+2606.05682 related  # Beyond Output Matching: Preserving Internal Geometry in NVFP4 LLM Distillation
+2606.05538 related+ # Less is MoE: Trimming Experts in Domain-Specialist Language Models
+2606.06098 related  # IR3DE: A Linear Router for Large Language Models
+2606.06031 related  # NAVIRA: Decoupled Stochastic Remasking for Masked Diffusion Language Models

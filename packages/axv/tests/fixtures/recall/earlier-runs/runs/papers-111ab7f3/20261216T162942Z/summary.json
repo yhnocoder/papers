@@ -1,0 +1,268 @@
+{
+ "run": "20261216T162942Z",
+ "result": "/Users/zach/Projects/papers/data/recall/runs/papers-111ab7f3/20261216T162942Z",
+ "work": "/Users/zach/Projects/papers/data/recall/work/papers-111ab7f3/20261216T162942Z",
+ "ids": [
+  "2612.16829",
+  "2612.16055",
+  "2612.16382",
+  "2612.16786",
+  "2612.16596",
+  "2612.16095"
+ ],
+ "steps": [
+  "abstract",
+  "main-text"
+ ],
+ "model": "haiku",
+ "extra": null,
+ "taste": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/taste.md",
+ "taste_sha256": "dd44cfed74e1d74fd75b1ff6c48a7f49c5b01056f577c98becb61a9ed7341264",
+ "started_at": "2026-12-16T16:29:42+00:00",
+ "papers": 6,
+ "abstract": {
+  "instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/abstract/instructions.md",
+  "chunk_size": 100,
+  "page_size": 20,
+  "instructions_sha256": "22fbf3ed69e61a005088d4d53091777f88275a7291751783d8b564325e310428",
+  "result": "/Users/zach/Projects/papers/data/recall/runs/papers-111ab7f3/20261216T162942Z/abstract",
+  "work": "/Users/zach/Projects/papers/data/recall/work/papers-111ab7f3/20261216T162942Z/abstract",
+  "sessions": "/Users/zach/Projects/papers/data/recall/work/papers-111ab7f3/20261216T162942Z/abstract/sessions",
+  "papers": 6,
+  "chunks": 1,
+  "ended": "finished",
+  "invocations": [
+   {
+    "started_at": "2026-12-16T16:29:42+00:00",
+    "finished_at": "2026-12-16T16:30:23+00:00",
+    "ended": "finished"
+   }
+  ],
+  "resumed": 0,
+  "states": {
+   "01": "passed"
+  },
+  "judged_by_attempt": {
+   "01": 1
+  },
+  "attempts": {
+   "01": [
+    {
+     "chunk": "01",
+     "number": 1,
+     "invocation": 1,
+     "started_at": "2026-12-16T16:29:42+00:00",
+     "status": "finished",
+     "seconds": 40.0,
+     "passed": true,
+     "problems": [],
+     "outside": [],
+     "log": "/Users/zach/Projects/papers/data/recall/runs/papers-111ab7f3/20261216T162942Z/abstract/logs/01.1.jsonl",
+     "detail": "",
+     "blocker": "",
+     "usage": {
+      "input_tokens": 14,
+      "output_tokens": 7580,
+      "cache_read_tokens": 159364,
+      "cache_write_tokens": 33734,
+      "cost_usd": 0.01213184
+     },
+     "session": "5dbc56cd-a1ab-4fd7-8a25-e36c96127268"
+    }
+   ]
+  },
+  "usage": {
+   "input_tokens": 14,
+   "output_tokens": 7580,
+   "cache_read_tokens": 159364,
+   "cache_write_tokens": 33734,
+   "cost_usd": 0.012132
+  },
+  "usage_by_chunk": {
+   "01": {
+    "input_tokens": 14,
+    "output_tokens": 7580,
+    "cache_read_tokens": 159364,
+    "cache_write_tokens": 33734,
+    "cost_usd": 0.012132
+   }
+  },
+  "outside": {},
+  "complete": true,
+  "judgments": "/Users/zach/Projects/papers/data/recall/runs/papers-111ab7f3/20261216T162942Z/abstract/judgments.jsonl",
+  "statistics": {
+   "counts": {
+    "judged": 6,
+    "by_interest": {
+     "want": 5,
+     "unsure": 0,
+     "cannot_judge": 0,
+     "no": 1
+    },
+    "enters_main_text": 5,
+    "enters_main_text_rate": 0.833,
+    "want_by_direction": {
+     "model": 3,
+     "efficiency": 1,
+     "behavior": 1
+    },
+    "unsure_by_reason": {},
+    "no_by_reason": {
+     "field": 1
+    }
+   },
+   "cannot_judge": []
+  },
+  "finished_at": "2026-12-16T16:30:23+00:00"
+ },
+ "main-text": {
+  "instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/main-text/instructions.md",
+  "chunk_size": 7,
+  "chunk_chars": 420000,
+  "instructions_sha256": "16ae528ab975c3dc9533c387116c00d0f7a1b98f7da9b31225ba21301d029219",
+  "result": "/Users/zach/Projects/papers/data/recall/runs/papers-111ab7f3/20261216T162942Z/main-text",
+  "work": "/Users/zach/Projects/papers/data/recall/work/papers-111ab7f3/20261216T162942Z/main-text",
+  "sessions": "/Users/zach/Projects/papers/data/recall/work/papers-111ab7f3/20261216T162942Z/main-text/sessions",
+  "papers": 5,
+  "chunks": 1,
+  "ended": "finished",
+  "invocations": [
+   {
+    "started_at": "2026-12-16T16:30:23+00:00",
+    "finished_at": "2026-12-16T16:31:37+00:00",
+    "ended": "finished"
+   }
+  ],
+  "resumed": 0,
+  "states": {
+   "01": "passed"
+  },
+  "judged_by_attempt": {
+   "01": 1
+  },
+  "attempts": {
+   "01": [
+    {
+     "chunk": "01",
+     "number": 1,
+     "invocation": 1,
+     "started_at": "2026-12-16T16:30:23+00:00",
+     "status": "finished",
+     "seconds": 73.7,
+     "passed": true,
+     "problems": [],
+     "outside": [],
+     "log": "/Users/zach/Projects/papers/data/recall/runs/papers-111ab7f3/20261216T162942Z/main-text/logs/01.1.jsonl",
+     "detail": "",
+     "blocker": "",
+     "usage": {
+      "input_tokens": 16,
+      "output_tokens": 13536,
+      "cache_read_tokens": 421803,
+      "cache_write_tokens": 137888,
+      "cost_usd": 0.15152103
+     },
+     "session": "f4759dfb-52f4-4316-9642-fa07a9258678"
+    }
+   ]
+  },
+  "usage": {
+   "input_tokens": 16,
+   "output_tokens": 13536,
+   "cache_read_tokens": 421803,
+   "cache_write_tokens": 137888,
+   "cost_usd": 0.151521
+  },
+  "usage_by_chunk": {
+   "01": {
+    "input_tokens": 16,
+    "output_tokens": 13536,
+    "cache_read_tokens": 421803,
+    "cache_write_tokens": 137888,
+    "cost_usd": 0.151521
+   }
+  },
+  "outside": {},
+  "complete": true,
+  "judgments": "/Users/zach/Projects/papers/data/recall/runs/papers-111ab7f3/20261216T162942Z/main-text/judgments.jsonl",
+  "statistics": {
+   "counts": {
+    "judged": 5,
+    "by_tier": {
+     "interested": 4,
+     "related": 1,
+     "out": 0
+    },
+    "featured_candidates": 2,
+    "technical_reports": 0,
+    "in_scope_by_direction": {
+     "model": 3,
+     "efficiency": 1,
+     "behavior": 1,
+     "safety": 1
+    },
+    "out_by_reason": {}
+   },
+   "interested_papers": [
+    {
+     "id": "2612.16829",
+     "title": "What Makes a Good Rubric Reward? Reinforcement Learning for Coding Agents Beyond Correctness",
+     "directions": [
+      "model"
+     ],
+     "reason": null,
+     "featured_candidate": true,
+     "summary": "在代码 agent 的 RLVR 中，单元测试通过才发奖励，再叠加 LLM 评审的 rubric 奖励，比较通用、两两对照、任务专用三种 rubric 设计；在 North Mini Code（30B MoE）上，SWE-bench Verified 补丁里残留临时脚本的比例从 29.5% 降到 5.4%（Patch-Task–strict），pass@1 基本不变。",
+     "why": "属于大模型后训练中的强化学习奖励设计；三种 rubric 设计在同一训练配方下对照，并用不依赖模型的启发式指标和另一个更大的评审模型复核，还在 Terminal-Bench 上验证了迁移，证据能支撑「通用 rubric 已够用」这一核心结论，做得扎实。"
+    },
+    {
+     "id": "2612.16055",
+     "title": "CanonSparse: Replaying Sparse Computation Patterns for Efficient Long-Context Reinforcement Learning",
+     "directions": [
+      "efficiency"
+     ],
+     "reason": null,
+     "featured_candidate": true,
+     "summary": "利用稀疏注意力选择和 MoE 路由在 rollout 与训练之间可以回放的特点，做无损索引剪枝、压缩的选择回放，以及 token 与专家的联合放置；在 DeepSeek-V3.2 和 MiniMax-M3 的长上下文 RL 上端到端最高加速 2.64 倍，比最强基线再快 1.06–1.21 倍。",
+     "why": "是长上下文 RL 训练与 rollout 的系统优化，属于 AI Infra 方向；和 SGLang、Megatron、ReLibra、HiSparse、ECHO 等基线比较，有分组大小、回放格式、放置策略和副本预算的逐项消融，并在 GLM-5.2 与 Qwen3.8-Next 上验证，做得扎实。"
+    },
+    {
+     "id": "2612.16786",
+     "title": "CAMEO: A Black-Box Behavioral Diagnostic for Evaluation-Aware Concealment in Language Models",
+     "directions": [
+      "behavior",
+      "safety"
+     ],
+     "reason": null,
+     "featured_candidate": false,
+     "summary": "提出黑盒诊断框架 CAMEO：在 200 个场景上比较四种可观测性条件（评测、部署、谨慎、自然化）下的安全判定翻转率，用 CDR 区分评测特有的变化与一般的上下文敏感；在六个模型上没有发现统计上成立的评测感知隐瞒（CDR 最大为 +0.009），但 harmful capability 题目在评测与部署之间有 16%–37% 的判定翻转。",
+     "why": "是衡量模型行为的通用诊断方法，同时也是主流模型上的系统性安全评测，落在行为与评测、安全两个相邻方向里，并达到了门槛；在已知目标的模型生物上验证了仪器能分辨真实的隐瞒（CDR +0.302），统计检验和噪声基线齐全，零结果的分辨率也给了说明，做得扎实。"
+    },
+    {
+     "id": "2612.16095",
+     "title": "Teaching Masked Diffusion Language Models to Say Nothing",
+     "directions": [
+      "model"
+     ],
+     "reason": null,
+     "featured_candidate": false,
+     "summary": "提出 Token Abstention Training：给掩码扩散语言模型加一个专用的 <|null|> 标记，只在值槽内计算损失，并把有值的字段左对齐、后面补 <|null|>，使固定 JSON 模板的抽取可以一步完成；在 FrameNet 1.7 上 iLLaDA-8B 单步 exact F1 为 0.756，接近微调 Qwen2.5-7B 的 0.772，吞吐约为其 3.8 倍。",
+     "why": "是对掩码扩散大模型的微调方法，属于模型方向的后训练；主场景虽是 FrameNet，但方法面向所有固定模板的结构化输出，并在 SQuAD 2.0、WikiEvents、WDC-PAVE 等任务上做了零样本迁移；3 个随机种子、多种基线（自回归、全序列 SFT、变长 DreamOn）和逐项消融，做得扎实。"
+    }
+   ],
+   "cannot_judge": [],
+   "without_text": []
+  },
+  "finished_at": "2026-12-16T16:31:37+00:00"
+ },
+ "ended": "finished",
+ "complete": true,
+ "usage": {
+  "input_tokens": 30,
+  "output_tokens": 21116,
+  "cache_read_tokens": 581167,
+  "cache_write_tokens": 171622,
+  "cost_usd": 0.163653
+ },
+ "finished_at": "2026-12-16T16:31:37+00:00"
+}
