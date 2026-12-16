@@ -3,7 +3,7 @@ from typing import Annotated, Literal, Self, get_args
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 from taste import Aspect, CannotJudgeReason, Directions, Text, directions_against_aspect
 
-InterestedReason = Literal["technical_report"]
+InterestedReason = Literal["technical_report", "solid", "interesting"]
 
 
 class Judgment(BaseModel):
@@ -18,17 +18,20 @@ class Judgment(BaseModel):
 
 class Interested(Judgment):
     directions: Directions = Field(min_length=1, description="论文所属的全部方向，不分先后，至少一个")
-    why: Text = Field(description="一到两句中文，写明它为什么值得读一篇完整的笔记：做得扎实或者思路有意思，依据的是正文里的哪项事实")
+    why: Text = Field(
+        description="一到两句中文，写明它为什么值得读一篇完整的笔记：是工业级的技术报告、做得扎实且读者用得上，或者思路出乎意料，依据的是正文里的哪项事实"
+    )
     tier: Literal["interested"] = Field(description="Interested：在范围里，值得读一篇完整的笔记")
-    reason: InterestedReason | None = Field(description="满足说明里「工业级的技术报告」全部三点时写 technical_report，否则为 null")
+    reason: InterestedReason = Field(
+        description=("主要凭哪一条进的 Interested：technical_report（工业级的技术报告）、solid（做得扎实，并且读者用得上）或 interesting（思路出乎意料）")
+    )
     featured_candidate: bool = Field(description="觉得论文有意思或做得好时为 true，提名它由下一步读正文决定是否为 Featured；否则为 false")
 
 
 class Related(Judgment):
     why: Text = Field(
         description=(
-            "一到两句中文。下得了结论的，写明为什么看一两句总结就够了，论文弱在哪里、依据的是正文里的哪项事实；"
-            "下不了结论的，写明是 taste.md 的哪一处规定出了问题、问题是什么"
+            "一到两句中文。下得了结论的，写明为什么看一两句总结就够了、依据的是正文里的哪项事实；下不了结论的，写明是 taste.md 的哪一处规定出了问题、问题是什么"
         )
     )
     tier: Literal["related"] = Field(description="Related：在范围里，看一两句总结就够了；或者照 taste.md 下不了结论")
@@ -51,7 +54,7 @@ class Out(Judgment):
     why: Text = Field(
         description=(
             "一到两句中文，写明论文在这个方面差在哪里、依据的是正文里的哪项事实："
-            "改进的对象是什么、成果是给谁的、是哪一种文章、落在哪条「不要」里、没达到哪一点要求，或者贡献依赖哪一个任务"
+            "研究的对象是什么、成果是给谁的、是哪一种文章、落在哪条「不要」里、没达到哪一点要求，或者贡献依赖哪一个任务"
         )
     )
     tier: Literal["out"] = Field(description="筛掉：不在范围里，即 taste.md 的五个方面里有一个不满足")

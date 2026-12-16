@@ -16,7 +16,7 @@ REVIEWED = [json.loads(line) for line in (FIXTURES / "curate-review" / "judged.j
 PICKED = [json.loads(line) for line in (FIXTURES / "curate-pick" / "judged.jsonl").read_text().splitlines()]
 UNSURE, WANTED = "2606.05769", "2606.06477"
 CANDIDATE = SECOND_STEP[WANTED]
-INTERESTED = SECOND_STEP[UNSURE] | {"tier": "interested", "reason": None, "featured_candidate": False}
+INTERESTED = SECOND_STEP[UNSURE] | {"tier": "interested", "reason": "solid", "featured_candidate": False}
 DEMOTED = next(row for row in REVIEWED if row["tier"] == "interested") | {"id": WANTED, "tier": "related"}
 PROMOTED = next(row for row in REVIEWED if row["tier"] == "featured") | {"id": WANTED}
 KEPT = next(row for row in PICKED if row["tier"] == "interested") | {"id": UNSURE}
@@ -141,7 +141,7 @@ def test_curate_without_a_finished_main_text_step_says_how_to_make_one(tmp_path)
 
 
 def test_a_day_with_nothing_interested_starts_no_agent_and_every_paper_keeps_the_tier_of_main_text(tmp_path):
-    related = {name: value for name, value in CANDIDATE.items() if name != "featured_candidate"} | {"tier": "related"}
+    related = {name: value for name, value in CANDIDATE.items() if name != "featured_candidate"} | {"tier": "related", "reason": None}
     judged_through_main_text(tmp_path, [SECOND_STEP[UNSURE], related])
     code, stdout, _stderr, calls = curate(tmp_path, {})
     summary = json.loads(stdout)
@@ -168,8 +168,8 @@ def test_many_candidates_are_reviewed_in_several_chunks_at_once_and_each_keeps_t
 def test_only_interested_papers_enter_curate_even_when_an_earlier_main_text_marked_a_related_paper_a_candidate(tmp_path):
     origin = judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
     judgments = origin / "main-text" / "judgments.jsonl"
-    marked = '"reason": null, "featured_candidate": true'
-    judgments.write_text(judgments.read_text().replace(f'"tier": "interested", {marked}', f'"tier": "related", {marked}'))
+    marked = '"tier": "interested", "reason": "interesting", "featured_candidate": true'
+    judgments.write_text(judgments.read_text().replace(marked, '"tier": "related", "reason": null, "featured_candidate": true'))
     code, stdout, _stderr, calls = curate(tmp_path, {"pick": [text([KEPT])]})
     summary = json.loads(stdout)
     assert (code, [call["chunk"] for call in calls]) == (0, ["pick"])

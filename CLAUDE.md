@@ -9,10 +9,10 @@
 | 阶段 | 做什么 | 交出什么 | 预期剩余篇数（每天） |
 |---|---|---|---|
 | 全部 | 当天的新论文，去掉已撤稿的 | 每篇的元数据 | 700–1000+ |
-| Recall · Abstract | 只看标题和摘要，宽松地筛掉不属于既定方向或不关心的论文 | 每篇进不进、所属方向、依据；待定的附一个要在正文里查清的问题 | 约 150 |
-| Recall · Main text | 读正文的文字（不含图片、参考文献，附录只在判断不出时才读），筛掉不在范围内的；其余分档：值得读一篇完整笔记的（做得扎实，或者思路有意思）进 Interested，其余进 Related，判断不了的也进 Related 并写明原因；Interested 里觉得有意思或做得好的，另标为 Featured 候选 | 每篇的档位（Interested、Related、筛掉）、Interested 的是否为 Featured 候选、所属方向、依据、一两句总结（做了什么 + 关键结果）；判断不了的附上原因，有问题的附上回答 | 在范围里的约 100 |
-| Curate | 两个 opus 并行决定 Featured（读完会改变读者的看法或做法、值得细读全文）：一个逐篇读正文复判 Featured 候选；一个从其余 Interested 里找漏掉的，直接认定 | 每篇的最终档位；复判的论文附上依据 | Featured 0–3，Interested 4–15，Related 约 85 |
-| Reading | 为 Featured 和 Interested 写精读笔记；Featured 另用 tongtu 翻译全文；读完发现严重问题的，可以把档位往下降，并写明依据 | 精读笔记；Featured 的中文全译；降档的论文和依据 | 同上 |
+| Recall · Abstract | 只看标题和摘要，宽松地筛掉不在读者范围里的论文 | 每篇进不进和依据；待定的附一个要在正文里查清的问题 | 约 150 |
+| Recall · Main text | 读正文，筛掉不在范围里的；其余分进 Interested（值得读一篇完整笔记）或 Related（看一两句总结就够），并从 Interested 里提名 Featured 候选 | 每篇的档位、依据和一两句总结；Interested 附上凭哪一条进来、是否为候选 | 在范围里的约 100 |
+| Curate | 定出 Featured（读完会改变读者的看法或做法，值得细读全文）：复判候选，并从其余 Interested 里补选 | 每篇的最终档位和依据 | Featured 0–3，Interested 4–15，Related 约 85 |
+| Reading | 为 Featured 和 Interested 写精读笔记，Featured 另附中文全译；读完发现严重问题的往下降档 | 精读笔记、全译、降档的论文和依据 | 同上 |
 
 改动某一步做什么或交出什么时，同时更新这张表。具体的字段以各步的 `schema.py` 为准。
 

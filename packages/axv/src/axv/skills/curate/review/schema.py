@@ -16,7 +16,9 @@ class Featured(Review):
 
 
 class Interested(Review):
-    tier: Literal["interested"] = Field(description="Interested：值得读一篇完整的笔记，了解它具体怎么做、结果如何；条件是做得扎实，或者思路有意思")
+    tier: Literal["interested"] = Field(
+        description="Interested：值得读一篇完整的笔记，了解它具体怎么做、结果如何；条件是工业级的技术报告、做得扎实且读者用得上，或者思路出乎意料"
+    )
 
 
 class Related(Review):

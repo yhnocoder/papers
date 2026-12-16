@@ -136,7 +136,7 @@ def test_a_run_that_ended_shows_the_summary_it_printed(tmp_path, arguments):
     assert shown.getvalue() == stdout
 
 
-@pytest.mark.parametrize("name", ["papers-762e5fc8/20261215T090944Z", "papers-39e58791/20261216T153814Z"])
+@pytest.mark.parametrize("name", ["papers-762e5fc8/20261215T090944Z", "papers-39e58791/20261216T153814Z", "papers-111ab7f3/20261216T162942Z"])
 def test_a_run_summed_up_by_an_earlier_axv_is_shown_with_its_cost_and_a_pointer_to_its_statistics(tmp_path, name):
     shutil.copytree(FIXTURES / "earlier-runs", tmp_path / "recall")
     (tmp_path / "axv.toml").write_text('[recall]\ndir = "recall"\n')

@@ -168,7 +168,7 @@ def test_expecting_a_tier_or_a_tier_and_above_tells_each_tier_apart(tmp_path):
     main(["recall", "run", UNSURE, WANTED, "--resume", json.loads(stdout)["run"], "--expect", "cases.txt"], environment(tmp_path, stdout=terminal))
     shown = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", terminal.getvalue()).split())
     assert "expected interested+, judged related · model" in shown
-    assert "expected related, judged interested · featured candidate · model" in shown
+    assert "expected related, judged interested · featured candidate · interesting · model" in shown
 
 
 def test_main_text_of_a_day_reads_the_papers_let_in_by_the_latest_run_that_judged_every_abstract(tmp_path):
@@ -209,6 +209,7 @@ def test_on_a_terminal_each_step_is_summed_up_and_the_papers_of_each_tier_come_w
     flat = "".join(re.sub(r"\x1b\[[0-9;]*m", "", shown.getvalue()).split())
     assert "Abstract" in flat
     assert "TiersInterested1Related0Out1" in flat
-    assert "EntersCurate:1Interestedpaper,1ofthemFeaturedcandidates;0technicalreports" in flat
+    assert "EntersCurate:1Interestedpaper,1ofthemFeaturedcandidates" in flat
+    assert "Interested,byreasoninteresting1" in flat
     assert "Out,byreasongenerality1" in flat
     assert "".join(SECOND_STEP[WANTED]["summary"].split()) in flat

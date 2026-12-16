@@ -7,6 +7,7 @@ from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
+from axv.recall import abstract, curate, main_text
 from axv.recall.abstract import INTERESTS
 from axv.recall.abstract import LABELS as INTEREST_LABELS
 from axv.recall.main_text import CANDIDATE
@@ -16,6 +17,11 @@ from axv.recall.summary import NOT_STARTED, PASSED, SUMMARY
 from axv.recall.tiers import INTERESTED, LABELS, MAIN_TEXT_TIERS, TIERS
 
 INDENT = (0, 0, 0, 2)
+COUNTED = {
+    ABSTRACT: abstract.statistics([], {})["counts"].keys(),
+    MAIN_TEXT: main_text.statistics([], [])["counts"].keys(),
+    CURATE: curate.statistics([], [], [])["counts"].keys(),
+}
 
 
 def readable(summary: Mapping[str, Any]) -> RenderableType:
@@ -43,7 +49,7 @@ def step_parts(step: str, part: Mapping[str, Any], steps: Sequence[str]) -> list
         return [Text(f"Not started, since {before} is unfinished", style="yellow")]
     statistics = part["statistics"]
     counts = statistics.get("counts", {})
-    if "judged" in counts:
+    if step in COUNTED and counts.keys() >= COUNTED[step]:
         judged = counts["judged"]
         if part["complete"]:
             opening = Text(f"Judged all {counted(judged, 'paper')}", style="green")
@@ -89,11 +95,14 @@ def main_text_parts(statistics: Mapping[str, Any]) -> list[RenderableType]:
     if counts["judged"]:
         parts.append(counts_table("Tiers", {LABELS[tier]: counts["by_tier"][tier] for tier in MAIN_TEXT_TIERS}))
         interested = counted(counts["by_tier"][INTERESTED], "Interested paper")
-        candidates = f", {counts['featured_candidates']} of them Featured candidates; {counted(counts['technical_reports'], 'technical report')}"
-        parts.append(Text.assemble("Enters Curate: ", (interested, "bold"), candidates))
+        parts.append(Text.assemble("Enters Curate: ", (interested, "bold"), f", {counts['featured_candidates']} of them Featured candidates"))
         parts += [
             counts_table(title, counts[key])
-            for title, key in (("In scope, by direction", "in_scope_by_direction"), ("Out, by reason", "out_by_reason"))
+            for title, key in (
+                ("In scope, by direction", "in_scope_by_direction"),
+                ("Interested, by reason", "interested_by_reason"),
+                ("Out, by reason", "out_by_reason"),
+            )
             if counts[key]
         ]
         parts += [

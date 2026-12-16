@@ -1,0 +1,32 @@
+{
+ "ids": [
+  "2612.16829",
+  "2612.16055",
+  "2612.16382",
+  "2612.16786",
+  "2612.16596",
+  "2612.16095"
+ ],
+ "steps": [
+  "abstract",
+  "main-text"
+ ],
+ "model": "haiku",
+ "extra": null,
+ "taste": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/taste.md",
+ "taste_sha256": "dd44cfed74e1d74fd75b1ff6c48a7f49c5b01056f577c98becb61a9ed7341264",
+ "started_at": "2026-12-16T16:29:42+00:00",
+ "papers": 6,
+ "abstract": {
+  "instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/abstract/instructions.md",
+  "chunk_size": 100,
+  "page_size": 20,
+  "instructions_sha256": "22fbf3ed69e61a005088d4d53091777f88275a7291751783d8b564325e310428"
+ },
+ "main-text": {
+  "instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/main-text/instructions.md",
+  "chunk_size": 7,
+  "chunk_chars": 420000,
+  "instructions_sha256": "16ae528ab975c3dc9533c387116c00d0f7a1b98f7da9b31225ba21301d029219"
+ }
+}

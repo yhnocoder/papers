@@ -139,14 +139,14 @@ def final_tiers(papers: Sequence[Mapping[str, Any]], judgments: Sequence[Mapping
     decided = {row["id"]: row for row in judgments}
     tiered: list[dict[str, Any]] = []
     for paper in papers:
-        own = {name: paper[name] for name in ("id", "title", "directions", "summary", "reason")}
+        own = {name: paper[name] for name in ("id", "title", "directions", "summary")}
         judged = decided.get(paper["id"])
         if judged is None and enters_curate(paper):
             continue
         if judged is not None and (role_of(judged["chunk"]) == REVIEW or judged["tier"] == FEATURED_TIER):
-            tiered.append({**own, "tier": judged["tier"], "decided_by": role_of(judged["chunk"]), "why": judged["why"]})
+            tiered.append({**own, "reason": None, "tier": judged["tier"], "decided_by": role_of(judged["chunk"]), "why": judged["why"]})
         else:
-            tiered.append({**own, "tier": paper["tier"], "decided_by": MAIN_TEXT, "why": paper["why"]})
+            tiered.append({**own, "reason": paper["reason"], "tier": paper["tier"], "decided_by": MAIN_TEXT, "why": paper["why"]})
     return tiered
 
 

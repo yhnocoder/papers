@@ -101,9 +101,9 @@ def main_text_skill(tmp_path_factory):
     return kept
 
 
-def main_text_chunk_with(tmp_path, change):
-    shutil.copy(MAIN_TEXT_CHUNK / "papers.jsonl", tmp_path)
-    rows = [json.loads(line) for line in (MAIN_TEXT_CHUNK / "judged.jsonl").read_text().splitlines()]
+def main_text_chunk_with(tmp_path, change, chunk=MAIN_TEXT_CHUNK):
+    shutil.copy(chunk / "papers.jsonl", tmp_path)
+    rows = [json.loads(line) for line in (chunk / "judged.jsonl").read_text().splitlines()]
     (tmp_path / "judged.jsonl").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in change(rows)))
     return tmp_path
 
@@ -140,6 +140,11 @@ def test_the_main_text_output_of_a_real_agent_passes_and_so_do_the_packaged_tast
 def test_each_kind_of_broken_main_text_output_is_named(main_text_skill, tmp_path, change, complaint):
     code, output = checked(main_text_skill, main_text_chunk_with(tmp_path, change))
     assert (code, output) == (0, "合格\n") if complaint is None else complaint in output
+
+
+def test_an_interested_paper_that_does_not_name_the_rule_it_entered_by_is_stopped(main_text_skill, tmp_path):
+    _code, output = checked(main_text_skill, main_text_chunk_with(tmp_path, lambda rows: [rows[0], rows[1] | {"reason": None}, *rows[2:]], MAIN_TEXT_TIERS))
+    assert "第 2 行（2612.16328）reason：" in output
 
 
 CURATE_CHUNKS = Path(__file__).parent.parent / "fixtures" / "recall"

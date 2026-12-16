@@ -172,14 +172,18 @@ def statistics(judgments: Sequence[Mapping[str, Any]], papers: Sequence[Mapping[
     titles = {paper["id"]: paper["title"] for paper in papers}
     tiers = Counter(row["tier"] for row in judgments)
     in_scope = [row for row in judgments if row["tier"] in (INTERESTED, RELATED)]
+
+    def by_reason(tier: str) -> dict[str, int]:
+        return dict(Counter(row["reason"] for row in judgments if row["tier"] == tier).most_common())
+
     return {
         "counts": {
             "judged": len(judgments),
             "by_tier": {tier: tiers[tier] for tier in MAIN_TEXT_TIERS},
             "featured_candidates": sum(map(candidate, judgments)),
-            "technical_reports": sum(row["reason"] == "technical_report" for row in judgments),
             "in_scope_by_direction": dict(Counter(direction for row in in_scope for direction in row["directions"]).most_common()),
-            "out_by_reason": dict(Counter(row["reason"] for row in judgments if row["tier"] == OUT).most_common()),
+            "interested_by_reason": by_reason(INTERESTED),
+            "out_by_reason": by_reason(OUT),
         },
         "interested_papers": listed([row for row in judgments if row["tier"] == INTERESTED], titles, ("directions", "reason", CANDIDATE, "summary", "why")),
         "cannot_judge": listed([row for row in judgments if cannot_judge(row)], titles, ("reason", "why", "summary")),
