@@ -1,15 +1,15 @@
 # An adjacent direction admits a paper by the kind of work it is: industrial-scale work, a new finding about mainstream
-# pretrained models, or a general method or benchmark. Whether the evidence holds up is left to the contribution bar,
-# the same one core directions face (#7, 2026-12-15).
-# So an adjacent paper of the right kind with weak evidence must come back `noted`, not `out`; if the bar starts asking
-# for evidence again, those turn `out`. A paper of the wrong kind, a narrow attack on one setting, must stay `out`; if the
-# bar stops asking what kind of work it is, those come back `noted` or Related and above. PicoVMs is general
-# infrastructure for agent evaluation and RL with strong evidence, so it must stay `related+`; Abstract once dropped it,
-# so it also checks that step.
+# pretrained models, or a general method or benchmark. How solid the work is decides its tier, by the same bar as core
+# directions (#7, 2026-12-15).
+# So an adjacent paper of the right kind with weak evidence must come back `related`: in scope, but not Interested. If
+# the scope check starts asking for evidence, those turn `out`; if the bar for Interested stops weighing evidence, they
+# turn Interested. A paper of the wrong kind, a narrow attack on one setting, must stay `out`; if the scope check stops
+# asking what kind of work it is, those come back in scope. PicoVMs is general infrastructure for agent evaluation and RL
+# with strong evidence, so it must stay `related+`; Abstract once dropped it, so it also checks that step.
 # Papers of 2026-12-10, verdicts confirmed by the user on 2026-12-15.
 
-2612.16328 noted    # HarnessWeaver: Continual Self-Improvement through Task-Conditioned Harness Composition and Model Routing
-2612.15715 noted    # What the DOM Forgets: Provenance, Relevance, and Browser-Agent Security
+2612.16328 related  # HarnessWeaver: Continual Self-Improvement through Task-Conditioned Harness Composition and Model Routing
+2612.15715 related  # What the DOM Forgets: Provenance, Relevance, and Browser-Agent Security
 2612.16247 out      # BadRoute: Content-Agnostic Backdoor Attacks on Vision-Language Retrieval-Augmented Generation
 2612.15812 out      # Forget Me, Forget Them: Hijacking Unlearning in Multimodal LLMs with Adversarial Images
 2612.16603 related+ # PicoVMs: Agent Environments as Deterministic State Machines

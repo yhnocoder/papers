@@ -10,18 +10,17 @@ from rich.table import Table
 from rich.text import Text
 
 from axv.recall.sessions import counted
-from axv.recall.skill import ABSTRACT, COMMANDS, FEATURED, MAIN_TEXT, TITLES
-from axv.recall.status import ENTERED, JUDGING, PREPARING, STOPPED, WAITING
+from axv.recall.skill import ABSTRACT, CURATE, MAIN_TEXT, command_of, title_of
+from axv.recall.status import JUDGING, PREPARING, STOPPED, WAITING
 from axv.recall.summary import FINISHED
-from axv.recall.tiers import LABELS
+from axv.recall.tiers import INTERESTED, LABELS
 from axv.recall.view import INDENT, spaced
 
 BAR_WIDTH = 32
-NEXT_STEP = {ABSTRACT: "Main text", MAIN_TEXT: "Featured"}
 PREPARING_TEXT = {
     ABSTRACT: "Writing the chunks",
     MAIN_TEXT: "Obtaining the main texts and writing the chunks",
-    FEATURED: "Copying the main texts and writing the chunks",
+    CURATE: "Copying the main texts and writing the chunks",
 }
 ENDED_TEXT = {
     "unfinished": "some chunks failed every attempt",
@@ -71,10 +70,10 @@ def heading(status: Mapping[str, Any]) -> Group:
 
 def step_part(step: str, part: Mapping[str, Any], steps: Sequence[str], quiet_after: float) -> Group:
     state = part["state"]
-    rule = Rule(Text(TITLES[step], style="bold" if state in (JUDGING, PREPARING, STOPPED) else "dim"), align="left", style="dim")
+    rule = Rule(Text(title_of(step), style="bold" if state in (JUDGING, PREPARING, STOPPED) else "dim"), align="left", style="dim")
     if state == WAITING:
         before = steps.index(step)
-        waits = f"Waits for {TITLES[steps[before - 1]]}" if before else "Not started"
+        waits = f"Waits for {title_of(steps[before - 1])}" if before else "Not started"
         return Group(rule, Text(waits, style="dim"))
     if state == PREPARING:
         return Group(rule, Spinner("dots", Text(PREPARING_TEXT[step]), style="cyan"))
@@ -111,12 +110,15 @@ def bar_row(part: Mapping[str, Any], *, done: bool) -> Table:
 def result_line(step: str, part: Mapping[str, Any]) -> Text:
     if part["state"] != FINISHED:
         return Text(f"Ended: {ENDED_TEXT.get(part['state'], part['state'])}", style="yellow")
-    entered = part.get(ENTERED[step])
-    if entered is None:
-        return Text("Finished", style="dim")
-    if step == FEATURED:
-        return Text(", ".join(f"{count} {LABELS[tier]}" for tier, count in entered.items()), style="dim")
-    return Text(f"{entered} of {part['papers']} enter {NEXT_STEP[step]}", style="dim")
+    counts: Mapping[str, Any] = part.get("counts") or {}
+    tiers: Mapping[str, int] = counts.get("by_tier") or {}
+    if step == ABSTRACT and "enters_main_text" in counts:
+        return Text(f"{counts['enters_main_text']} of {part['papers']} enter Main text", style="dim")
+    if step == MAIN_TEXT and INTERESTED in tiers:
+        return Text(f"{tiers[INTERESTED]} of {part['papers']} are Interested and enter Curate", style="dim")
+    if step == CURATE and tiers:
+        return Text(", ".join(f"{count} {LABELS[tier]}" for tier, count in tiers.items()), style="dim")
+    return Text("Finished", style="dim")
 
 
 def agent_rows(agents: Sequence[Mapping[str, Any]], quiet_after: float) -> list[RenderableType]:
@@ -141,16 +143,16 @@ def agent_rows(agents: Sequence[Mapping[str, Any]], quiet_after: float) -> list[
 
 def footer(status: Mapping[str, Any], *, watching: bool) -> Group:
     steps: Sequence[str] = status["steps_run"]
-    each = ", ".join(f"{TITLES[step]} {dollars(status['steps'][step]['cost_usd'])}" for step in steps)
+    each = ", ".join(f"{title_of(step)} {dollars(status['steps'][step]['cost_usd'])}" for step in steps)
     cost = Text.assemble(("Cost so far: ", ""), (dollars(status["cost_usd"]), "bold"), f" ({each})" if len(steps) > 1 else "")
     lines: list[Text] = [cost]
     if status["agents_at_work"]:
         at_work = counted(status["agents_at_work"], "agent")
         lines.append(Text(f"Not counted yet: the cost of {at_work} at work, known only when an agent ends", style="dim"))
     if not status["running"]:
-        command = next(name for name, chosen in COMMANDS.items() if list(chosen) == list(steps))
         asked = status["date"] if "date" in status else " ".join(status["ids"])
-        lines.append(Text(f"To go on with it: axv recall {command} {asked} --resume {status['run']}", style="yellow"))
+        if command := command_of(steps):
+            lines.append(Text(f"To go on with it: {command} {asked} --resume {status['run']}", style="yellow"))
     elif watching:
         lines.append(Text("Ctrl-C stops watching; the run goes on", style="dim"))
     else:
@@ -161,7 +163,7 @@ def footer(status: Mapping[str, Any], *, watching: bool) -> Group:
 def runs_table(listed: Mapping[str, Any]) -> RenderableType:
     running: list[Mapping[str, Any]] = listed["running"]
     if not running:
-        lines = [Text("No recall run is running.", style="bold")]
+        lines = [Text("No run of recall or curate is at work.", style="bold")]
         if listed["last_ended"]:
             lines.append(Text.assemble("The last to end: ", (listed["last_ended"], "cyan"), f"; axv recall status {listed['last_ended']} shows its summary"))
         return Group(*lines)
@@ -173,7 +175,7 @@ def runs_table(listed: Mapping[str, Any]) -> RenderableType:
     for status in running:
         cells = (papers_cell(status), step_cell(status), chunks_cell(status), duration(status["elapsed"]), dollars(status["cost_usd"]))
         table.add_row(Text(status["name"], style="cyan"), *cells)
-    title = Text(f"Recall runs at work: {len(running)}", style="bold")
+    title = Text(f"Runs of recall and curate at work: {len(running)}", style="bold")
     return Group(title, Text(""), table, Text(""), Text("axv recall status RUN shows one of them; add --watch to follow it", style="dim"))
 
 
@@ -186,8 +188,8 @@ def step_cell(status: Mapping[str, Any]) -> Text:
     if step is None:
         return Text("summing up", style="dim")
     if status["steps"][step]["state"] == PREPARING:
-        return Text.assemble(TITLES[step], (" preparing", "dim"))
-    return Text(TITLES[step])
+        return Text.assemble(title_of(step), (" preparing", "dim"))
+    return Text(title_of(step))
 
 
 def chunks_cell(status: Mapping[str, Any]) -> Text:

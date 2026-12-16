@@ -40,7 +40,7 @@ def test_a_chunk_that_fails_the_check_is_judged_again_and_the_run_is_summed_up(t
     assert summary["attempts"]["01"][0]["problems"][0].startswith("第 1 行（2606.04031）")
     assert summary["judged_by_attempt"] == {"01": 2, "02": 1}
     assert summary["complete"] is True
-    assert summary["statistics"]["counts"] == {"want": 2, "unsure": 2, "cannot_judge": 0, "no": 8}
+    assert summary["statistics"]["counts"]["by_interest"] == {"want": 2, "unsure": 2, "cannot_judge": 0, "no": 8}
     assert judged_ids(result_of(tmp_path)) == [row["id"] for row in rows()]
     assert json.loads((result_of(tmp_path) / "summary.json").read_text()) == whole
     assert json.loads((result_of(tmp_path) / "abstract" / "summary.json").read_text()).items() <= summary.items()
@@ -77,7 +77,7 @@ def test_a_resumed_run_judges_only_the_chunks_that_have_not_passed_and_keeps_eve
     assert [(each["number"], each["invocation"], each["passed"]) for each in summary["attempts"]["02"]] == [(1, 1, False), (2, 1, False), (3, 2, True)]
     assert summary["judged_by_attempt"] == {"01": 1, "02": 3}
     assert (summary["resumed"], [each["ended"] for each in summary["invocations"]]) == (1, ["unfinished", "finished"])
-    assert summary["statistics"]["papers"] == 12
+    assert summary["statistics"]["counts"]["judged"] == 12
 
 
 def test_a_resumed_run_keeps_its_model(tmp_path):
@@ -136,7 +136,7 @@ def test_a_run_stopped_by_the_usage_limit_goes_on_when_resumed(tmp_path):
     code, stdout, _stderr, calls = recall(tmp_path, {"01": [GOOD_FIRST], "02": [GOOD_SECOND]}, "--resume", "20261214T093000Z")
     assert code == 0
     assert [call["chunk"] for call in calls] == ["01", "02"]
-    assert json.loads(stdout)["abstract"]["statistics"]["papers"] == 12
+    assert json.loads(stdout)["abstract"]["statistics"]["counts"]["judged"] == 12
 
 
 def test_a_sandbox_that_cannot_start_stops_every_chunk_at_once_and_says_what_to_fix(tmp_path):
@@ -291,7 +291,7 @@ def test_expectations_of_papers_the_run_does_not_judge_are_refused_before_any_ru
 
 
 def test_each_command_refuses_expectations_that_only_a_step_it_does_not_run_can_meet_before_any_run_is_made(tmp_path):
-    for command, wanted in (("abstract", "related+"), ("abstract", "noted"), ("main-text", "featured"), ("main-text", "featured+")):
+    for command, wanted in (("abstract", "related+"), ("abstract", "related"), ("main-text", "featured"), ("main-text", "featured+")):
         (tmp_path / "cases.txt").write_text(f"2606.04031 out\n2606.03770 {wanted}\n")
         code, _stdout, stderr, calls = recall(tmp_path, {}, "--expect", "cases.txt", command=command)
         assert (code, calls) == (1, [])
@@ -299,7 +299,7 @@ def test_each_command_refuses_expectations_that_only_a_step_it_does_not_run_can_
     (tmp_path / "cases.txt").write_text("2606.04031 out+\n")
     code, _stdout, stderr, _calls = recall(tmp_path, {}, "--expect", "cases.txt", command="main-text")
     assert code == 1
-    assert "cases.txt line 1: write a paper, then interested, related, noted or out, or interested+, related+ or noted+" in stderr
+    assert "cases.txt line 1: write a paper, then interested, related or out, or interested+ or related+" in stderr
     assert not (tmp_path / "recall").exists()
 
 
@@ -318,10 +318,10 @@ def test_papers_that_cannot_be_judged_are_refused_before_any_run_is_made(tmp_pat
 
 
 def test_the_taste_and_instructions_named_on_the_command_line_are_the_ones_the_agents_read_and_a_resumed_run_keeps_its_own(tmp_path):
-    skills = FIXTURES.parent.parent.parent / "src" / "axv" / "skills" / "recall"
+    skills = FIXTURES.parent.parent.parent / "src" / "axv" / "skills"
     taste, instructions = tmp_path / "taste.md", tmp_path / "abstract.md"
     taste.write_text((skills / "taste.md").read_text() + "\n只看标题。\n")
-    instructions.write_text((skills / "abstract" / "instructions.md").read_text() + "\n只看摘要。\n")
+    instructions.write_text((skills / "recall" / "abstract" / "instructions.md").read_text() + "\n只看摘要。\n")
     recall(tmp_path, {"01": [GOOD_FIRST], "02": [BROKEN_FIRST, BROKEN_FIRST]}, "--taste", "taste.md", "--instructions", "abstract.md")
     chunk = tmp_path / "recall" / "work" / RUN / "abstract" / "chunks" / "01"
     assert (chunk / ".skills" / "recall" / "taste.md").read_text() == taste.read_text()

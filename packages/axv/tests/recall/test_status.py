@@ -97,7 +97,7 @@ def test_the_cost_so_far_counts_only_the_agents_that_ended(tmp_path):
         _code, shown, _stderr = status(tmp_path, NAME)
     snapshot = json.loads(shown)
     assert (snapshot["steps"]["main-text"]["cost_usd"], snapshot["cost_usd"]) == (0, abstract_cost)
-    assert snapshot["steps"]["abstract"]["enters_main_text"] == 4
+    assert snapshot["steps"]["abstract"]["counts"]["enters_main_text"] == 4
 
 
 def test_watching_ends_when_the_run_lets_go_of_its_lock(tmp_path):
@@ -134,3 +134,15 @@ def test_a_run_that_ended_shows_the_summary_it_printed(tmp_path, arguments):
     environment = offline.environment(tmp_path, tmp_path / "home", stdout=shown)
     assert main(["recall", "status", RUN, *arguments], environment) == 0
     assert shown.getvalue() == stdout
+
+
+@pytest.mark.parametrize("name", ["papers-762e5fc8/20261215T090944Z", "papers-39e58791/20261216T153814Z"])
+def test_a_run_summed_up_by_an_earlier_axv_is_shown_with_its_cost_and_a_pointer_to_its_statistics(tmp_path, name):
+    shutil.copytree(FIXTURES / "earlier-runs", tmp_path / "recall")
+    (tmp_path / "axv.toml").write_text('[recall]\ndir = "recall"\n')
+    terminal = Terminal()
+    code, _stdout, stderr = status(tmp_path, name, stdout=terminal)
+    shown = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", terminal.getvalue()).split())
+    assert (code, stderr) == (0, "")
+    assert "Summed up by an earlier axv, so its statistics are shown only in" in shown
+    assert "Cost: $" in shown

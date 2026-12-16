@@ -18,12 +18,13 @@ from axv.progress import Board
 from axv.recall.audit import field, outside
 from axv.recall.history import USAGE_FIELDS, Attempt, read_attempts, record_attempt
 from axv.recall.processes import Children
-from axv.recall.skill import CHECK, COPIED, INSTRUCTIONS, TASTE
+from axv.recall.skill import CHECK, INSTRUCTIONS, TASTE
 from axv.recall.stage import JUDGED, Run, chunk_folders, kept_skill_of
 
 AGENTRUN = "agentrun"
 AGENTRUN_INSTALL = "https://github.com/yhnocoder/agentrun#install"
-PROMPT = f"读 {COPIED / 'SKILL.md'}，按它做；只在当前目录读写。"
+PROMPT = "读 {skill}，按它做；只在当前目录读写。"
+SKILL_FILE = "SKILL.md"
 EXTRA = f"\n\n这一次的额外要求：{{extra}}\n它和 {TASTE}、{INSTRUCTIONS} 冲突时，以这条要求为准；它没有提到的地方，仍然按 {TASTE} 和 {INSTRUCTIONS} 判断。"
 ATTEMPTS = 2
 DETAIL_CHARS = 300
@@ -53,6 +54,7 @@ class Agent:
     extra: str | None
     timeout: float
     python: Path
+    skill: Path
 
 
 def find_agentrun(variables: Mapping[str, str]) -> str | None:
@@ -70,8 +72,8 @@ def start_problem(executable: str | None, error: OSError | None) -> str:
     return f"cannot start {AGENTRUN} at {executable}: {reason} ([Errno {error.errno}] {error.strerror})"
 
 
-def prompt_of(extra: str | None) -> str:
-    return PROMPT + (EXTRA.format(extra=extra) if extra else "")
+def prompt_of(agent: Agent) -> str:
+    return PROMPT.format(skill=agent.skill / SKILL_FILE) + (EXTRA.format(extra=agent.extra) if agent.extra else "")
 
 
 def agentrun_command(executable: str, agent: Agent, chunk: Path, raw: Path, sessions: Path) -> list[str]:
@@ -98,7 +100,7 @@ def agentrun_command(executable: str, agent: Agent, chunk: Path, raw: Path, sess
         "--session-dir",
         str(sessions),
         "--prompt",
-        prompt_of(agent.extra),
+        prompt_of(agent),
     ]
 
 

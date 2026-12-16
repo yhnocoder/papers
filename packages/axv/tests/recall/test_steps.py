@@ -54,8 +54,8 @@ def test_a_run_reads_the_main_text_of_the_papers_let_in_with_the_question_left_b
         assert row["summary_draft"] not in written
     assert not re.search(r'"(interest|why|summary_draft|directions)"', written)
     statistics = summary["main-text"]["statistics"]
-    assert statistics["counts"] == {"interested": 1, "related": 0, "noted": 0, "out": 1}
-    assert [paper["summary"] for paper in statistics["interested_papers"]] == [SECOND_STEP[WANTED]["summary"]]
+    assert statistics["counts"]["by_tier"] == {"interested": 1, "related": 0, "out": 1}
+    assert [(paper["summary"], paper["why"]) for paper in statistics["interested_papers"]] == [(SECOND_STEP[WANTED]["summary"], SECOND_STEP[WANTED]["why"])]
 
 
 def test_a_paper_converted_from_a_pdf_is_read_with_the_note_that_its_appendix_and_references_are_at_its_end(tmp_path):
@@ -139,35 +139,35 @@ def test_the_expectations_of_a_run_are_compared_with_where_each_paper_ends(tmp_p
     _code, stdout, _stderr, _calls = two_steps(tmp_path, FIRST | {"main-text/01": [SECOND]}, "--expect", "cases.txt")
     compared = json.loads(stdout)["expectations"]
     [missed] = compared["not_as_expected"]
-    assert (compared["as_expected"], missed["id"], missed["step"], missed["judged"]) == (1, UNSURE, "main-text", "out · task_specific · model")
+    assert (compared["as_expected"], missed["id"], missed["step"], missed["judged"]) == (1, UNSURE, "main-text", "out · generality · model")
     assert missed["note"] == SECOND_STEP[UNSURE]["answer"]
 
 
-def test_a_paper_whose_contribution_is_weak_is_noted_and_counted_apart_from_the_ones_out_of_scope(tmp_path):
-    (tmp_path / "cases.txt").write_text(f"{UNSURE} noted\n{WANTED} related+\n")
-    weak = SECOND_STEP[UNSURE] | {"tier": "noted", "reason": "weak_contribution"}
-    _code, stdout, _stderr, _calls = two_steps(tmp_path, FIRST | {"main-text/01": [text([weak, SECOND_STEP[WANTED]])]}, "--expect", "cases.txt")
+def test_a_paper_the_taste_cannot_judge_is_related_but_listed_apart_from_the_papers_judged_related(tmp_path):
+    (tmp_path / "cases.txt").write_text(f"{UNSURE} related\n{WANTED} related+\n")
+    undecided = SECOND_STEP[UNSURE] | {"tier": "related", "reason": "unclear"}
+    _code, stdout, _stderr, _calls = two_steps(tmp_path, FIRST | {"main-text/01": [text([undecided, SECOND_STEP[WANTED]])]}, "--expect", "cases.txt")
     summary = json.loads(stdout)
     statistics = summary["main-text"]["statistics"]
     assert summary["expectations"]["as_expected"] == 2
-    assert statistics["counts"] == {"interested": 1, "related": 0, "noted": 1, "out": 0}
-    assert (statistics["featured_candidates"], statistics["enters_featured"]) == (1, 1)
-    assert (statistics["noted_by_reason"], statistics["out_by_reason"]) == ({"weak_contribution": 1}, {})
-    assert [paper["id"] for paper in statistics["noted_papers"]] == [UNSURE]
+    counts = statistics["counts"]
+    assert (counts["judged"], counts["by_tier"], counts["featured_candidates"]) == (2, {"interested": 1, "related": 1, "out": 0}, 1)
+    assert counts["out_by_reason"] == {}
+    assert ([paper["id"] for paper in statistics["cannot_judge"]], [paper["id"] for paper in statistics["interested_papers"]]) == ([UNSURE], [WANTED])
 
 
 def test_expecting_a_tier_or_a_tier_and_above_tells_each_tier_apart(tmp_path):
-    (tmp_path / "cases.txt").write_text(f"{UNSURE} related+\n{WANTED} related\n")
-    weak = SECOND_STEP[UNSURE] | {"tier": "noted", "reason": "weak_contribution"}
+    (tmp_path / "cases.txt").write_text(f"{UNSURE} interested+\n{WANTED} related\n")
+    weak = SECOND_STEP[UNSURE] | {"tier": "related", "reason": None}
     _code, stdout, _stderr, _calls = two_steps(tmp_path, FIRST | {"main-text/01": [text([weak, SECOND_STEP[WANTED]])]}, "--expect", "cases.txt")
     compared = json.loads(stdout)["expectations"]
     assert compared["as_expected"] == 0
     missed = [(row["id"], row["expected"], row["tier"]) for row in compared["not_as_expected"]]
-    assert missed == [(UNSURE, "related+", "noted"), (WANTED, "related", "interested")]
+    assert missed == [(UNSURE, "interested+", "related"), (WANTED, "related", "interested")]
     terminal = Terminal()
     main(["recall", "run", UNSURE, WANTED, "--resume", json.loads(stdout)["run"], "--expect", "cases.txt"], environment(tmp_path, stdout=terminal))
     shown = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", terminal.getvalue()).split())
-    assert "expected related+, judged noted · weak_contribution · model" in shown
+    assert "expected interested+, judged related · model" in shown
     assert "expected related, judged interested · featured candidate · model" in shown
 
 
@@ -208,7 +208,7 @@ def test_on_a_terminal_each_step_is_summed_up_and_the_papers_of_each_tier_come_w
     main(["recall", "run", UNSURE, WANTED, "--resume", name], environment(tmp_path, stdout=shown))
     flat = "".join(re.sub(r"\x1b\[[0-9;]*m", "", shown.getvalue()).split())
     assert "Abstract" in flat
-    assert "TiersInterested1Related0Noted0Out1" in flat
-    assert "Featuredcandidates:1;Featuredreads1paper" in flat
-    assert "Out,byreasontask_specific1" in flat
+    assert "TiersInterested1Related0Out1" in flat
+    assert "EntersCurate:1Interestedpaper,1ofthemFeaturedcandidates;0technicalreports" in flat
+    assert "Out,byreasongenerality1" in flat
     assert "".join(SECOND_STEP[WANTED]["summary"].split()) in flat

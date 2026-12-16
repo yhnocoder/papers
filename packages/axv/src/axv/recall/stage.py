@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from axv.errors import AxvError
-from axv.recall.skill import CHECK, COPIED
+from axv.recall.skill import CHECK, copied_skill, role_of
 
 PAPERS = "papers.jsonl"
 JUDGED = "judged.jsonl"
@@ -112,7 +112,7 @@ def removed_unless_whole(run: Run) -> Generator[None]:
 
 def kept_skill_of(part: Run, chunk: str) -> Path:
     kept = part.result / KEPT_SKILL
-    own = kept / chunk
+    own = kept / role_of(chunk)
     return own if (own / CHECK).is_file() else kept
 
 
@@ -126,6 +126,6 @@ def stage_named[T](part: Run, papers: Sequence[Mapping[str, Any]], groups: Mappi
     part.work.mkdir(parents=True, exist_ok=True)
     for name, group in groups.items():
         folder = part.work / CHUNKS / name
-        shutil.copytree(kept_skill_of(part, name), folder / COPIED, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(kept_skill_of(part, name), folder / copied_skill(part.result.name), ignore=shutil.ignore_patterns("__pycache__"))
         write(folder, group)
     (part.result / PAPERS).write_text(jsonl_text(papers), encoding="utf-8")

@@ -43,16 +43,22 @@ def enters_main_text(row: Mapping[str, Any]) -> bool:
 
 
 def statistics(judgments: Sequence[Mapping[str, Any]], titles: Mapping[str, str]) -> dict[str, Any]:
-    counts = Counter(row["interest"] for row in judgments)
-    entering = sum(counts[interest] for interest in ENTERS_MAIN_TEXT)
+    interests = Counter(row["interest"] for row in judgments)
+    entering = sum(interests[interest] for interest in ENTERS_MAIN_TEXT)
+
+    def by_reason(interest: str) -> dict[str, int]:
+        return dict(Counter(row["reason"] for row in judgments if row["interest"] == interest).most_common())
+
     return {
-        "papers": len(judgments),
-        "enters_main_text": entering,
-        "enters_main_text_rate": round(entering / len(judgments), 3) if judgments else None,
-        "counts": {interest: counts[interest] for interest in INTERESTS},
-        "want_by_direction": dict(Counter(direction for row in judgments if row["interest"] == "want" for direction in row["directions"]).most_common()),
-        "unsure_by_reason": dict(Counter(row["reason"] for row in judgments if row["interest"] == "unsure").most_common()),
-        "no_by_reason": dict(Counter(row["reason"] for row in judgments if row["interest"] == "no").most_common()),
+        "counts": {
+            "judged": len(judgments),
+            "by_interest": {interest: interests[interest] for interest in INTERESTS},
+            "enters_main_text": entering,
+            "enters_main_text_rate": round(entering / len(judgments), 3) if judgments else None,
+            "want_by_direction": dict(Counter(direction for row in judgments if row["interest"] == "want" for direction in row["directions"]).most_common()),
+            "unsure_by_reason": by_reason("unsure"),
+            "no_by_reason": by_reason("no"),
+        },
         "cannot_judge": [
             {"id": row["id"], "title": titles.get(row["id"], ""), "reason": row["reason"], "why": row["why"]}
             for row in judgments

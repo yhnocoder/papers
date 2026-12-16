@@ -1,0 +1,237 @@
+{
+ "run": "20261216T153814Z",
+ "result": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z",
+ "work": "/Users/zach/Projects/papers/data/recall/work/papers-39e58791/20261216T153814Z",
+ "ids": [
+  "2606.06260",
+  "2606.05528",
+  "2604.25419",
+  "2606.05400"
+ ],
+ "steps": [
+  "abstract",
+  "main-text"
+ ],
+ "model": "haiku",
+ "extra": null,
+ "taste": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/taste.md",
+ "taste_sha256": "dd44cfed74e1d74fd75b1ff6c48a7f49c5b01056f577c98becb61a9ed7341264",
+ "started_at": "2026-12-16T15:38:14+00:00",
+ "papers": 4,
+ "abstract": {
+  "instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/abstract/instructions.md",
+  "chunk_size": 100,
+  "page_size": 20,
+  "instructions_sha256": "ebb8fa6cec75c2619c2b9b9143e41e5494b2dbf9d453e5cdf8732ffbdfab7ede",
+  "result": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z/abstract",
+  "work": "/Users/zach/Projects/papers/data/recall/work/papers-39e58791/20261216T153814Z/abstract",
+  "sessions": "/Users/zach/Projects/papers/data/recall/work/papers-39e58791/20261216T153814Z/abstract/sessions",
+  "papers": 4,
+  "chunks": 1,
+  "ended": "finished",
+  "invocations": [
+   {
+    "started_at": "2026-12-16T15:38:14+00:00",
+    "finished_at": "2026-12-16T15:38:44+00:00",
+    "ended": "finished"
+   }
+  ],
+  "resumed": 0,
+  "states": {
+   "01": "passed"
+  },
+  "judged_by_attempt": {
+   "01": 1
+  },
+  "attempts": {
+   "01": [
+    {
+     "chunk": "01",
+     "number": 1,
+     "invocation": 1,
+     "started_at": "2026-12-16T15:38:14+00:00",
+     "status": "finished",
+     "seconds": 29.7,
+     "passed": true,
+     "problems": [],
+     "outside": [],
+     "log": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z/abstract/logs/01.1.jsonl",
+     "detail": "",
+     "blocker": "",
+     "usage": {
+      "input_tokens": 12,
+      "output_tokens": 5351,
+      "cache_read_tokens": 113604,
+      "cache_write_tokens": 28162,
+      "cost_usd": 0.00944514
+     },
+     "session": "e48be37d-8e34-4aaf-911b-a46b2f2fc43c"
+    }
+   ]
+  },
+  "usage": {
+   "input_tokens": 12,
+   "output_tokens": 5351,
+   "cache_read_tokens": 113604,
+   "cache_write_tokens": 28162,
+   "cost_usd": 0.009445
+  },
+  "usage_by_chunk": {
+   "01": {
+    "input_tokens": 12,
+    "output_tokens": 5351,
+    "cache_read_tokens": 113604,
+    "cache_write_tokens": 28162,
+    "cost_usd": 0.009445
+   }
+  },
+  "outside": {},
+  "complete": true,
+  "judgments": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z/abstract/judgments.jsonl",
+  "statistics": {
+   "papers": 4,
+   "enters_main_text": 2,
+   "enters_main_text_rate": 0.5,
+   "counts": {
+    "want": 2,
+    "unsure": 0,
+    "cannot_judge": 0,
+    "no": 2
+   },
+   "want_by_direction": {
+    "model": 2
+   },
+   "unsure_by_reason": {},
+   "no_by_reason": {
+    "field": 1,
+    "audience": 1
+   },
+   "cannot_judge": []
+  },
+  "finished_at": "2026-12-16T15:38:44+00:00"
+ },
+ "main-text": {
+  "instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/main-text/instructions.md",
+  "chunk_size": 7,
+  "chunk_chars": 420000,
+  "instructions_sha256": "08e3170e8c1155f1198e7384bc248fc1168315d30e3912a6d776eff422d0c39a",
+  "result": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z/main-text",
+  "work": "/Users/zach/Projects/papers/data/recall/work/papers-39e58791/20261216T153814Z/main-text",
+  "sessions": "/Users/zach/Projects/papers/data/recall/work/papers-39e58791/20261216T153814Z/main-text/sessions",
+  "papers": 2,
+  "chunks": 1,
+  "ended": "finished",
+  "invocations": [
+   {
+    "started_at": "2026-12-16T15:38:54+00:00",
+    "finished_at": "2026-12-16T15:39:50+00:00",
+    "ended": "finished"
+   }
+  ],
+  "resumed": 0,
+  "states": {
+   "01": "passed"
+  },
+  "judged_by_attempt": {
+   "01": 1
+  },
+  "attempts": {
+   "01": [
+    {
+     "chunk": "01",
+     "number": 1,
+     "invocation": 1,
+     "started_at": "2026-12-16T15:38:54+00:00",
+     "status": "finished",
+     "seconds": 56.1,
+     "passed": true,
+     "problems": [],
+     "outside": [],
+     "log": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z/main-text/logs/01.1.jsonl",
+     "detail": "",
+     "blocker": "",
+     "usage": {
+      "input_tokens": 18,
+      "output_tokens": 10416,
+      "cache_read_tokens": 554002,
+      "cache_write_tokens": 134757,
+      "cost_usd": 0.12468310000000002
+     },
+     "session": "b24a6da3-c3fc-4ae4-957c-56e597686f67"
+    }
+   ]
+  },
+  "usage": {
+   "input_tokens": 18,
+   "output_tokens": 10416,
+   "cache_read_tokens": 554002,
+   "cache_write_tokens": 134757,
+   "cost_usd": 0.124683
+  },
+  "usage_by_chunk": {
+   "01": {
+    "input_tokens": 18,
+    "output_tokens": 10416,
+    "cache_read_tokens": 554002,
+    "cache_write_tokens": 134757,
+    "cost_usd": 0.124683
+   }
+  },
+  "outside": {},
+  "complete": true,
+  "judgments": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z/main-text/judgments.jsonl",
+  "statistics": {
+   "papers": 2,
+   "counts": {
+    "interested": 2,
+    "related": 0,
+    "out": 0
+   },
+   "featured_candidates": 1,
+   "enters_featured": 2,
+   "in_scope_by_direction": {
+    "model": 2,
+    "retrieval": 1
+   },
+   "out_by_reason": {},
+   "technical_reports": 1,
+   "interested_papers": [
+    {
+     "id": "2606.06260",
+     "title": "OneReason Technical Report",
+     "directions": [
+      "model",
+      "retrieval"
+     ],
+     "reason": "technical_report",
+     "featured_candidate": true,
+     "summary": "训练推荐基础模型 OneReason（8B 和 0.8B，基于 Qwen3）：四粒度 itemic token 预训练（三段共 578B token）、三层结构的 CoT 监督微调，再分域 GRPO 后用 RFT 和 MOPD 合并；在四个跨域推荐任务的 Recall@64 上比 LC-Rec-PT-SFT-8B 高 0.1 到 1.7 个点（如 Cross-Live 18.35 对 16.70），线上 10 天 A/B（5% 流量）收入 +8.23%。"
+    },
+    {
+     "id": "2604.25419",
+     "title": "JURY-RL: Votes Propose, Proofs Dispose for Label-Free RLVR",
+     "directions": [
+      "model"
+     ],
+     "reason": null,
+     "featured_candidate": false,
+     "summary": "用 rollouts 的多数投票提出候选答案，只有 Lean 形式化验证通过时才给支持该答案的回答正奖励；验证不通过时改用 ResZero（惩罚多数答案，对残余答案做零均值奖励）。在 MATH 上训练 Qwen3-1.7B-Base、Llama-3.2-3B-Instruct、Qwen2.5-7B：平均分 35.40、31.85、43.90，与 GT 奖励基本持平（35.56、31.53、43.90），高出最强的无标注基线 0.7 到 2.6 分。"
+    }
+   ],
+   "related_papers": [],
+   "cannot_judge": [],
+   "without_text": []
+  },
+  "finished_at": "2026-12-16T15:39:50+00:00"
+ },
+ "ended": "finished",
+ "complete": true,
+ "usage": {
+  "input_tokens": 30,
+  "output_tokens": 15767,
+  "cache_read_tokens": 667606,
+  "cache_write_tokens": 162919,
+  "cost_usd": 0.134128
+ },
+ "finished_at": "2026-12-16T15:39:50+00:00"
+}

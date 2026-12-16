@@ -5,17 +5,18 @@ from pathlib import Path
 from typing import Any
 
 from axv.errors import AxvError
-from axv.recall.main_text import APPENDIX_FILE, BODY_FILE, LIST, TEXTS, candidate, enters_featured, file_lines
-from axv.recall.skill import MAIN_TEXT, PICK, REVIEW
+from axv.recall.config import SIZES
+from axv.recall.main_text import APPENDIX_FILE, BODY_FILE, LIST, TEXTS, candidate, enters_curate, file_lines, grouped_by
+from axv.recall.skill import MAIN_TEXT, PICK, REVIEW, role_of
 from axv.recall.stage import CHUNKS, PAPERS, Run, jsonl_text, read_jsonl, stage_named
-from axv.recall.tiers import FEATURED_TIER, TIERS
+from axv.recall.tiers import FEATURED_TIER, INTERESTED, RELATED, TIERS
 
 TIERED = "tiers.jsonl"
 CARRIED = ("id", "title", "tier", "featured_candidate", "directions", "reason", "summary", "why", "chunk", "from_pdf")
 CHUNK_FIELDS = ("id", "title")
 
 
-class FeaturedError(AxvError):
+class CurateError(AxvError):
     pass
 
 
@@ -24,15 +25,16 @@ def taken(origin: Path, judgments: str, ids: Sequence[str]) -> list[dict[str, An
     staged = {paper["id"]: paper for paper in read_jsonl(step / PAPERS)}
     rows = {row["id"]: row for row in read_jsonl(step / judgments)}
     if any("tier" not in row for row in rows.values()):
-        raise FeaturedError(f"the Main text step of {origin} judged before it gave tiers; judge the papers again with axv recall main-text")
+        raise CurateError(f"the Main text step of {origin} judged before it gave tiers; judge the papers again with axv recall main-text")
     if missing := [paper for paper in ids if paper not in rows]:
-        raise FeaturedError(f"the Main text step of {origin} did not judge {', '.join(missing)}")
+        raise CurateError(f"the Main text step of {origin} did not judge {', '.join(missing)}")
     chosen = [rows[paper] for paper in ids] if ids else list(rows.values())
     return [{name: (row | staged[row["id"]]).get(name) for name in CARRIED} for row in chosen]
 
 
 def roles_of(papers: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
-    groups = {REVIEW: [paper for paper in papers if candidate(paper)], PICK: [paper for paper in papers if enters_featured(paper) and not candidate(paper)]}
+    entering = [paper for paper in papers if enters_curate(paper)]
+    groups = {REVIEW: [paper for paper in entering if candidate(paper)], PICK: [paper for paper in entering if not candidate(paper)]}
     return {role: group for role, group in groups.items() if group}
 
 
@@ -63,10 +65,10 @@ def own_file_lines(paper: Mapping[str, Any], folder: Path) -> list[str]:
     return file_lines(paper["id"], body, len(appendix.read_text(encoding="utf-8")) if appendix.is_file() else 0, from_pdf=bool(paper["from_pdf"]))
 
 
-def stage_featured(part: Run, papers: Sequence[Mapping[str, Any]], source: Run, abstracts: Mapping[str, str]) -> None:
+def stage_curate(part: Run, papers: Sequence[Mapping[str, Any]], source: Run, abstracts: Mapping[str, str]) -> None:
     groups = roles_of(papers)
     if gone := [paper["id"] for group in groups.values() for paper in group if not text_folder(source, paper).is_dir()]:
-        raise FeaturedError(
+        raise CurateError(
             f"the main texts that Main text read are gone from {source.work / CHUNKS}: {', '.join(gone)}; judge them again with axv recall main-text"
         )
 
@@ -78,9 +80,22 @@ def stage_featured(part: Run, papers: Sequence[Mapping[str, Any]], source: Run, 
         (folder / PAPERS).write_text(jsonl_text({name: paper[name] for name in CHUNK_FIELDS} for paper in group), encoding="utf-8")
         for paper in group:
             shutil.copytree(text_folder(source, paper), folder / TEXTS / paper["id"])
-        (folder / LIST).write_text(listings[folder.name](group, folder), encoding="utf-8")
+        (folder / LIST).write_text(listings[role_of(folder.name)](group, folder), encoding="utf-8")
 
-    stage_named(part, papers, groups, write)
+    stage_named(part, papers, named_chunks(groups, source), write)
+
+
+def body_length(source: Run, paper: Mapping[str, Any]) -> int:
+    return len((text_folder(source, paper) / BODY_FILE).read_text(encoding="utf-8"))
+
+
+def named_chunks(groups: Mapping[str, Sequence[Mapping[str, Any]]], source: Run) -> dict[str, Sequence[Mapping[str, Any]]]:
+    named: dict[str, Sequence[Mapping[str, Any]]] = {}
+    sizes = SIZES[MAIN_TEXT]
+    for role, group in groups.items():
+        parts = grouped_by(group, lambda paper: body_length(source, paper), sizes["chunk_size"], sizes["chunk_chars"]) if role == REVIEW else [group]
+        named |= {role: parts[0]} if len(parts) == 1 else {f"{role}-{number}": part for number, part in enumerate(parts, 1)}
+    return named
 
 
 def final_tiers(papers: Sequence[Mapping[str, Any]], judgments: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -89,36 +104,32 @@ def final_tiers(papers: Sequence[Mapping[str, Any]], judgments: Sequence[Mapping
     for paper in papers:
         own = {name: paper[name] for name in ("id", "title", "directions", "summary", "reason")}
         judged = decided.get(paper["id"])
-        if judged is None and enters_featured(paper):
+        if judged is None and enters_curate(paper):
             continue
-        if judged is not None and (judged["chunk"] == REVIEW or judged["tier"] == FEATURED_TIER):
-            tiered.append({**own, "tier": judged["tier"], "decided_by": judged["chunk"], "why": judged["why"]})
+        if judged is not None and (role_of(judged["chunk"]) == REVIEW or judged["tier"] == FEATURED_TIER):
+            tiered.append({**own, "tier": judged["tier"], "decided_by": role_of(judged["chunk"]), "why": judged["why"]})
         else:
             tiered.append({**own, "tier": paper["tier"], "decided_by": MAIN_TEXT, "why": paper["why"]})
     return tiered
 
 
 def statistics(tiered: Sequence[Mapping[str, Any]], judgments: Sequence[Mapping[str, Any]], papers: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    counts = Counter(row["tier"] for row in tiered)
+    tiers = Counter(row["tier"] for row in tiered)
     groups = roles_of(papers)
-    reviewed = [row for row in judgments if row["chunk"] == REVIEW]
-    picked = [row for row in judgments if row["chunk"] == PICK and row["tier"] == FEATURED_TIER]
-    before = {paper["id"]: paper["tier"] for paper in papers}
+    reviewed = [row for row in tiered if row["decided_by"] == REVIEW]
+    reviewed_tiers = Counter(row["tier"] for row in reviewed)
+    picked = [row for row in judgments if role_of(row["chunk"]) == PICK and row["tier"] == FEATURED_TIER]
     return {
-        "papers": len(tiered),
-        "counts": {tier: counts[tier] for tier in TIERS},
-        "candidates": len(groups.get(REVIEW, [])),
-        "reviewed": dict(Counter(row["tier"] for row in reviewed)),
-        "interested_looked_over": len(groups.get(PICK, [])),
-        "picked": len(picked),
+        "counts": {
+            "judged": len(tiered),
+            "by_tier": {tier: tiers[tier] for tier in TIERS},
+            "review": {"candidates": len(groups.get(REVIEW, [])), "by_tier": {tier: reviewed_tiers[tier] for tier in (FEATURED_TIER, INTERESTED, RELATED)}},
+            "pick": {"looked_over": len(groups.get(PICK, [])), "picked": len(picked)},
+        },
         "featured_papers": [
             {name: row[name] for name in ("id", "title", "directions", "decided_by", "summary", "why")} for row in tiered if row["tier"] == FEATURED_TIER
         ],
-        "reviewed_papers": [
-            {"id": row["id"], "title": row["title"], "main_text": before[row["id"]], "tier": row["tier"], "why": row["why"]}
-            for row in tiered
-            if row["decided_by"] == REVIEW
-        ],
+        "demoted_candidates": [{name: row[name] for name in ("id", "title", "summary", "why")} for row in reviewed if row["tier"] == RELATED],
     }
 
 

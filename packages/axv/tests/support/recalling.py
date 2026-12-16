@@ -89,7 +89,8 @@ def recall(tmp_path, plan, *arguments, asked=IDS, command="abstract", arxiv=None
     if not (tmp_path / "axv.toml").exists():
         (tmp_path / "axv.toml").write_text(CONFIG)
     stdout, stderr = io.StringIO(), io.StringIO()
-    code = main(["recall", command, *asked, "--concurrency", "1", *arguments], environment(tmp_path, stdout, stderr, arxiv))
+    words = [command] if command == "curate" else ["recall", command]
+    code = main([*words, *asked, "--concurrency", "1", *arguments], environment(tmp_path, stdout, stderr, arxiv))
     calls = [json.loads(line) for line in (bin_folder / "calls.jsonl").read_text().splitlines()]
     return code, stdout.getvalue(), stderr.getvalue(), calls
 

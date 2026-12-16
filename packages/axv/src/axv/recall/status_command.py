@@ -18,8 +18,9 @@ from axv.recall.view import readable
 EXIT_USAGE = 2
 WATCH_SECONDS = 1.0
 DESCRIPTION = """\
-Show the recall runs at work, or how one run goes. A run is at work while an
-axv holds its lock, so a run whose axv was killed is not shown as at work.
+Show the runs of axv recall and axv curate at work, or how one run goes. A run
+is at work while an axv holds its lock, so a run whose axv was killed is not
+shown as at work.
 Everything shown is read from the folders of the run, so it works from any
 terminal or session on the machine that runs it."""
 EPILOG = """\

@@ -20,15 +20,15 @@ from axv.output import write_result
 from axv.papers.commands import STDIN
 from axv.papers.target import TargetError
 from axv.progress import status_line, task_board
-from axv.recall import abstract, featured, main_text, status_command
+from axv.recall import abstract, curate, main_text, status_command
 from axv.recall.asked import Asked, asked_of
 from axv.recall.batch import batch_papers, named_papers
-from axv.recall.config import FEATURED_MODEL, SIZES, RecallSettings, read_settings
+from axv.recall.config import CURATE_MODEL, SECTIONS, SIZES, RecallSettings, read_settings
 from axv.recall.expectations import (
     ENTERS,
     NEXT_STEP,
     STAYS_OUT,
-    THROUGH_FEATURED,
+    THROUGH_CURATE,
     THROUGH_MAIN_TEXT,
     Expectations,
     Outcome,
@@ -38,7 +38,22 @@ from axv.recall.expectations import (
 from axv.recall.history import USAGE_FIELDS, read_invocations, write_invocations
 from axv.recall.lock import locked
 from axv.recall.sessions import INTERRUPTED, LIMIT, SESSIONS, Agent, Judge, counted, find_agentrun, guideline_problems, install_python, passed_chunks
-from axv.recall.skill import ABSTRACT, COMMANDS, FEATURED, MAIN_TEXT, PICK, REVIEW, STEPS, TITLES, instructions_key, keep_skill, kept_folder, skills_of
+from axv.recall.skill import (
+    ABSTRACT,
+    CURATE,
+    MAIN_TEXT,
+    PICK,
+    RECALL_COMMANDS,
+    REVIEW,
+    STEPS,
+    TITLES,
+    command_of,
+    copied_skill,
+    instructions_key,
+    keep_skill,
+    kept_folder,
+    skills_of,
+)
 from axv.recall.stage import (
     CHUNKS,
     KEPT_SKILL,
@@ -106,18 +121,18 @@ the papers it reads:
   when the main text does not settle the judgment. A paper whose text cannot
   be obtained or converted is not judged, and the summary names it.
 """,
-    FEATURED: """\
+    CURATE: """\
 the papers it reads:
   The papers that the Main text step of an earlier run judged: for DATE, all
   of them; for named papers, those papers. That run is the one --from names,
   or else the latest run of the same DATE or papers whose Main text step
-  judged every paper. Two agents work at once, on papers that do not overlap:
+  judged every paper. The papers judged Interested go to two agents at once:
   one reads the main text of each Featured candidate and gives it its final
-  tier, Featured, Interested or Related; the other looks over the papers
-  judged Interested but not candidates, reads the main text of those that
-  might be Featured, and makes the ones it picks Featured. Every other paper
-  keeps the tier Main text gave it. Both read the main texts that Main text
-  read, from the work folder of that run.
+  tier, Featured, Interested or Related; the other looks over the rest of
+  Interested, reads the main text of those that might be Featured, and makes
+  the ones it picks Featured. Every other paper keeps the tier Main text gave
+  it. Both read the main texts that Main text read, from the work folder of
+  that run.
 """,
 }
 IN_OUT_EXAMPLE = """\
@@ -127,18 +142,17 @@ IN_OUT_EXAMPLE = """\
 TIER_EXAMPLE = """\
     2606.05633 out   # withdrawn
     2606.03770 related+
-    2606.05315 noted
+    2606.05315 related
 """
 MAIN_TEXT_TIERS_HELP = """\
-    interested   Main text puts it in Interested
-    related      Main text puts it in Related
-    noted        Main text puts it in Noted: in scope, but its contribution
-                 is weak or its claims vague, or the taste cannot judge it
+    interested   Main text puts it in Interested: worth a full note
+    related      Main text puts it in Related: in scope, but a summary of a
+                 sentence or two is enough, or the taste cannot judge it
     out{run_out}
   A tier followed by + means that tier or above, in the order featured,
-  interested, related, noted, out: related+ is met by Interested and Related.
+  interested, related, out: related+ is met by Interested and Related.
   Whether Main text marks a paper a Featured candidate is not compared.
-  featured is decided by the Featured step, so this command refuses it.
+  featured is decided by axv curate, so this command refuses it.
 """
 EXPECT_HELP = {
     "run": (
@@ -154,17 +168,15 @@ EXPECT_HELP = {
 """,
     ),
     MAIN_TEXT: (TIER_EXAMPLE, MAIN_TEXT_TIERS_HELP.format(run_out="          Main text finds it out of scope")),
-    FEATURED: (
+    CURATE: (
         TIER_EXAMPLE.replace("related+", "featured"),
         """\
     featured     its final tier is Featured
     interested   its final tier is Interested
     related      its final tier is Related
-    noted        Main text put it in Noted
     out          Main text found it out of scope
   A tier followed by + means that tier or above, in the order featured,
-  interested, related, noted, out: interested+ is met by Featured and
-  Interested.
+  interested, related, out: interested+ is met by Featured and Interested.
 """,
     ),
 }
@@ -185,11 +197,11 @@ where the results go:
   named papers is runs/papers-HASH/RUN/, where HASH stands for the set of
   papers and RUN is the time it started. There, run.json holds what the run
   was started with and summary.json what stdout shows. Each step has a folder
-  of its own, {ABSTRACT}/, {MAIN_TEXT}/ or {FEATURED}/: judgments.jsonl holds the
+  of its own, {ABSTRACT}/, {MAIN_TEXT}/ or {CURATE}/: judgments.jsonl holds the
   judgments of the chunks that passed the check, and attempts.jsonl and logs/
-  record each attempt of each agent. In {FEATURED}/, the chunk {REVIEW} is the agent
+  record each attempt of each agent. In {CURATE}/, the chunk {REVIEW} is the agent
   that reviews the Featured candidates and {PICK} the one that looks over
-  Interested, and {featured.TIERED} holds the final tier of every paper that Main
+  Interested, and {curate.TIERED} holds the final tier of every paper that Main
   text judged. work/ beside runs/ holds the folders the agents work in, under
   the same names. sessions/ in the folder of a step there keeps the
   session of each agent; the session of an attempt in attempts.jsonl names it,
@@ -214,7 +226,7 @@ DESCRIPTIONS = {
         (
             "Judge the papers in two steps, one agent for each chunk: Abstract reads the title and abstract of every paper,"
             " and Main text reads the main text of each paper Abstract lets in and gives it a tier. Then sum up the judgments."
-            f" axv recall {FEATURED} goes on from here."
+            f" axv {CURATE} goes on from here."
         ),
     ),
     ABSTRACT: (
@@ -225,11 +237,11 @@ DESCRIPTIONS = {
         "only the Main text step: judge the papers by their main text and give each a tier",
         "Judge each paper by its main text and give it a tier, one agent for each chunk, and sum up the judgments.",
     ),
-    FEATURED: (
-        "after Main text: decide which papers are Featured",
+    CURATE: (
+        "after recall: decide which papers are Featured",
         (
-            "Decide the Featured papers from the tiers of a Main text step, with two agents at once: one reviews the Featured candidates,"
-            " the other looks over Interested for papers that are Featured too. Then give every paper its final tier and sum up."
+            "Decide the Featured papers among those a Main text step judged Interested, with two agents at once: one reviews the Featured candidates,"
+            " the other looks over the rest of Interested for papers that are Featured too. Then give every paper its final tier and sum up."
         ),
     ),
 }
@@ -241,12 +253,12 @@ SKILL_HELP = {
 }
 
 
-FROM_STEP = {MAIN_TEXT: ABSTRACT, FEATURED: MAIN_TEXT}
+FROM_STEP = {MAIN_TEXT: ABSTRACT, CURATE: MAIN_TEXT}
 MODEL_HELP = {
     "run": "model in [recall] of the config",
     ABSTRACT: "model in [recall] of the config",
     MAIN_TEXT: "model in [recall] of the config",
-    FEATURED: f"model in [recall.{FEATURED}] of the config, then {FEATURED_MODEL}",
+    CURATE: f"model in [{SECTIONS[CURATE]}] of the config, then {CURATE_MODEL}",
 }
 
 
@@ -271,6 +283,16 @@ def flag(name: str) -> str:
 
 
 def configure(commands: Any) -> None:  # noqa: ANN401
+    shared = shared_options()
+    recall = commands.add_parser("recall", help="sort the papers with agents: by their abstracts, then by their main text")
+    steps = recall.add_subparsers(dest="recall_command", required=True, metavar="COMMAND")
+    for name, chosen in RECALL_COMMANDS.items():
+        add_command(steps, name, chosen, shared)
+    status_command.configure(steps)
+    add_command(commands, CURATE, (CURATE,), shared)
+
+
+def shared_options() -> argparse.ArgumentParser:
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument(
         "--config", type=Path, metavar="PATH", help=f"the config file; otherwise ${VARIABLE}, then the nearest axv.toml upward, then ~/.config/axv.toml"
@@ -281,62 +303,61 @@ def configure(commands: Any) -> None:  # noqa: ANN401
     shared.add_argument("--extra", metavar="TEXT", help="a request for this run, which the agents follow over the taste and the instructions")
     shared.add_argument("--concurrency", type=positive, metavar="N", help="the agents at work at once; otherwise concurrency in the config")
     shared.add_argument("--taste", type=Path, metavar="FILE", help="what papers the reader wants, which every step judges by; otherwise taste in the config")
-    recall = commands.add_parser("recall", help="sort papers with agents: by their abstracts, then by their main text, then decide the Featured ones")
-    steps = recall.add_subparsers(dest="recall_command", required=True, metavar="COMMAND")
-    for name, chosen in COMMANDS.items():
-        summary, description = DESCRIPTIONS[name]
-        parser = steps.add_parser(
-            name,
-            parents=[shared],
-            help=summary,
-            description=description,
-            epilog=DAY_HELP[name] + "\n" + EXPECT_TEXT.format(example=EXPECT_HELP[name][0], values=EXPECT_HELP[name][1]) + "\n" + RESULTS_HELP,
-            formatter_class=argparse.RawDescriptionHelpFormatter,
-        )
-        parser.add_argument("--model", metavar="NAME", help=f"the model of the agents, as agentrun takes it; otherwise {MODEL_HELP[name]}")
-        for step in chosen:
-            for skill in skills_of(step):
-                key = instructions_key(step, skill)
-                parser.add_argument(
-                    "--instructions" if len(chosen) == 1 and skill == step else f"--{skill}-instructions",
-                    dest=option(step, key),
-                    type=Path,
-                    metavar="FILE",
-                    help=f"{SKILL_HELP[skill]}, beside the taste; otherwise {key} in [recall.{step}] of the config",
-                )
-            if len(chosen) == 1 and SIZES[step]:
-                parser.add_argument(
-                    "--chunk-size",
-                    dest=option(step, "chunk_size"),
-                    type=positive,
-                    metavar="N",
-                    help=f"the most papers one agent judges; otherwise chunk_size in [recall.{step}] of the config, then {SIZES[step]['chunk_size']}",
-                )
-        if name in (MAIN_TEXT, FEATURED):
+    return shared
+
+
+def add_command(parsers: Any, name: str, chosen: Sequence[str], shared: argparse.ArgumentParser) -> None:  # noqa: ANN401
+    summary, description = DESCRIPTIONS[name]
+    parser = parsers.add_parser(
+        name,
+        parents=[shared],
+        help=summary,
+        description=description,
+        epilog=DAY_HELP[name] + "\n" + EXPECT_TEXT.format(example=EXPECT_HELP[name][0], values=EXPECT_HELP[name][1]) + "\n" + RESULTS_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--model", metavar="NAME", help=f"the model of the agents, as agentrun takes it; otherwise {MODEL_HELP[name]}")
+    for step in chosen:
+        for skill in skills_of(step):
+            key = instructions_key(step, skill)
             parser.add_argument(
-                "--from",
-                dest="source_run",
-                metavar="RUN",
-                help=(
-                    f"the run whose {TITLES[FROM_STEP[name]]} step gives the papers: LABEL/RUN, RUN alone when no other run has that name,"
-                    " or the folder of the run"
-                ),
+                "--instructions" if len(chosen) == 1 and skill == step else f"--{skill}-instructions",
+                dest=option(step, key),
+                type=Path,
+                metavar="FILE",
+                help=f"{SKILL_HELP[skill]}, beside the taste; otherwise {key} in [{SECTIONS[step]}] of the config",
             )
-        if name == MAIN_TEXT:
+        if len(chosen) == 1 and SIZES[step]:
             parser.add_argument(
-                "--chunk-chars",
-                dest=option(MAIN_TEXT, "chunk_chars"),
+                "--chunk-size",
+                dest=option(step, "chunk_size"),
                 type=positive,
                 metavar="N",
-                help=(
-                    "the most characters of main text one agent reads, though a longer paper gets a chunk of its own;"
-                    f" otherwise chunk_chars in [recall.{MAIN_TEXT}] of the config, then {SIZES[MAIN_TEXT]['chunk_chars']}"
-                ),
+                help=f"the most papers one agent judges; otherwise chunk_size in [{SECTIONS[step]}] of the config, then {SIZES[step]['chunk_size']}",
             )
-        unasked = {option(step, name): None for step in STEPS for name in (*(instructions_key(step, skill) for skill in skills_of(step)), *SIZES[step])}
-        parser.set_defaults(**unasked, source_run=None)
-        parser.set_defaults(run=partial(run_recall, chosen))
-    status_command.configure(steps)
+    if name in FROM_STEP:
+        parser.add_argument(
+            "--from",
+            dest="source_run",
+            metavar="RUN",
+            help=(
+                f"the run whose {TITLES[FROM_STEP[name]]} step gives the papers: LABEL/RUN, RUN alone when no other run has that name, or the folder of the run"
+            ),
+        )
+    if name == MAIN_TEXT:
+        parser.add_argument(
+            "--chunk-chars",
+            dest=option(MAIN_TEXT, "chunk_chars"),
+            type=positive,
+            metavar="N",
+            help=(
+                "the most characters of main text one agent reads, though a longer paper gets a chunk of its own;"
+                f" otherwise chunk_chars in [{SECTIONS[MAIN_TEXT]}] of the config, then {SIZES[MAIN_TEXT]['chunk_chars']}"
+            ),
+        )
+    unasked = {option(step, name): None for step in STEPS for name in (*(instructions_key(step, skill) for skill in skills_of(step)), *SIZES[step])}
+    parser.set_defaults(**unasked, source_run=None)
+    parser.set_defaults(run=partial(run_recall, chosen))
 
 
 def positive(text: str) -> int:
@@ -365,7 +386,7 @@ def run_recall(steps: Sequence[str], options: argparse.Namespace, environment: E
                     stage_main_text(part, main_text.entering(run.part(ABSTRACT).result, JUDGMENTS), described[step], options, environment)
                 except AxvError as error:
                     raise RecallError(f"{error}; the Abstract step is done, so go on later with the same command and --resume {run.name}") from None
-            agent = Agent(executable, described["model"], described["extra"], settings.steps[step].timeout, python)
+            agent = Agent(executable, described["model"], described["extra"], settings.steps[step].timeout, python, copied_skill(step))
             judged.reports[step], judged.signal = judge_step(step, part, environment, agent, options.concurrency or settings.concurrency)
             if judged.signal is not None or judged.reports[step]["ended"] != FINISHED:
                 break
@@ -375,7 +396,7 @@ def run_recall(steps: Sequence[str], options: argparse.Namespace, environment: E
 def expectations(steps: Sequence[str], options: argparse.Namespace, environment: Environment, papers: list[str]) -> Expectations | None:
     if options.expect is None:
         return None
-    values = {ABSTRACT: NEXT_STEP, MAIN_TEXT: THROUGH_MAIN_TEXT, FEATURED: THROUGH_FEATURED}[steps[-1]]
+    values = {ABSTRACT: NEXT_STEP, MAIN_TEXT: THROUGH_MAIN_TEXT, CURATE: THROUGH_CURATE}[steps[-1]]
     return read_expectations(environment.directory / options.expect, papers, values)
 
 
@@ -414,10 +435,10 @@ def step_summary(step: str, judge: Judge, invocations: list[dict[str, Any]], env
     (part.result / JUDGMENTS).write_text(jsonl_text(judgments), encoding="utf-8")
     complete = len(passed) == len(names)
     summary |= {"complete": complete, "judgments": str(part.result / JUDGMENTS)}
-    if step == FEATURED:
-        tiered = featured.final_tiers(papers, judgments)
-        (part.result / featured.TIERED).write_text(jsonl_text(tiered), encoding="utf-8")
-        summary |= {"tiers": str(part.result / featured.TIERED), "statistics": featured.statistics(tiered, judgments, papers)}
+    if step == CURATE:
+        tiered = curate.final_tiers(papers, judgments)
+        (part.result / curate.TIERED).write_text(jsonl_text(tiered), encoding="utf-8")
+        summary |= {"tiers": str(part.result / curate.TIERED), "statistics": curate.statistics(tiered, judgments, papers)}
     else:
         summary["statistics"] = statistics_of(step, judgments, papers)
     if not complete:
@@ -461,7 +482,7 @@ def sum_up(judged: Judged, environment: Environment, expected: Expectations | No
 def outcomes_of(run: Run, steps: Sequence[str]) -> dict[str, Outcome]:
     found: dict[str, Outcome] = {}
     for step in steps:
-        path = run.part(step).result / (featured.TIERED if step == FEATURED else JUDGMENTS)
+        path = run.part(step).result / (curate.TIERED if step == CURATE else JUDGMENTS)
         for row in read_jsonl(path) if path.is_file() else []:
             if step == ABSTRACT:
                 entered = abstract.enters_main_text(row)
@@ -472,7 +493,7 @@ def outcomes_of(run: Run, steps: Sequence[str]) -> dict[str, Outcome]:
             elif step == MAIN_TEXT:
                 found[row["id"]] = Outcome(step, row["tier"], main_text.verdict(row))
             else:
-                found[row["id"]] = Outcome(step, row["tier"], featured.verdict(row))
+                found[row["id"]] = Outcome(step, row["tier"], curate.verdict(row))
     return found
 
 
@@ -550,7 +571,7 @@ def started(
             elif steps[0] == MAIN_TEXT:
                 stage_main_text(run.part(MAIN_TEXT), papers, choices[MAIN_TEXT], options, environment)
             elif origin is not None:
-                stage_featured(run.part(FEATURED), papers, origin, options, environment)
+                stage_curate(run.part(CURATE), papers, origin, options, environment)
         yield run, expected
 
 
@@ -571,8 +592,8 @@ def taken_papers(first: str, asked: Asked, options: argparse.Namespace, settings
         return Taken(main_text_papers(asked, origin, options, environment), asked.source, origin=origin)
     origin = main_text_run(asked, options, settings, environment)
     try:
-        return Taken(featured.taken(origin, JUDGMENTS, asked.ids), asked.source, origin=origin)
-    except featured.FeaturedError as error:
+        return Taken(curate.taken(origin, JUDGMENTS, asked.ids), asked.source, origin=origin)
+    except curate.CurateError as error:
         raise RecallError(str(error)) from None
 
 
@@ -596,12 +617,12 @@ def stage_main_text(part: Run, papers: Sequence[Mapping[str, Any]], sizes: Mappi
     main_text.stage_main_text(part, texts, missing, papers, sizes)
 
 
-def stage_featured(part: Run, papers: Sequence[Mapping[str, Any]], origin: Path, options: argparse.Namespace, environment: Environment) -> None:
-    looked_over = [paper["id"] for paper in featured.roles_of(papers).get(PICK, [])]
+def stage_curate(part: Run, papers: Sequence[Mapping[str, Any]], origin: Path, options: argparse.Namespace, environment: Environment) -> None:
+    looked_over = [paper["id"] for paper in curate.roles_of(papers).get(PICK, [])]
     found = catalog_papers(Asked(None, looked_over), options, environment) if looked_over else {}
     try:
-        featured.stage_featured(part, papers, Run.of(origin).part(MAIN_TEXT), {paper: found[paper]["abstract"] for paper in looked_over})
-    except featured.FeaturedError as error:
+        curate.stage_curate(part, papers, Run.of(origin).part(MAIN_TEXT), {paper: found[paper]["abstract"] for paper in looked_over})
+    except curate.CurateError as error:
         raise RecallError(str(error)) from None
 
 
@@ -681,8 +702,8 @@ def resumed_run(steps: Sequence[str], options: argparse.Namespace, asked: Asked,
         raise RecallError(f"no run named {options.resume} is in {run.result.parent}")
     described = read_json(run.result / RUN)
     if described["steps"] != list(steps):
-        made_by = next(name for name, chosen in COMMANDS.items() if list(chosen) == described["steps"])
-        raise RecallError(f"{run.name} was made by axv recall {made_by}; go on with it by the same command")
+        made_by = command_of(described["steps"]) or f"an earlier axv, with the steps {', '.join(described['steps'])}"
+        raise RecallError(f"{run.name} was made by {made_by}; go on with it by the same command")
     if source_text(described) != source_text(asked.source):
         raise RecallError(f"{run.name} judged {source_text(described)}, not {source_text(asked.source)}")
     kept: dict[str, tuple[Any, Any]] = {

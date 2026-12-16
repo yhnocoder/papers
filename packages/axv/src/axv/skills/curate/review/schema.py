@@ -16,11 +16,11 @@ class Featured(Review):
 
 
 class Interested(Review):
-    tier: Literal["interested"] = Field(description="Interested：贡献够，并且值得读一篇完整的笔记")
+    tier: Literal["interested"] = Field(description="Interested：值得读一篇完整的笔记，了解它具体怎么做、结果如何；条件是做得扎实，或者思路有意思")
 
 
 class Related(Review):
-    tier: Literal["related"] = Field(description="Related：贡献够，但读者知道它存在、看一两句总结就够了")
+    tier: Literal["related"] = Field(description="Related：读者看一两句总结就够了")
 
 
 JUDGMENT = TypeAdapter(Annotated[Featured | Interested | Related, Field(discriminator="tier")])

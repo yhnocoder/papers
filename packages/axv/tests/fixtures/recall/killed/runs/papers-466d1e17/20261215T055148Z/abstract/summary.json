@@ -98,23 +98,25 @@
  "complete": true,
  "judgments": "/private/tmp/claude-501/s/969272339220/scratchpad/status/recall/runs/papers-466d1e17/20261215T055148Z/abstract/judgments.jsonl",
  "statistics": {
-  "papers": 4,
-  "enters_main_text": 4,
-  "enters_main_text_rate": 1.0,
   "counts": {
-   "want": 3,
-   "unsure": 1,
-   "cannot_judge": 0,
-   "no": 0
+   "judged": 4,
+   "by_interest": {
+    "want": 3,
+    "unsure": 1,
+    "cannot_judge": 0,
+    "no": 0
+   },
+   "enters_main_text": 4,
+   "enters_main_text_rate": 1.0,
+   "want_by_direction": {
+    "model": 2,
+    "retrieval": 1
+   },
+   "unsure_by_reason": {
+    "generality": 1
+   },
+   "no_by_reason": {}
   },
-  "want_by_direction": {
-   "model": 2,
-   "retrieval": 1
-  },
-  "unsure_by_reason": {
-   "generality": 1
-  },
-  "no_by_reason": {},
   "cannot_judge": []
  },
  "finished_at": "2026-12-15T05:52:19+00:00"

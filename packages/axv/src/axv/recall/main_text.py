@@ -15,14 +15,13 @@ from axv.papers.target import Paper
 from axv.progress import Say
 from axv.recall.abstract import enters_main_text
 from axv.recall.stage import PAPERS, Run, jsonl_text, read_jsonl, stage
-from axv.recall.tiers import INTERESTED, MAIN_TEXT_TIERS, NOTED, OUT, RELATED
+from axv.recall.tiers import INTERESTED, MAIN_TEXT_TIERS, OUT, RELATED
 
 TEXTS = "papers"
 LIST = "papers.md"
 BODY_FILE = "paper.md"
 APPENDIX_FILE = "appendix.md"
 CANDIDATE = "featured_candidate"
-CONTRIBUTION_REASONS = ("weak_contribution", "vague_claims")
 CHUNK_FIELDS = ("id", "title", "question")
 LINE_CHARS = 1000
 
@@ -75,15 +74,19 @@ def obtain_texts(papers: Sequence[Mapping[str, Any]], config: Path | None, envir
 
 
 def grouped(texts: Sequence[Text], size: int, chars: int) -> list[list[Text]]:
-    groups: list[list[Text]] = []
-    current: list[Text] = []
+    return grouped_by(texts, lambda text: len(text.body), size, chars)
+
+
+def grouped_by[T](items: Sequence[T], length: Callable[[T], int], size: int, chars: int) -> list[list[T]]:
+    groups: list[list[T]] = []
+    current: list[T] = []
     total = 0
-    for text in texts:
-        if current and (len(current) == size or total + len(text.body) > chars):
+    for item in items:
+        if current and (len(current) == size or total + length(item) > chars):
             groups.append(current)
             current, total = [], 0
-        current.append(text)
-        total += len(text.body)
+        current.append(item)
+        total += length(item)
     return [*groups, current] if current else groups
 
 
@@ -153,12 +156,12 @@ def candidate(row: Mapping[str, Any]) -> bool:
     return bool(row.get(CANDIDATE))
 
 
-def enters_featured(row: Mapping[str, Any]) -> bool:
-    return candidate(row) or row["tier"] == INTERESTED
+def enters_curate(row: Mapping[str, Any]) -> bool:
+    return row["tier"] == INTERESTED
 
 
 def cannot_judge(row: Mapping[str, Any]) -> bool:
-    return row["tier"] == NOTED and row["reason"] not in CONTRIBUTION_REASONS
+    return row["tier"] == RELATED and row["reason"] is not None
 
 
 def listed(judgments: Sequence[Mapping[str, Any]], titles: Mapping[str, str], fields: Sequence[str]) -> list[dict[str, Any]]:
@@ -167,26 +170,18 @@ def listed(judgments: Sequence[Mapping[str, Any]], titles: Mapping[str, str], fi
 
 def statistics(judgments: Sequence[Mapping[str, Any]], papers: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     titles = {paper["id"]: paper["title"] for paper in papers}
-    counts = Counter(row["tier"] for row in judgments)
-    enough = [row for row in judgments if row["tier"] in (INTERESTED, RELATED)]
-    noted = [row for row in judgments if row["tier"] == NOTED and not cannot_judge(row)]
-
-    def by_reason(rows: Sequence[Mapping[str, Any]]) -> dict[str, int]:
-        return dict(Counter(row["reason"] for row in rows).most_common())
-
-    enough_fields = ("directions", "reason", CANDIDATE, "summary")
+    tiers = Counter(row["tier"] for row in judgments)
+    in_scope = [row for row in judgments if row["tier"] in (INTERESTED, RELATED)]
     return {
-        "papers": len(judgments),
-        "counts": {tier: counts[tier] for tier in MAIN_TEXT_TIERS},
-        "featured_candidates": sum(map(candidate, judgments)),
-        "enters_featured": sum(map(enters_featured, judgments)),
-        "related_or_above_by_direction": dict(Counter(direction for row in enough for direction in row["directions"]).most_common()),
-        "noted_by_reason": by_reason([row for row in judgments if row["tier"] == NOTED]),
-        "out_by_reason": by_reason([row for row in judgments if row["tier"] == OUT]),
-        "technical_reports": sum(row["reason"] == "technical_report" for row in judgments),
-        "interested_papers": listed([row for row in enough if row["tier"] == INTERESTED], titles, enough_fields),
-        "related_papers": listed([row for row in enough if row["tier"] == RELATED], titles, enough_fields),
-        "noted_papers": listed(noted, titles, ("directions", "reason", "why", "summary")),
+        "counts": {
+            "judged": len(judgments),
+            "by_tier": {tier: tiers[tier] for tier in MAIN_TEXT_TIERS},
+            "featured_candidates": sum(map(candidate, judgments)),
+            "technical_reports": sum(row["reason"] == "technical_report" for row in judgments),
+            "in_scope_by_direction": dict(Counter(direction for row in in_scope for direction in row["directions"]).most_common()),
+            "out_by_reason": dict(Counter(row["reason"] for row in judgments if row["tier"] == OUT).most_common()),
+        },
+        "interested_papers": listed([row for row in judgments if row["tier"] == INTERESTED], titles, ("directions", "reason", CANDIDATE, "summary", "why")),
         "cannot_judge": listed([row for row in judgments if cannot_judge(row)], titles, ("reason", "why", "summary")),
         "without_text": [{"id": paper["id"], "title": paper["title"], "missing": paper["missing"]} for paper in papers if paper["missing"]],
     }

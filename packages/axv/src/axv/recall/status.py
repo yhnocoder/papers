@@ -9,7 +9,6 @@ from axv.errors import AxvError
 from axv.recall.history import ATTEMPTS_FILE, INVOCATIONS_FILE, Attempt
 from axv.recall.lock import Holder, holder
 from axv.recall.sessions import ATTEMPTS, INTERRUPTED, LIMIT, LOGS, parsed
-from axv.recall.skill import ABSTRACT, FEATURED, MAIN_TEXT
 from axv.recall.stage import PAPERS, RESULTS, RUN, Run, chunk_folders
 from axv.recall.summary import FINISHED, SUMMARY
 
@@ -17,7 +16,6 @@ WAITING = "waiting"
 PREPARING = "preparing"
 JUDGING = "judging"
 STOPPED = "stopped"
-ENTERED = {ABSTRACT: "enters_main_text", MAIN_TEXT: "enters_featured", FEATURED: "counts"}
 
 
 class StatusError(AxvError):
@@ -122,7 +120,7 @@ def active_agents(part: Run, attempts: Sequence[Attempt], now: datetime, quiet_a
     return [agent for agent in agents if (agent["chunk"], agent["attempt"]) not in ended]
 
 
-def step_status(step: str, part: Run, begun: str | None, now: datetime, quiet_after: float) -> dict[str, Any]:
+def step_status(part: Run, begun: str | None, now: datetime, quiet_after: float) -> dict[str, Any]:
     invocations = invocations_of(part)
     current = invocations[-1] if invocations and (begun is None or invocations[-1]["started_at"] >= begun) else None
     attempts = attempts_of(part)
@@ -143,7 +141,7 @@ def step_status(step: str, part: Run, begun: str | None, now: datetime, quiet_af
         status["state"] = current["ended"]
         summary = json_of(part.result / SUMMARY)
         if isinstance(summary, dict):
-            status[ENTERED[step]] = cast("dict[str, Any]", summary)["statistics"].get(ENTERED[step])
+            status["counts"] = cast("dict[str, Any]", summary)["statistics"].get("counts")
     if status["state"] == JUDGING:
         status["active"] = active_agents(part, attempts, now, quiet_after)
     return status
@@ -156,7 +154,7 @@ def run_status(found: Found, now: datetime, quiet_after: float) -> dict[str, Any
     begun = (held.started_at if held else None) or described["started_at"]
     steps: dict[str, dict[str, Any]] = {}
     for step in described["steps"]:
-        steps[step] = step_status(step, run.part(step), begun if running else None, now, quiet_after)
+        steps[step] = step_status(run.part(step), begun if running else None, now, quiet_after)
     if running:
         mark_preparing(described["steps"], steps)
     status: dict[str, Any] = {"run": run.name, "label": run.label, "name": full_name(run), "running": running}

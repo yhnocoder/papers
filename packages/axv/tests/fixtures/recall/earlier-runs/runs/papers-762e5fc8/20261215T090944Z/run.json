@@ -1,0 +1,34 @@
+{
+ "ids": [
+  "2612.16829",
+  "2612.15929",
+  "2612.16518",
+  "2612.17241",
+  "2612.16107",
+  "2612.16864",
+  "2612.17333",
+  "2612.16055",
+  "2612.17319",
+  "2612.16393",
+  "2612.16102",
+  "2612.15803",
+  "2612.16389",
+  "2612.16349"
+ ],
+ "steps": [
+  "featured"
+ ],
+ "model": "opus",
+ "extra": null,
+ "taste": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/taste.md",
+ "taste_sha256": "ef120762c8298456da1087b454fef58e6b0215ba5bb11ced4d163a6e49c8446b",
+ "started_at": "2026-12-15T09:09:44+00:00",
+ "papers": 14,
+ "featured": {
+  "review_instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/featured/review/instructions.md",
+  "pick_instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/featured/pick/instructions.md",
+  "review_instructions_sha256": "dab7c7d6686a42afff39c73b23b712145a672b1b3104cb4b78c2f252c80ce083",
+  "pick_instructions_sha256": "d8ed06dcf1e8a32c627c60b718a28c7c41804535cb2e2757930f7706144dd6a7"
+ },
+ "from": "/Users/zach/Projects/papers/data/recall/runs/papers-762e5fc8/20261215T090811Z"
+}

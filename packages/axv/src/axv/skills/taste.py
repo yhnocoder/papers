@@ -4,8 +4,9 @@ from pydantic import AfterValidator, StringConstraints
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Direction = Literal["model", "efficiency", "behavior", "agent", "retrieval", "safety", "other"]
-UnrelatedReason = Literal["not_llm_or_retrieval", "domain_specific", "social_study", "excluded_topic", "direction_exclusion"]
-NarrowReason = Literal["task_specific"]
+UnrelatedReason = Literal["field", "audience", "genre", "direction"]
+NarrowReason = Literal["generality"]
+Aspect = Literal[UnrelatedReason, NarrowReason]
 CannotJudgeReason = Literal["unclear", "conflict", "uncovered", "questionable", "other"]
 
 

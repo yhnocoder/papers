@@ -1,25 +1,44 @@
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 
-SKILLS = Path(__file__).resolve().parent.parent / "skills" / "recall"
+SKILLS = Path(__file__).resolve().parent.parent / "skills"
 SHARED = ("checking.py", "taste.py")
 TASTE = "taste.md"
 INSTRUCTIONS = "instructions.md"
 CHECK = "check.py"
-COPIED = Path(".skills") / "recall"
+RECALL = "recall"
+CURATE = "curate"
 ABSTRACT = "abstract"
 MAIN_TEXT = "main-text"
-FEATURED = "featured"
 REVIEW = "review"
 PICK = "pick"
-STEPS = (ABSTRACT, MAIN_TEXT, FEATURED)
-TITLES = {ABSTRACT: "Abstract", MAIN_TEXT: "Main text", FEATURED: "Featured"}
-ROLES = {FEATURED: (REVIEW, PICK)}
-COMMANDS = {"run": (ABSTRACT, MAIN_TEXT), ABSTRACT: (ABSTRACT,), MAIN_TEXT: (MAIN_TEXT,), FEATURED: (FEATURED,)}
+STEPS = (ABSTRACT, MAIN_TEXT, CURATE)
+STAGES = {ABSTRACT: RECALL, MAIN_TEXT: RECALL, CURATE: CURATE}
+TITLES = {ABSTRACT: "Abstract", MAIN_TEXT: "Main text", CURATE: "Curate"}
+ROLES = {CURATE: (REVIEW, PICK)}
+RECALL_COMMANDS = {"run": (ABSTRACT, MAIN_TEXT), ABSTRACT: (ABSTRACT,), MAIN_TEXT: (MAIN_TEXT,)}
+COMMANDS = {**{f"{RECALL} {name}": steps for name, steps in RECALL_COMMANDS.items()}, CURATE: (CURATE,)}
+
+
+def title_of(step: str) -> str:
+    return TITLES.get(step, step.capitalize())
+
+
+def command_of(steps: Sequence[str]) -> str | None:
+    return next((f"axv {name}" for name, chosen in COMMANDS.items() if list(chosen) == list(steps)), None)
+
+
+def role_of(chunk: str) -> str:
+    return chunk.split("-", 1)[0]
 
 
 def skills_of(step: str) -> tuple[str, ...]:
     return ROLES.get(step, (step,))
+
+
+def copied_skill(step: str) -> Path:
+    return Path(".skills") / STAGES[step]
 
 
 def instructions_key(step: str, skill: str) -> str:
@@ -31,7 +50,7 @@ def packaged_taste() -> Path:
 
 
 def packaged_skill(step: str, skill: str) -> Path:
-    return SKILLS / step if skill == step else SKILLS / step / skill
+    return SKILLS / STAGES[step] / skill
 
 
 def packaged_instructions(step: str, skill: str | None = None) -> Path:

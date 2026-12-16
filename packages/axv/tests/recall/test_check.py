@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from axv.recall.skill import ABSTRACT, CHECK, FEATURED, MAIN_TEXT, PICK, REVIEW, keep_skill, packaged_instructions, packaged_taste
+from axv.recall.skill import ABSTRACT, CHECK, CURATE, MAIN_TEXT, PICK, REVIEW, keep_skill, packaged_instructions, packaged_taste
 
 CHUNK = Path(__file__).parent.parent / "fixtures" / "recall" / "chunk"
 
@@ -42,7 +42,7 @@ def unordered(rows):
 
 
 def misreasoned(rows):
-    return [rows[0] | {"reason": "task_specific", "directions": []}, *rows[1:]]
+    return [rows[0] | {"reason": "generality", "directions": []}, *rows[1:]]
 
 
 def sharing_a_draft(rows):
@@ -82,10 +82,11 @@ def test_the_packaged_taste_and_instructions_pass_and_a_broken_example_or_a_reas
     assert "的示例" in output
     code, output = checked(skill, "--guideline", instructions)
     assert code == 1
-    assert "都没有提到原因 domain_specific" in output
+    assert "都没有提到原因 audience" in output
 
 
 MAIN_TEXT_CHUNK = Path(__file__).parent.parent / "fixtures" / "recall" / "main-text-chunk"
+MAIN_TEXT_TIERS = Path(__file__).parent.parent / "fixtures" / "recall" / "main-text-tiers"
 
 
 @pytest.fixture(scope="module")
@@ -104,6 +105,7 @@ def main_text_chunk_with(tmp_path, change):
 
 def test_the_main_text_output_of_a_real_agent_passes_and_so_do_the_packaged_taste_and_instructions(main_text_skill):
     assert checked(main_text_skill, MAIN_TEXT_CHUNK) == (0, "合格\n")
+    assert checked(main_text_skill, MAIN_TEXT_TIERS) == (0, "合格\n")
     assert checked(main_text_skill, "--guideline", packaged_taste(), packaged_instructions(MAIN_TEXT)) == (0, "合格\n")
 
 
@@ -114,13 +116,18 @@ def test_the_main_text_output_of_a_real_agent_passes_and_so_do_the_packaged_tast
         (lambda rows: [rows[0] | {"answer": "没有交代"}, rows[1]], "第 1 行（2606.06201）answer：这篇没有摘要筛选的问题，应为 null"),
         (lambda rows: [row | {"summary": rows[0]["summary"]} for row in rows], "2 篇共用同一句 summary"),
         (
-            lambda rows: [rows[0] | {"tier": "noted", "reason": "weak_contribution"}, rows[1]],
-            "第 1 行（2606.06201）整行：Value error, reason 是 weak_contribution",
+            lambda rows: [rows[0] | {"tier": "related", "reason": None}, rows[1]],
+            "第 1 行（2606.06201）整行：Value error, reason 为 null 时",
         ),
-        (lambda rows: [rows[0] | {"tier": "noted", "reason": "unclear"}, rows[1]], None),
-        (lambda rows: [rows[0], rows[1] | {"reason": "weak_contribution"}], "第 2 行（2606.05769）reason："),
+        (lambda rows: [rows[0] | {"tier": "related", "reason": "unclear"}, rows[1]], None),
+        (lambda rows: [rows[0], rows[1] | {"tier": "related", "reason": "weak_contribution"}], "第 2 行（2606.05769）reason："),
+        (lambda rows: [rows[0], rows[1] | {"tier": "noted", "reason": "unclear"}], "第 2 行（2606.05769）整行：Input tag 'noted'"),
         (lambda rows: [rows[0], rows[1] | {"tier": "interested", "reason": None}], "第 2 行（2606.05769）featured_candidate："),
         (lambda rows: [rows[0], rows[1] | {"featured_candidate": False}], "第 2 行（2606.05769）featured_candidate：Extra inputs are not permitted"),
+        (
+            lambda rows: [rows[0], rows[1] | {"tier": "related", "reason": None, "featured_candidate": True}],
+            "第 2 行（2606.05769）featured_candidate：Extra inputs are not permitted",
+        ),
     ],
 )
 def test_each_kind_of_broken_main_text_output_is_named(main_text_skill, tmp_path, change, complaint):
@@ -128,20 +135,20 @@ def test_each_kind_of_broken_main_text_output_is_named(main_text_skill, tmp_path
     assert (code, output) == (0, "合格\n") if complaint is None else complaint in output
 
 
-FEATURED_CHUNKS = Path(__file__).parent.parent / "fixtures" / "recall"
+CURATE_CHUNKS = Path(__file__).parent.parent / "fixtures" / "recall"
 
 
 @pytest.fixture(scope="module", params=[REVIEW, PICK])
-def featured_skill(request, tmp_path_factory):
+def curate_skill(request, tmp_path_factory):
     kept = tmp_path_factory.mktemp("kept") / "skill"
-    keep_skill(FEATURED, request.param, kept, packaged_taste(), packaged_instructions(FEATURED, request.param))
+    keep_skill(CURATE, request.param, kept, packaged_taste(), packaged_instructions(CURATE, request.param))
     return request.param, kept
 
 
-def test_the_featured_output_of_a_real_agent_passes_and_so_do_the_packaged_instructions(featured_skill):
-    role, kept = featured_skill
-    assert checked(kept, FEATURED_CHUNKS / f"featured-{role}") == (0, "合格\n")
-    assert checked(kept, "--guideline", packaged_taste(), packaged_instructions(FEATURED, role)) == (0, "合格\n")
+def test_the_curate_output_of_a_real_agent_passes_and_so_do_the_packaged_instructions(curate_skill):
+    role, kept = curate_skill
+    assert checked(kept, CURATE_CHUNKS / f"curate-{role}") == (0, "合格\n")
+    assert checked(kept, "--guideline", packaged_taste(), packaged_instructions(CURATE, role)) == (0, "合格\n")
 
 
 @pytest.mark.parametrize(
@@ -154,13 +161,13 @@ def test_the_featured_output_of_a_real_agent_passes_and_so_do_the_packaged_instr
         (PICK, lambda rows: [rows[0], rows[1] | {"tier": "related"}], "第 2 行（2612.16095）整行："),
     ],
 )
-def test_each_kind_of_broken_featured_output_is_named(tmp_path, role, change, complaint):
+def test_each_kind_of_broken_curate_output_is_named(tmp_path, role, change, complaint):
     kept = tmp_path / "skill"
-    keep_skill(FEATURED, role, kept, packaged_taste(), packaged_instructions(FEATURED, role))
+    keep_skill(CURATE, role, kept, packaged_taste(), packaged_instructions(CURATE, role))
     chunk = tmp_path / "chunk"
     chunk.mkdir()
-    shutil.copy(FEATURED_CHUNKS / f"featured-{role}" / "papers.jsonl", chunk)
-    rows = [json.loads(line) for line in (FEATURED_CHUNKS / f"featured-{role}" / "judged.jsonl").read_text().splitlines()]
+    shutil.copy(CURATE_CHUNKS / f"curate-{role}" / "papers.jsonl", chunk)
+    rows = [json.loads(line) for line in (CURATE_CHUNKS / f"curate-{role}" / "judged.jsonl").read_text().splitlines()]
     (chunk / "judged.jsonl").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in change(rows)))
     code, output = checked(kept, chunk)
     assert code == 1
