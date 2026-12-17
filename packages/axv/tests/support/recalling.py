@@ -9,11 +9,13 @@ from support.served import Arxiv
 
 from axv.cli import main
 
-FIXTURES = Path(__file__).parent.parent / "fixtures" / "recall"
+FIXTURES = Path(__file__).parent.parent / "fixtures" / "pipeline" / "recall"
+CATALOG = Path(__file__).parent.parent / "fixtures" / "batch" / "catalog"
+AGENT_LOGS = Path(__file__).parent.parent / "fixtures" / "pipeline" / "runtime" / "agents"
 IDS = [json.loads(line)["id"] for line in (FIXTURES / "chunk" / "papers.jsonl").read_text().splitlines()]
 LABEL = "papers-" + hashlib.sha256(" ".join(sorted(IDS)).encode()).hexdigest()[:8]
 RUN = f"{LABEL}/20261214T093000Z"
-CONFIG = f'[recall]\ndir = "recall"\n\n[recall.abstract]\nchunk_size = 6\n\n[catalog]\ndir = "{FIXTURES / "catalog"}"\n'
+CONFIG = f'[pipeline]\ndir = "."\n\n[recall.abstract]\nchunk_size = 6\n\n[catalog]\ndir = "{CATALOG}"\n'
 FAKE_AGENTRUN = """#!{python}
 import json, sys
 from pathlib import Path
@@ -55,8 +57,8 @@ LIMIT = {"exit": 4, "stderr": "usage limit reached"}
 REJECTED = {"exit": 2, "stderr": "agentrun: the sandbox cannot start", "end": {"type": "end", "status": "rejected", "detail": "the sandbox cannot start"}}
 UNKNOWN_MODEL = {
     "exit": 1,
-    "stderr": (FIXTURES / "unknown-model.stderr.txt").read_text(),
-    "end": json.loads((FIXTURES / "unknown-model.end.jsonl").read_text()),
+    "stderr": (AGENT_LOGS / "unknown-model.stderr.txt").read_text(),
+    "end": json.loads((AGENT_LOGS / "unknown-model.end.jsonl").read_text()),
 }
 
 

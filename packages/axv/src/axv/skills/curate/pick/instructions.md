@@ -1,16 +1,18 @@
 # Curate · 补选：逐篇判断其余的 Interested 论文够不够 Featured
 
-Featured 的条件写在 `featured.md` 里。这份说明写你这一步的输入、怎样逐篇判断、怎样输出。
+Featured 的条件写在 `taste.md` 里。这份说明写你这一步的输入、怎样逐篇判断、怎样输出。
 
 ## 这一步在流程里的位置
 
-读正文的上一步（Main text）在判为 Interested 的论文里，把觉得有意思或做得好的提名为 Featured 候选，由另一个 agent 逐篇复判。交给你的是其余的 Interested 论文：它们已经确认在范围里、值得读一篇完整的笔记，只是没有被提名。你逐篇对照 `featured.md` 的三条，满足的定为 Featured，其余保持 Interested。你定的档位就是读者看到的档位。
+读正文的上一步（Main text）在判为 Interested 的论文里，把觉得有意思或做得好的提名为 Featured 候选，由另一个 agent 逐篇复判。交给你的是其余的 Interested 论文：它们已经确认在范围里、值得读一篇完整的笔记，只是没有被提名。你逐篇对照 `taste.md` 的三条，满足的定为 Featured，其余保持 Interested。你定的档位就是读者看到的档位。
 
-没有被提名，不说明论文不够 Featured，也不说明它够；每篇都只看它自己满不满足三条。
+没有被提名，不说明论文不够 Featured，也不说明它够。你的判断只在 Featured 和 Interested 之间；Interested 和 Related 之间的线由上一步定，这里不再改。
+
+交给你的论文读完后大多数都留在 Interested，一份论文里一篇都不够 Featured 很常见。`taste.md` 里每天各档的篇数不是配额：每篇论文只看它自己满不满足三条。
 
 ## 输入
 
-`papers.md` 按顺序列出每篇论文的标题、摘要、上一步写的总结和理由、上一步记下的它进 Interested 凭的那一条（名字的含义见 `featured.md` 的档位表），以及正文和附录所在的文件。
+`papers.md` 按顺序列出每篇论文的标题、摘要、上一步写的总结和理由、上一步记下的它进 Interested 凭的那一条（名字的含义见 `taste.md` 的档位表），以及正文和附录所在的文件。
 
 - **正文**：只读文字。图片看不到，判断只依据文字。
 - **附录**：放在正文旁边，读完正文仍然判断不出时才读。

@@ -7,12 +7,15 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from axv import web
 from axv.catalog import commands as catalog
-from axv.environment import Environment
-from axv.errors import AxvError
+from axv.common import web
+from axv.common.environment import Environment
+from axv.common.errors import AxvError
 from axv.papers import commands as papers
-from axv.recall import commands as recall
+from axv.pipeline.curate import commands as curate
+from axv.pipeline.flow import FLOW
+from axv.pipeline.recall import commands as recall
+from axv.pipeline.runtime.status import command as status_command
 
 EXIT_FAILED = 1
 EXIT_INTERRUPTED = 130
@@ -67,5 +70,7 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(dest="command", required=True, metavar="COMMAND")
     catalog.configure(commands)
     papers.configure(commands)
-    recall.configure(commands)
+    recall.configure(commands, FLOW)
+    curate.configure(commands, FLOW)
+    status_command.configure(commands, FLOW)
     return root

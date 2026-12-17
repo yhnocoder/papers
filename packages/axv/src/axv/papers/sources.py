@@ -2,9 +2,9 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from axv.pacing import Site
+from axv.common.pacing import Site
+from axv.common.web import Reply
 from axv.papers.target import Paper
-from axv.web import Reply
 
 EXPORT = Site("export.arxiv.org", 0.0, burst=3, rest=1.0)
 CANONICAL_HOST = "arxiv.org"

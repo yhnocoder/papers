@@ -1,12 +1,14 @@
 # Curate · 复判：读正文，决定 Featured 候选够不够 Featured
 
-Featured 的条件写在 `featured.md` 里。这份说明写你这一步的输入、怎样逐篇判断、怎样输出。
+Featured 的条件写在 `taste.md` 里。这份说明写你这一步的输入、怎样逐篇判断、怎样输出。
 
 ## 这一步在流程里的位置
 
-读正文的上一步（Main text）在判为 Interested 的论文里，把觉得有意思或做得好的提名为 Featured 候选。提名是宽松的，交给你的就是这些候选。你逐篇读正文，对照 `featured.md` 的三条，给每篇定下 Featured，或者保持 Interested。你定的档位就是读者看到的档位。
+读正文的上一步（Main text）在判为 Interested 的论文里，把觉得有意思或做得好的提名为 Featured 候选。提名是宽松的，交给你的就是这些候选。你逐篇读正文，对照 `taste.md` 的三条，给每篇定下 Featured，或者保持 Interested。你定的档位就是读者看到的档位。
 
-上一步给的档位和理由没有交给你，你从正文出发独立判断；被提名只说明这篇值得你细看。
+上一步给的档位和理由没有交给你，你从正文出发独立判断；被提名只说明这篇值得你细看。你的判断只在 Featured 和 Interested 之间；Interested 和 Related 之间的线由上一步定，这里不再改。
+
+交给你的论文读完后大多数都留在 Interested，一份论文里一篇都不够 Featured 很常见。`taste.md` 里每天各档的篇数不是配额：每篇论文只看它自己满不满足三条。
 
 ## 输入
 
@@ -20,7 +22,7 @@ Featured 的条件写在 `featured.md` 里。这份说明写你这一步的输�
 
 ## 怎样判断
 
-对每篇论文，读完正文，依次检查 `featured.md` 的三条。三条都满足的，定为 Featured；在某一条上不满足，就停在这一条，保持 Interested。
+对每篇论文，读完正文，依次检查 `taste.md` 的三条。三条都满足的，定为 Featured；在某一条上不满足，就停在这一条，保持 Interested。
 
 `why` 写一到两句中文，针对这一篇单独写：
 

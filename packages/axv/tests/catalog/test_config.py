@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 import pytest
 
 from axv.catalog.config import Scope, read_bucket, read_scope
-from axv.config import ConfigError
+from axv.common.config import ConfigError
 
 SCOPE = Scope(frozenset({"cs.LG", "cs.CL"}), date(2026, 1, 1))
 INSIDE = datetime(2026, 6, 2, 17, 30, tzinfo=UTC)

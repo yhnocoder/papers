@@ -9,7 +9,7 @@ from support.oai_pages import FIRST, SECOND, page, record
 from axv.catalog.config import Scope
 from axv.catalog.oai import ENDPOINT, OaiError, pages, read_page, requested_set
 from axv.catalog.record import Record
-from axv.web import Reply, WebError
+from axv.common.web import Reply, WebError
 
 SCOPE = Scope(frozenset({"cs.LG", "cs.CL"}), date(2026, 1, 1))
 

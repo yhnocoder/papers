@@ -1,0 +1,102 @@
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from rich.console import RenderableType
+
+from axv.common.environment import Environment
+from axv.common.errors import AxvError
+from axv.pipeline.runtime.asked import Asked
+from axv.pipeline.runtime.expectations import Outcome
+from axv.pipeline.runtime.runs import Run
+
+type Papers = list[dict[str, Any]]
+
+
+@dataclass(frozen=True, slots=True)
+class Skill:
+    name: str
+    key: str
+    help: str
+
+
+@dataclass(frozen=True, slots=True)
+class Size:
+    name: str
+    default: int
+    help: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Given:
+    asked: Asked
+    config: Path | None
+    environment: Environment
+    origin: Path | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Taken:
+    papers: Papers
+    withdrawn: Sequence[Mapping[str, Any]] | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Step:
+    name: str
+    title: str
+    stage: str
+    skills: Sequence[Skill]
+    sizes: Sequence[Size]
+    timeout: int
+    model: str
+    source: "Step | None"
+    named_papers_need_source: bool
+    expected: Sequence[str]
+    preparing: str
+    counts: frozenset[str]
+    take: Callable[[Given], Taken]
+    entering: Callable[[Run], Papers] | None
+    prepare: Callable[[Run, Papers, Mapping[str, Any], Given], None]
+    sum_up: Callable[[Run, Sequence[Mapping[str, Any]], Sequence[Mapping[str, Any]]], dict[str, Any]]
+    outcomes: Callable[[Run, bool], dict[str, Outcome]]
+    shown: Callable[[Mapping[str, Any]], list[RenderableType]]
+    ended: Callable[[Mapping[str, Any], int], str | None]
+
+    @property
+    def section(self) -> str:
+        return self.stage if self.name == self.stage else f"{self.stage}.{self.name}"
+
+
+class UnknownStepError(AxvError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class Flow:
+    commands: Mapping[str, Sequence[Step]]
+
+    @property
+    def steps(self) -> dict[str, Step]:
+        return {step.name: step for steps in self.commands.values() for step in steps}
+
+    @property
+    def expected(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(value for step in self.steps.values() for value in step.expected))
+
+    @property
+    def stages(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(step.stage for step in self.steps.values()))
+
+    def step_named(self, name: str) -> Step:
+        steps = self.steps
+        if name not in steps:
+            raise UnknownStepError(f"{name} is not a step this axv knows; the steps are {', '.join(steps)}")
+        return steps[name]
+
+    def maker_of(self, step: Step) -> str:
+        return next(f"axv {command}" for command, steps in self.commands.items() if steps[-1] is step)
+
+    def command_of(self, names: Sequence[str]) -> str | None:
+        return next((f"axv {command}" for command, steps in self.commands.items() if [step.name for step in steps] == list(names)), None)

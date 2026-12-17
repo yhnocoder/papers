@@ -1,12 +1,16 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
-from axv.errors import AxvError
+from axv.common.environment import Environment
+from axv.common.errors import AxvError
+from axv.common.pacing import pacing_of
+from axv.common.web import OK, Get, Reply, WebError
 from axv.papers.cache import Cache, Copy
-from axv.papers.sources import Source
+from axv.papers.config import cache_folder
+from axv.papers.sources import EXPORT, Source
 from axv.papers.target import Paper
-from axv.web import OK, Get, Reply, WebError
 
 NOT_THERE = 404
 REFUSALS = frozenset({403, 429, 503})
@@ -86,3 +90,8 @@ class Library:
         if reply.status != OK:
             raise TroubleError(f"{host} answered {reply.status} for {url}")
         return reply
+
+
+def arxiv_library(folder: Path | None, config: Path | None, sources: Sequence[Source], environment: Environment) -> Library:
+    cache = Cache(cache_folder(folder, config, environment))
+    return Library(cache, pacing_of(environment).paced(environment.get, EXPORT), sources)

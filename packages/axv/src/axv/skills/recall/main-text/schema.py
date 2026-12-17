@@ -1,7 +1,8 @@
 from typing import Annotated, Literal, Self, get_args
 
+from checking import Text
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
-from taste import Aspect, CannotJudgeReason, Directions, Text, directions_against_aspect
+from taste import Aspect, CannotJudgeReason, Directions, directions_against_aspect
 
 InterestedReason = Literal["technical_report", "solid", "interesting"]
 

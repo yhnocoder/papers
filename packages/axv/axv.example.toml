@@ -36,24 +36,27 @@ bucket = "dailypapers-catalog"
 # Optional. Where the downloaded originals of papers are kept. --dir on the command line wins over it.
 dir = "~/.cache/axv/papers"
 
+[pipeline]
+
+# Optional. Where the stages keep their runs: a folder for each stage in it, recall/ and curate/,
+# and in each, runs/ for what the runs keep and work/ for where their agents work.
+dir = "~/.cache/axv"
+
+# Optional. Agents at work at once, in any stage; --concurrency on the command line wins over it.
+concurrency = 4
+
+# Optional. Seconds an agent may go without an event before axv status marks it quiet.
+quiet_after = 300
+
 [recall]
 
-# Optional. What papers the reader wants, which every step judges by; without it, the one packaged
-# with axv. --taste on the command line wins over it. Each run keeps a copy of the one it used.
-# taste = "~/.config/axv/taste.md"
-
-# Optional. Where recall and curate keep their runs, one folder for each.
-dir = "~/.cache/axv/recall"
-
-# Optional. Agents at work at once; --concurrency on the command line wins over it.
-concurrency = 4
+# Optional. What papers the reader wants, which Abstract and Main text judge by; without it, the
+# one packaged with axv. --taste of axv recall wins over it. Each run keeps a copy of the one it used.
+# taste = "~/.config/axv/recall-taste.md"
 
 # Optional. The model of the agents of Abstract and Main text, as agentrun takes it; --model on the
 # command line wins over it.
 model = "sonnet"
-
-# Optional. Seconds an agent may go without an event before axv recall status marks it quiet.
-quiet_after = 300
 
 [recall.abstract]
 
@@ -89,8 +92,9 @@ chunk_chars = 420000
 
 [curate]
 
-# axv curate keeps its runs in the dir of [recall], beside the runs they go on from, and takes
-# taste, concurrency and quiet_after from there.
+# Optional. Who the reader is and when a paper is Featured, which both agents of Curate judge by;
+# without it, the one packaged with axv. --taste of axv curate wins over it.
+# taste = "~/.config/axv/curate-taste.md"
 
 # Optional. How the agent that reviews the Featured candidates judges, and how the agent that looks
 # over the rest of Interested picks, beside the taste; without them, the instructions packaged
@@ -104,3 +108,11 @@ model = "opus"
 
 # Optional. Seconds one agent may work before agentrun stops it.
 timeout = 3600
+
+# Optional. The most Featured candidates one reviewing agent reads; --chunk-size on the command
+# line wins over it. The agent that looks over the rest of Interested gets them all at once.
+chunk_size = 7
+
+# Optional. The most characters of main text one reviewing agent reads; a longer paper gets a
+# chunk of its own. --chunk-chars on the command line wins over it.
+chunk_chars = 420000

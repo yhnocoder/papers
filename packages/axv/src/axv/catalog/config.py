@@ -5,8 +5,8 @@ from pathlib import Path
 from typing import Any, cast
 
 from axv.catalog.record import VERSION
-from axv.config import ConfigError, local_folder, settings_of
-from axv.environment import Environment
+from axv.common.config import ConfigError, local_folder, settings_of
+from axv.common.environment import Environment
 
 PART = "catalog"
 

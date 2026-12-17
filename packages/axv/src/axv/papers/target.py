@@ -1,10 +1,13 @@
 import re
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TextIO
 from urllib.parse import urlsplit
 
-from axv.errors import AxvError
+from axv.common.errors import AxvError
 
+STDIN = "-"
 PAPER = re.compile(r"(?P<id>\d{2}(?P<month>\d{2})\.\d{4,5})(?:v(?P<version>[1-9]\d*))?")
 OLD_STYLE = re.compile(r"[a-z-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?")
 HOSTS = frozenset({"arxiv.org", "www.arxiv.org"})
@@ -78,3 +81,11 @@ def paper_at(address: str) -> Paper:
     if paper is None:
         raise TargetError(f"{address} holds no arXiv identifier")
     return paper
+
+
+def named(targets: Iterable[str], stdin: TextIO) -> Iterator[str]:
+    for target in targets:
+        if target == STDIN:
+            yield from (line.strip() for line in stdin if line.strip())
+        else:
+            yield target

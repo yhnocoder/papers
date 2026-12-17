@@ -5,18 +5,17 @@
 - `papers.md`：按顺序列出这一份的论文，每篇的标题、摘要、上一步写的总结和理由、进 Interested 凭的那一条，以及正文和附录所在的文件。
 - `papers/`：每篇论文一个目录，`paper.md` 是正文，`appendix.md` 是附录（有的论文没有）。
 - `papers.jsonl`：同样的论文，用来核对 id 和顺序。
-- `.skills/curate/featured.md`：Featured 的条件，是判断标准。
+- `.skills/curate/taste.md`：Featured 的条件，是判断标准。
 - `.skills/curate/instructions.md`：这一步的输入、怎样逐篇判断、怎样输出。
-- `.skills/curate/taste.md`：读者是谁、做什么工作。
 - `.skills/curate/schema.py`：每一行输出的格式。
 
 ## 判断
 
-先完整读 featured.md、instructions.md、taste.md 和 schema.py，再完整读 `papers.md`。taste.md 用来了解读者是谁、做什么工作；交给你的论文都已经判过在范围里，taste.md 里判断范围的规则不用再看。
+先完整读 taste.md、instructions.md 和 schema.py，再完整读 `papers.md`。
 
 然后按 instructions.md 一篇一篇判断：先看 `papers.md` 里的内容，拿不准的再用 Read 读完它的 `paper.md`，文件长的用 offset 和 limit 分段读，直到读完；读完正文仍然判断不出时，再读附录。
 
-判断依据 featured.md 的条件、instructions.md、taste.md、`papers.md` 和你亲自读到的正文。需要的材料都在上面列出的文件里：不读别的文件，不上网查；要读的正文都用 Read 亲自读，不写脚本处理。
+判断依据 taste.md 的条件、instructions.md、`papers.md` 和你亲自读到的正文。需要的材料都在上面列出的文件里：不读别的文件，不上网查；要读的正文都用 Read 亲自读，不写脚本处理。
 
 ## 输出
 

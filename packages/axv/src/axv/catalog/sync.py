@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from axv.catalog.store import STATE, strangers
-from axv.errors import AxvError
+from axv.common.errors import AxvError
 
 
 class SyncError(AxvError):
