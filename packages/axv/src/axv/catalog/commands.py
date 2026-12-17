@@ -17,11 +17,11 @@ from axv.catalog.record import Record
 from axv.catalog.remote import RemoteStore, open_remote
 from axv.catalog.store import BASE_PATTERN, STATE, Held, Holding, Store, StoreError, base_name, state_text
 from axv.catalog.sync import SyncError, pull_plan, push_plan
-from axv.config import VARIABLE, find_config
-from axv.environment import Environment
-from axv.output import write_result
-from axv.pacing import pacing_of
-from axv.progress import Say, progress_bar, running_total, status_line
+from axv.common.config import VARIABLE, find_config
+from axv.common.environment import Environment
+from axv.common.output import write_result
+from axv.common.pacing import pacing_of
+from axv.common.progress import Say, progress_bar, running_total, status_line
 
 EXIT_INVALID = 3
 EXAMPLES = 10

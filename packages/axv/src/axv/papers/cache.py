@@ -3,7 +3,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from axv.files import replace_with
+from axv.common.files import replace_with
 from axv.papers.target import Paper
 
 VERSION = re.compile(r"v([1-9]\d*)")

@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
+from axv.common.web import Reply
 from axv.papers.sources import ARXIV, PDF, SOURCES
 from axv.papers.target import Paper
-from axv.web import Reply
 
 SERVED = Path(__file__).parent.parent / "fixtures" / "papers"
 PAGE = (SERVED / "2606.06038v1" / "arxiv.html").read_bytes()

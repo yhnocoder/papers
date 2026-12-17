@@ -1,19 +1,21 @@
-# 读正文，定下 Featured 候选的最终档位
+# 读正文，决定 Featured 候选够不够 Featured
 
 当前目录是你这一份的工作目录：
 
 - `papers.md`：按顺序列出要判断的论文，每篇的标题，以及正文和附录所在的文件。
 - `papers/`：每篇论文一个目录，`paper.md` 是正文，`appendix.md` 是附录（有的论文没有）。
 - `papers.jsonl`：同样的论文，用来核对 id 和顺序。
-- `.skills/curate/instructions.md`：这一步怎么判断、怎么输出，是判断标准。
-- `.skills/curate/taste.md`：读者是谁、关心哪些方向，用来理解读者。
+- `.skills/curate/taste.md`：Featured 的条件，是判断标准。
+- `.skills/curate/instructions.md`：这一步的输入、怎样逐篇判断、怎样输出。
 - `.skills/curate/schema.py`：每一行输出的格式。
 
 ## 判断
 
-先完整读 instructions.md、taste.md 和 schema.py，再读 `papers.md`。然后按顺序一篇一篇判断：用 Read 读完这一篇的 `paper.md`，文件长的用 offset 和 limit 分段读，直到读完；读完正文仍然判断不出时，再读附录。
+先完整读 taste.md、instructions.md 和 schema.py，再读 `papers.md`。
 
-判断只依据 instructions.md 和你亲自读到的正文。需要的材料都在上面列出的文件里：不读别的文件，不上网查；正文用 Read 亲自读，不写脚本处理。
+然后按顺序一篇一篇判断：用 Read 读完这一篇的 `paper.md`，文件长的用 offset 和 limit 分段读，直到读完；读完正文仍然判断不出时，再读附录。
+
+判断依据 taste.md 的条件、instructions.md 和你亲自读到的正文。需要的材料都在上面列出的文件里：不读别的文件，不上网查；正文用 Read 亲自读，不写脚本处理。
 
 ## 输出
 
@@ -29,4 +31,4 @@ python3 .skills/curate/check.py
 
 `papers.md`、`papers.jsonl`、`papers/` 和 `.skills/` 里的文件是输入，保持原样。
 
-最后报告三个档位各自的篇数。
+最后报告定为 Featured 和保持 Interested 的各是哪几篇。

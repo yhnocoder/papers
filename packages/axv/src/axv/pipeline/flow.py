@@ -1,0 +1,12 @@
+from axv.pipeline.curate import step as curate
+from axv.pipeline.recall import abstract, main_text
+from axv.pipeline.runtime.step import Flow
+
+FLOW = Flow(
+    {
+        "recall run": (abstract.STEP, main_text.STEP),
+        "recall abstract": (abstract.STEP,),
+        "recall main-text": (main_text.STEP,),
+        "curate": (curate.STEP,),
+    }
+)

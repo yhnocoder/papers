@@ -11,12 +11,12 @@ from uuid import uuid4
 
 from pyarrow import fs
 
-from axv import web
 from axv.catalog.record import VERSION, Record
 from axv.catalog.signing import Credentials, Message, signed
 from axv.catalog.store import STATE, Held, held_of, is_data_name, key_columns, next_daily_name, parquet_bytes, state_text, strangers
 from axv.catalog.text import one_line
-from axv.errors import AxvError
+from axv.common import web
+from axv.common.errors import AxvError
 
 ENDPOINT = "AXV_CATALOG_S3_ENDPOINT"
 ACCESS_KEY_ID = "AXV_CATALOG_S3_ACCESS_KEY_ID"

@@ -1,30 +1,21 @@
 import argparse
-import importlib
-import importlib.util
 import json
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from types import ModuleType
 from typing import Any, TextIO
 
-from axv.config import VARIABLE
-from axv.environment import Environment
-from axv.errors import AxvError
-from axv.pacing import pacing_of
+from axv.common.config import VARIABLE
+from axv.common.environment import Environment
+from axv.common.progress import Say, status_line
 from axv.papers.batch import obtain_each
-from axv.papers.cache import Cache
-from axv.papers.config import cache_folder
-from axv.papers.library import Library, Obtained
-from axv.papers.rendering import BODY, PARTS
+from axv.papers.library import Library, Obtained, arxiv_library
+from axv.papers.rendering import BODY, PARTS, conversion_module
 from axv.papers.sources import EXPORT, SOURCES, Source
-from axv.papers.target import Asked, Local, TargetError, parse_target
-from axv.progress import Say, status_line
+from axv.papers.target import STDIN, Asked, Local, TargetError, named, parse_target
 
 EXIT_USAGE = 2
 EXIT_MISSED = 3
-STDIN = "-"
 NAMES = [source.name for source in SOURCES]
-CONVERSION_PACKAGES = ("bs4", "lxml", "markdownify", "pymupdf")
 PAPER = "an arXiv identifier, with or without a version, or an arxiv.org address"
 
 
@@ -118,12 +109,6 @@ def run_to(options: argparse.Namespace, environment: Environment) -> int:
     return EXIT_MISSED if any_missed or conversion.any_failed else 0
 
 
-def conversion_module() -> ModuleType:
-    if any(importlib.util.find_spec(package) is None for package in CONVERSION_PACKAGES):
-        raise AxvError('converting papers needs more packages; install axv with its "papers" extra, written axv[papers]')
-    return importlib.import_module("axv.papers.convert")
-
-
 def targets_to_convert(options: argparse.Namespace, environment: Environment) -> list[Asked | Local]:
     texts = list(named(options.targets, environment.stdin))
     if options.output is None and (len(texts) != 1 or STDIN in options.targets):
@@ -176,11 +161,6 @@ def library_of(options: argparse.Namespace, environment: Environment) -> Library
     return arxiv_library(options.dir, options.config, options.source, environment)
 
 
-def arxiv_library(folder: Path | None, config: Path | None, sources: Sequence[Source], environment: Environment) -> Library:
-    cache = Cache(cache_folder(folder, config, environment))
-    return Library(cache, pacing_of(environment).paced(environment.get, EXPORT), sources)
-
-
 def foresee(asked: Iterable[Asked], library: Library, *, refresh: bool, environment: Environment) -> int:
     requested = 0
     for each in asked:
@@ -194,14 +174,6 @@ def foresee(asked: Iterable[Asked], library: Library, *, refresh: bool, environm
 def described(got: Obtained) -> Mapping[str, object]:
     paper = got.copy.paper
     return {"id": paper.id, "version": paper.version, "source": got.source.name, "cached": got.cached, "path": str(got.copy.path)}
-
-
-def named(targets: Iterable[str], stdin: TextIO) -> Iterator[str]:
-    for target in targets:
-        if target == STDIN:
-            yield from (line.strip() for line in stdin if line.strip())
-        else:
-            yield target
 
 
 def emit(stream: TextIO, line: Mapping[str, object]) -> None:

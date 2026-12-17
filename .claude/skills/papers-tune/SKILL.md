@@ -52,7 +52,7 @@ description: 调优论文筛选的判断标准：找出判错的论文，并行�
 
 ### 判断标准在哪
 
-- taste：两步共用的偏好，读者要看什么论文；
+- taste：两步共用的偏好，读者要看什么论文；随 axv 打包的在 `packages/axv/src/axv/skills/recall/taste.md`，配置里 `[recall]` 的 `taste` 可以换成别的文件（Curate 有自己的 taste，在 `skills/curate/taste.md`，不归这里调）；
 - Abstract 和 Main text 各自的说明（instructions）：这一步怎么判、怎么输出。
 
 一次运行实际用的文件，写在它 `summary.json` 的 `taste`、`abstract.instructions`、`main-text.instructions` 里。试改时复制这几份，采纳时也改这几份。
@@ -65,7 +65,7 @@ description: 调优论文筛选的判断标准：找出判错的论文，并行�
 - `axv recall main-text`：只跑 Main text，用 `--instructions` 指定说明，`--from` 沿用某次运行的 Abstract 结果。只改了 Main text 的说明时用它，并且要带 `--from` 指向问题出现的那次运行：这样 Abstract 留下的待定问题照样传过来，和对照运行只差这一份说明，也省下重跑 Abstract 的钱。
 - `axv recall abstract`：只跑 Abstract，用 `--instructions` 指定说明。
 - 三条命令都接受 `--taste`、`--expect`、`--model`，也都接受日期或论文列表；预期文件本身就可以当论文列表：`axv recall run 文件 --expect 文件`。论文 id 存在 zsh 的一个变量里时不会自动拆开，用数组或写进文件再传。
-- `axv recall status`：看正在跑的运行。
+- `axv status`：看正在跑的运行（Recall 和 Curate 的都列）。运行目录在配置 `[pipeline]` 的 `dir` 下按阶段分开：Recall 的在 `recall/runs/`（本仓库是 `data/recall/runs/`），Curate 的在 `curate/runs/`。
 
 ### 读结果
 

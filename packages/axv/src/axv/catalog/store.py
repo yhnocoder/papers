@@ -16,8 +16,8 @@ from pyarrow import fs
 
 from axv.catalog.record import Record
 from axv.catalog.text import one_line
-from axv.errors import AxvError
-from axv.files import PARTIAL, partial_beside, replace_with
+from axv.common.errors import AxvError
+from axv.common.files import PARTIAL, partial_beside, replace_with
 
 STATE = "state.json"
 DATA_FOLDER = "data"

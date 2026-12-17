@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from axv.config import local_folder
-from axv.environment import Environment
+from axv.common.config import local_folder
+from axv.common.environment import Environment
 
 PART = "papers"
 

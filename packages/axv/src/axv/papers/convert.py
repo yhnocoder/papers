@@ -5,8 +5,8 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Protocol, TextIO
 
-from axv.errors import AxvError
-from axv.files import replace_with
+from axv.common.errors import AxvError
+from axv.common.files import replace_with
 from axv.papers import latexml, pdf
 from axv.papers.library import Obtained
 from axv.papers.rendering import APPENDIX, BODY, REFERENCES, ConversionError, Rendering

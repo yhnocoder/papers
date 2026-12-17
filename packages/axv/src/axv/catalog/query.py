@@ -7,7 +7,7 @@ from typing import Any, TextIO
 
 import duckdb
 
-from axv.errors import AxvError
+from axv.common.errors import AxvError
 
 FORMATS = ("table", "jsonl", "csv")
 KINDS = ("new", "replacement", "all")

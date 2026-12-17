@@ -1,7 +1,7 @@
 from collections import deque
 from collections.abc import Callable, Iterable
 
-from axv.errors import AxvError
+from axv.common.errors import AxvError
 from axv.papers.library import AbsentError, Obtained, RefusedError, TroubleError
 
 TROUBLES_BEFORE_STOPPING = 3

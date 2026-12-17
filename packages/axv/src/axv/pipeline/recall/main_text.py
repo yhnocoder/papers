@@ -1,0 +1,197 @@
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from rich.console import RenderableType
+from rich.text import Text
+
+from axv.catalog.lookup import catalog_papers
+from axv.common.progress import status_line
+from axv.papers.main_texts import MainText, main_texts
+from axv.pipeline.recall import STAGE, abstract
+from axv.pipeline.recall.texts import APPENDIX_FILE, BODY_FILE, LIST, TEXTS, file_lines, readable_lines
+from axv.pipeline.runtime.agents.chunks import grouped_by, write_chunks
+from axv.pipeline.runtime.expectations import Outcome
+from axv.pipeline.runtime.phrases import counted
+from axv.pipeline.runtime.runs import Run, jsonl_text, read_jsonl
+from axv.pipeline.runtime.status.tables import counts_table, papers_summed_up, papers_table
+from axv.pipeline.runtime.step import Given, Papers, Size, Skill, Step, Taken
+from axv.pipeline.runtime.summary import JUDGMENTS
+from axv.pipeline.tiers import INTERESTED, LABELS, MAIN_TEXT_TIERS, OUT, RELATED
+from axv.skills.checking import PAPERS
+
+NAME = "main-text"
+CANDIDATE = "featured_candidate"
+CHUNK_FIELDS = ("id", "title", "question")
+
+
+def entering(source: Run) -> Papers:
+    titles = {paper["id"]: paper["title"] for paper in read_jsonl(source.result / PAPERS)}
+    rows = read_jsonl(source.result / JUDGMENTS)
+    return [{"id": row["id"], "title": titles[row["id"]], "question": row["question"]} for row in rows if abstract.enters_main_text(row)]
+
+
+def take(given: Given) -> Taken:
+    asked, origin = given.asked, given.origin
+    if asked.day is not None and origin is not None:
+        return Taken(entering(Run.of(origin).part(abstract.NAME)))
+    questions = {} if origin is None else {row["id"]: row["question"] for row in read_jsonl(origin / abstract.NAME / JUDGMENTS)}
+    found = catalog_papers(asked.ids, given.config, given.environment)
+    return Taken([{"id": paper, "title": found[paper]["title"], "question": questions.get(paper)} for paper in asked.ids])
+
+
+def listing(papers: Sequence[Mapping[str, Any]], texts: Mapping[str, MainText]) -> str:
+    lines = ["# 这一份的论文", "", f"共 {len(papers)} 篇，按顺序判断。"]
+    for number, paper in enumerate(papers, 1):
+        text = texts[paper["id"]]
+        files = file_lines(paper["id"], len(text.body), len(text.appendix), from_pdf=text.from_pdf)
+        question = f"- 摘要筛选留下的问题：{paper['question']}" if paper["question"] else "- 摘要筛选留下的问题：没有"
+        lines += ["", f"## {number}. {paper['id']}", "", paper["title"], "", *files, question]
+    return "\n".join(lines) + "\n"
+
+
+def write_chunk(folder: Path, papers: Sequence[Mapping[str, Any]], texts: Mapping[str, MainText]) -> None:
+    (folder / PAPERS).write_text(jsonl_text({name: paper[name] for name in CHUNK_FIELDS} for paper in papers), encoding="utf-8")
+    (folder / LIST).write_text(listing(papers, texts), encoding="utf-8")
+    for paper in papers:
+        text = texts[paper["id"]]
+        paper_folder = folder / TEXTS / paper["id"]
+        paper_folder.mkdir(parents=True)
+        (paper_folder / BODY_FILE).write_text(readable_lines(text.body), encoding="utf-8")
+        if text.appendix and not text.from_pdf:
+            (paper_folder / APPENDIX_FILE).write_text(readable_lines(text.appendix) + "\n", encoding="utf-8")
+
+
+def prepare(part: Run, papers: Papers, chosen: Mapping[str, Any], given: Given) -> None:
+    stderr = given.environment.stderr
+    with status_line(stderr, f"Obtaining the main text of {counted(len(papers), 'paper')}") as say:
+        texts, missing = main_texts([paper["id"] for paper in papers], given.config, given.environment, say)
+    if missing:
+        stderr.write(f"No main text, so not judged: {', '.join(missing)}\n")
+    rows = [
+        {
+            **{name: paper[name] for name in CHUNK_FIELDS},
+            "chars": {"body": len(texts[paper["id"]].body), "appendix": len(texts[paper["id"]].appendix)} if paper["id"] in texts else None,
+            "from_pdf": texts[paper["id"]].from_pdf if paper["id"] in texts else None,
+            "missing": missing.get(paper["id"]),
+        }
+        for paper in papers
+    ]
+    obtained = [paper for paper in papers if paper["id"] in texts]
+    groups = grouped_by(obtained, lambda paper: len(texts[paper["id"]].body), chosen["chunk_size"], chosen["chunk_chars"])
+    write_chunks(part, NAME, rows, groups, lambda folder, group: write_chunk(folder, group, texts))
+
+
+def candidate(row: Mapping[str, Any]) -> bool:
+    return bool(row.get(CANDIDATE))
+
+
+def enters_curate(row: Mapping[str, Any]) -> bool:
+    return row["tier"] == INTERESTED
+
+
+def cannot_judge(row: Mapping[str, Any]) -> bool:
+    return row["tier"] == RELATED and row["reason"] is not None
+
+
+def listed(judgments: Sequence[Mapping[str, Any]], titles: Mapping[str, str], fields: Sequence[str]) -> list[dict[str, Any]]:
+    return [{"id": row["id"], "title": titles.get(row["id"], ""), **{name: row[name] for name in fields}} for row in judgments]
+
+
+def statistics(judgments: Sequence[Mapping[str, Any]], papers: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    titles = {paper["id"]: paper["title"] for paper in papers}
+    tiers = Counter(row["tier"] for row in judgments)
+    in_scope = [row for row in judgments if row["tier"] in (INTERESTED, RELATED)]
+
+    def by_reason(tier: str) -> dict[str, int]:
+        return dict(Counter(row["reason"] for row in judgments if row["tier"] == tier).most_common())
+
+    return {
+        "counts": {
+            "judged": len(judgments),
+            "by_tier": {tier: tiers[tier] for tier in MAIN_TEXT_TIERS},
+            "featured_candidates": sum(map(candidate, judgments)),
+            "in_scope_by_direction": dict(Counter(direction for row in in_scope for direction in row["directions"]).most_common()),
+            "interested_by_reason": by_reason(INTERESTED),
+            "out_by_reason": by_reason(OUT),
+        },
+        "interested_papers": listed([row for row in judgments if row["tier"] == INTERESTED], titles, ("directions", "reason", CANDIDATE, "summary", "why")),
+        "cannot_judge": listed([row for row in judgments if cannot_judge(row)], titles, ("reason", "why", "summary")),
+        "without_text": [{"id": paper["id"], "title": paper["title"], "missing": paper["missing"]} for paper in papers if paper["missing"]],
+    }
+
+
+def verdict(row: Mapping[str, Any]) -> dict[str, Any]:
+    marks = [row["tier"], *(["featured candidate"] if candidate(row) else []), *filter(None, [row["reason"]]), *row["directions"]]
+    return {"judged": " · ".join(marks), "why": row["why"], "note": row["answer"]}
+
+
+def sum_up(_part: Run, judgments: Sequence[Mapping[str, Any]], papers: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    return {"statistics": statistics(judgments, papers)}
+
+
+def outcomes(part: Run, _last: bool) -> dict[str, Outcome]:  # noqa: FBT001
+    path = part.result / JUDGMENTS
+    return {row["id"]: Outcome(NAME, row["tier"], verdict(row)) for row in (read_jsonl(path) if path.is_file() else [])}
+
+
+def marks(row: Mapping[str, Any]) -> list[str]:
+    return [*(["featured candidate"] if row.get(CANDIDATE) else []), *row.get("directions", []), *filter(None, [row.get("reason")])]
+
+
+def shown(statistics: Mapping[str, Any]) -> list[RenderableType]:
+    counts = statistics["counts"]
+    parts: list[RenderableType] = []
+    if counts["judged"]:
+        parts.append(counts_table("Tiers", {LABELS[tier]: counts["by_tier"][tier] for tier in MAIN_TEXT_TIERS}))
+        interested = counted(counts["by_tier"][INTERESTED], "Interested paper")
+        parts.append(Text.assemble("Enters Curate: ", (interested, "bold"), f", {counts['featured_candidates']} of them Featured candidates"))
+        parts += [
+            counts_table(title, counts[key])
+            for title, key in (
+                ("In scope, by direction", "in_scope_by_direction"),
+                ("Interested, by reason", "interested_by_reason"),
+                ("Out, by reason", "out_by_reason"),
+            )
+            if counts[key]
+        ]
+        parts += [
+            papers_summed_up(title, statistics[key], marks)
+            for title, key in (("Interested papers", "interested_papers"), ("Cannot judge, so they are Related", "cannot_judge"))
+            if statistics[key]
+        ]
+    if statistics["without_text"]:
+        parts.append(papers_table("No main text, so not judged", statistics["without_text"], "missing", style="yellow"))
+    return parts
+
+
+def ended(counts: Mapping[str, Any], papers: int) -> str | None:
+    tiers: Mapping[str, int] = counts.get("by_tier") or {}
+    return f"{tiers[INTERESTED]} of {papers} are Interested and enter Curate" if INTERESTED in tiers else None
+
+
+STEP = Step(
+    name=NAME,
+    title="Main text",
+    stage=STAGE,
+    skills=(Skill(NAME, "instructions", "how the Main text step judges"),),
+    sizes=(
+        Size("chunk_size", 7, "the most papers one agent judges"),
+        Size("chunk_chars", 420_000, "the most characters of main text one agent reads, though a longer paper gets a chunk of its own"),
+    ),
+    timeout=1800,
+    model="sonnet",
+    source=abstract.STEP,
+    named_papers_need_source=False,
+    expected=MAIN_TEXT_TIERS,
+    preparing="Obtaining the main texts and writing the chunks",
+    counts=frozenset(statistics([], [])["counts"]),
+    take=take,
+    entering=entering,
+    prepare=prepare,
+    sum_up=sum_up,
+    outcomes=outcomes,
+    shown=shown,
+    ended=ended,
+)

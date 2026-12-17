@@ -11,7 +11,7 @@ from typing import Any, cast
 from axv.catalog.config import Scope
 from axv.catalog.raw import UNREADABLE, record_of
 from axv.catalog.record import Record
-from axv.errors import AxvError
+from axv.common.errors import AxvError
 
 MEMBER = "arxiv-metadata-oai-snapshot.json"
 LINE_START = b'{"id":"'

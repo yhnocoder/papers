@@ -5,14 +5,16 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from itertools import zip_longest
 from pathlib import Path
-from typing import cast
+from typing import Annotated, cast
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import StringConstraints, TypeAdapter, ValidationError
 
 PAPERS = "papers.jsonl"
 JUDGED = "judged.jsonl"
 PASSED = "合格"
 EXAMPLE_START = '{"id":'
+
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 def no_problems(_paper: object, _row: object) -> list[str]:

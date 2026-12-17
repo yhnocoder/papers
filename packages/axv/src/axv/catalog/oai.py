@@ -8,9 +8,9 @@ from axv.catalog.config import Scope
 from axv.catalog.raw import UNREADABLE, record_of
 from axv.catalog.record import Record
 from axv.catalog.text import one_line
-from axv.errors import AxvError
-from axv.pacing import Site
-from axv.web import Get, content_of
+from axv.common.errors import AxvError
+from axv.common.pacing import Site
+from axv.common.web import Get, content_of
 
 OAI = "{http://www.openarchives.org/OAI/2.0/}"
 RAW = "{http://arxiv.org/OAI/arXivRaw/}"

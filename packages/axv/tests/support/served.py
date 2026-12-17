@@ -1,7 +1,7 @@
 from email import message_from_string
 from pathlib import Path
 
-from axv.web import Reply, WebError
+from axv.common.web import Reply, WebError
 
 FOLDER = Path(__file__).parent.parent / "fixtures" / "papers"
 PAGE = (FOLDER / "2606.06038v1" / "arxiv.html").read_bytes()

@@ -11,7 +11,7 @@ from support import oai_pages, offline
 from support.offline import NOW
 
 from axv.cli import main
-from axv.web import Reply
+from axv.common.web import Reply
 
 CONFIG = '[catalog]\ncategories = ["cs.LG"]\nstart = 2026-01-01\n'
 

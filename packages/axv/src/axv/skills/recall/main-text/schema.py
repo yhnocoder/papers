@@ -1,7 +1,8 @@
 from typing import Annotated, Literal, Self, get_args
 
+from checking import Text
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
-from taste import Aspect, CannotJudgeReason, Directions, Text, directions_against_aspect
+from taste import Aspect, CannotJudgeReason, Directions, directions_against_aspect
 
 InterestedReason = Literal["technical_report", "solid", "interesting"]
 
@@ -31,7 +32,9 @@ class Interested(Judgment):
 class Related(Judgment):
     why: Text = Field(
         description=(
-            "一到两句中文。下得了结论的，写明为什么看一两句总结就够了、依据的是正文里的哪项事实；下不了结论的，写明是 taste.md 的哪一处规定出了问题、问题是什么"
+            "中文。下得了结论的，交代进 Interested 的三条都不满足：是不是工业级技术报告，"
+            "为什么不算做得扎实且读者用得上，为什么思路不算出乎意料，依据的是正文里的哪项事实；"
+            "下不了结论的，写明是 taste.md 的哪一处规定出了问题、问题是什么"
         )
     )
     tier: Literal["related"] = Field(description="Related：在范围里，看一两句总结就够了；或者照 taste.md 下不了结论")

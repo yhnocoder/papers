@@ -1,8 +1,8 @@
 import io
 from datetime import UTC, datetime
 
-from axv.environment import Environment
-from axv.web import Reply
+from axv.common.environment import Environment
+from axv.common.web import Reply
 
 NOW = datetime(2026, 12, 14, 9, 30, tzinfo=UTC)
 

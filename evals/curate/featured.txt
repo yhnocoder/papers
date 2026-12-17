@@ -12,25 +12,29 @@
 # headline numbers or company names, they come back Featured. Several sit close to the line and may flip between runs;
 # read a change as drift only when several papers move the same way.
 # Papers of 2026-12-10, 2026-06-04 and 2026-06-02, read in full; verdicts confirmed by the user on 2026-12-17.
+# Five papers are `related`, accepted by the user on 2026-12-17; Curate never sees them. For three, Main text judged the
+# ideas not new and the findings of little use to the reader. For ReMind and Harness/Model Co-Design, a gap in the
+# evidence means a reader who follows the paper may not get its result: ReMind has no control that replaces the same
+# share of seen prompts at random; Co-Design's text baseline, trained on the same data, scores higher.
 
 2612.17319 featured    # On-Policy Self Distillation As Automatisation: When and Why Thinking Collapses in Reasoning Models
 2612.16107 interested  # Language Denoising Objectives Extend the Value of Limited Data
 2612.16864 featured    # Tree-MSA: Eliminating Prefix Recomputation in Production-Scale Agent RL with MiniMax Sparse Attention
 2612.16928 interested  # Dual-Column Tensor Parallelism for MoE Inference
-2612.15697 interested  # Harness/Model Co-Design at the Architectural Level via Programmable Latent Context
+2612.15697 related     # Harness/Model Co-Design at the Architectural Level via Programmable Latent Context
 2612.17333 interested  # Mini-Frontier-Lab: Can Agents Automate AI Research and Train Language Models from Scratch?
 2612.16178 interested  # Edro: Microsecond-Scale Memory Bandwidth Control on Shared GPUs
 
 2606.06470 interested  # PC Layer: Polynomial Weight Preconditioning for Improving LLM Pre-Training
 2606.06467 interested  # You Only Index Once: Cross-Layer Sparse Attention with Shared Routing
 2606.06260 featured    # OneReason Technical Report
-2606.05405 interested  # Agents' Last Exam
+2606.05405 related     # Agents' Last Exam
 2606.23700 interested  # Self-Modeling Interventions can Modulate Emergent Misalignment
 
 2606.03825 interested  # Dynamic Short Convolutions Improve Transformers
-2606.03087 interested  # Learning to Solve, Forgetting to Retain: Correct-Set Turnover in RLVR
-2606.03810 interested  # Consistency Training Can Entrench Misalignment
+2606.03087 related     # Learning to Solve, Forgetting to Retain: Correct-Set Turnover in RLVR
+2606.03810 related     # Consistency Training Can Entrench Misalignment
 2606.04058 interested  # Spectral Scaling Laws of Muon
 2606.03461 featured    # What Makes Interaction Trajectories Effective for Training Terminal Agents?
 2606.02800 interested  # Cosmos 3: Omnimodal World Models for Physical AI
-2606.03938 interested  # q0: Primitives for Hyper-Epoch Pretraining
+2606.03938 related     # q0: Primitives for Hyper-Epoch Pretraining
