@@ -15,7 +15,7 @@
 | 档位 | 读者怎么读 | 条件 |
 |---|---|---|
 | Featured | 细读全文，有中文全译 | 下一节的三条都满足 |
-| Interested | 读一篇完整的笔记，了解它具体怎么做、结果如何 | 工业级的技术报告（`technical_report`）、做得扎实且读者用得上（`solid`），或者思路有意思（`interesting`） |
+| Interested | 读一篇完整的笔记，了解它具体怎么做、结果如何 | 工业级的技术报告（`technical_report`）、做得扎实且读者用得上（`solid`），或者思路出乎意料（`interesting`） |
 | Related | 看一两句总结 | 在范围里的其余论文 |
 
 Interested 一行括号里的名字，是读正文的那一步记下的、论文进 Interested 凭的那一条。
