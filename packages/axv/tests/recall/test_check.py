@@ -160,6 +160,7 @@ def curate_skill(request, tmp_path_factory):
 def test_the_curate_output_of_a_real_agent_passes_and_so_do_the_packaged_instructions(curate_skill):
     role, kept = curate_skill
     assert checked(kept, CURATE_CHUNKS / f"curate-{role}") == (0, "合格\n")
+    assert (kept / "featured.md").read_text() == (packaged_instructions(CURATE, role).parent.parent / "featured.md").read_text()
     assert checked(kept, "--guideline", packaged_taste(), packaged_instructions(CURATE, role)) == (0, "合格\n")
 
 
@@ -168,9 +169,13 @@ def test_the_curate_output_of_a_real_agent_passes_and_so_do_the_packaged_instruc
     [
         (REVIEW, lambda rows: [rows[0] | {"tier": "noted"}, *rows[1:]], "第 1 行（2612.16829）整行：Input tag 'noted'"),
         (REVIEW, lambda rows: [rows[0] | {"why": None}, *rows[1:]], "第 1 行（2612.16829）why："),
-        (PICK, lambda rows: [rows[0] | {"why": None}, rows[1]], "第 1 行（2612.16055）why："),
-        (PICK, lambda rows: [rows[0], rows[1] | {"why": rows[0]["why"]}], "第 2 行（2612.16095）why：Input should be None"),
-        (PICK, lambda rows: [rows[0], rows[1] | {"tier": "related"}], "第 2 行（2612.16095）整行："),
+        (REVIEW, lambda rows: [rows[0] | {"tier": "related"}, *rows[1:]], "第 1 行（2612.16829）整行：Input tag 'related'"),
+        (PICK, lambda rows: [rows[0] | {"why": None}, *rows[1:]], "第 1 行（2612.16055）why："),
+        (PICK, lambda rows: [rows[0], rows[1] | {"why": None}, *rows[2:]], "第 2 行（2606.23700）why："),
+        (PICK, lambda rows: [*rows[:2], rows[2] | {"why": None}, rows[3]], "第 3 行（2606.05405）why："),
+        (PICK, lambda rows: [rows[0] | {"read_main_text": False}, *rows[1:]], "第 1 行（2612.16055）整行：read_main_text 要写 true 或 false"),
+        (PICK, lambda rows: [*rows[:2], {k: v for k, v in rows[2].items() if k != "read_main_text"}, rows[3]], "第 3 行（2606.05405）整行：read_main_text"),
+        (PICK, lambda rows: [rows[0], rows[1] | {"tier": "related"}, *rows[2:]], "第 2 行（2606.23700）整行："),
     ],
 )
 def test_each_kind_of_broken_curate_output_is_named(tmp_path, role, change, complaint):

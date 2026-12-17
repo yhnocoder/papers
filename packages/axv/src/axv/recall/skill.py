@@ -57,6 +57,10 @@ def packaged_instructions(step: str, skill: str | None = None) -> Path:
     return packaged_skill(step, skill or step) / INSTRUCTIONS
 
 
+def shared_by_skills(step: str) -> list[Path]:
+    return sorted(path for path in (SKILLS / STAGES[step]).iterdir() if path.is_file())
+
+
 def kept_folder(kept: Path, step: str, skill: str) -> Path:
     return kept if skill == step else kept / skill
 
@@ -65,5 +69,7 @@ def keep_skill(step: str, skill: str, folder: Path, taste: Path, instructions: P
     shutil.copytree(packaged_skill(step, skill), folder, ignore=shutil.ignore_patterns("__pycache__"))
     for name in SHARED:
         shutil.copy(SKILLS / name, folder / name)
+    for path in shared_by_skills(step):
+        shutil.copy(path, folder / path.name)
     shutil.copy(taste, folder / TASTE)
     shutil.copy(instructions, folder / INSTRUCTIONS)

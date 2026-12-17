@@ -11,7 +11,7 @@ from axv.recall.config import SIZES
 from axv.recall.main_text import APPENDIX_FILE, BODY_FILE, LIST, TEXTS, candidate, enters_curate, file_lines, grouped_by
 from axv.recall.skill import ABSTRACT, MAIN_TEXT, PICK, REVIEW, role_of
 from axv.recall.stage import CHUNKS, PAPERS, RUN, Run, jsonl_text, read_json, read_jsonl, stage_named
-from axv.recall.tiers import FEATURED_TIER, INTERESTED, RELATED, TIERS
+from axv.recall.tiers import FEATURED_TIER, TIERS
 
 TIERED = "tiers.jsonl"
 CARRIED = ("id", "title", "tier", "featured_candidate", "directions", "reason", "summary", "why", "chunk", "from_pdf")
@@ -90,7 +90,8 @@ def pick_listing(papers: Sequence[Mapping[str, Any]], folder: Path) -> str:
     lines = ["# 这一份的论文", "", f"共 {len(papers)} 篇，先只看下面每篇的标题、摘要、总结和理由。"]
     for number, paper in enumerate(papers, 1):
         lines += ["", f"## {number}. {paper['id']}", "", paper["title"], ""]
-        lines += [f"- 摘要：{' '.join(paper['abstract'].split())}", f"- 前一步写的总结：{paper['summary']}", f"- 前一步写的理由：{paper['why']}"]
+        lines += [f"- 摘要：{' '.join(paper['abstract'].split())}", f"- 上一步写的总结：{paper['summary']}", f"- 上一步写的理由：{paper['why']}"]
+        lines.append(f"- 进 Interested 凭的那一条：`{paper['reason']}`")
         lines += own_file_lines(paper, folder)
     return "\n".join(lines) + "\n"
 
@@ -143,30 +144,32 @@ def final_tiers(papers: Sequence[Mapping[str, Any]], judgments: Sequence[Mapping
         judged = decided.get(paper["id"])
         if judged is None and enters_curate(paper):
             continue
-        if judged is not None and (role_of(judged["chunk"]) == REVIEW or judged["tier"] == FEATURED_TIER):
-            tiered.append({**own, "reason": None, "tier": judged["tier"], "decided_by": role_of(judged["chunk"]), "why": judged["why"]})
-        else:
+        if judged is None:
             tiered.append({**own, "reason": paper["reason"], "tier": paper["tier"], "decided_by": MAIN_TEXT, "why": paper["why"]})
+        else:
+            reason = None if judged["tier"] == FEATURED_TIER else paper["reason"]
+            tiered.append({**own, "reason": reason, "tier": judged["tier"], "decided_by": role_of(judged["chunk"]), "why": judged["why"]})
     return tiered
 
 
 def statistics(tiered: Sequence[Mapping[str, Any]], judgments: Sequence[Mapping[str, Any]], papers: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     tiers = Counter(row["tier"] for row in tiered)
     groups = roles_of(papers)
-    reviewed = [row for row in tiered if row["decided_by"] == REVIEW]
-    reviewed_tiers = Counter(row["tier"] for row in reviewed)
-    picked = [row for row in judgments if role_of(row["chunk"]) == PICK and row["tier"] == FEATURED_TIER]
+    featured_by = Counter(row["decided_by"] for row in tiered if row["tier"] == FEATURED_TIER)
+    picking = [row for row in judgments if role_of(row["chunk"]) == PICK]
     return {
         "counts": {
             "judged": len(tiered),
             "by_tier": {tier: tiers[tier] for tier in TIERS},
-            "review": {"candidates": len(groups.get(REVIEW, [])), "by_tier": {tier: reviewed_tiers[tier] for tier in (FEATURED_TIER, INTERESTED, RELATED)}},
-            "pick": {"looked_over": len(groups.get(PICK, [])), "picked": len(picked)},
+            "candidates": len(groups.get(REVIEW, [])),
+            "featured_by_review": featured_by[REVIEW],
+            "looked_over": len(groups.get(PICK, [])),
+            "read_by_pick": sum(bool(row["read_main_text"]) for row in picking),
+            "featured_by_pick": featured_by[PICK],
         },
         "featured_papers": [
             {name: row[name] for name in ("id", "title", "directions", "decided_by", "summary", "why")} for row in tiered if row["tier"] == FEATURED_TIER
         ],
-        "demoted_candidates": [{name: row[name] for name in ("id", "title", "summary", "why")} for row in reviewed if row["tier"] == RELATED],
     }
 
 

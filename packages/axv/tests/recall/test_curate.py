@@ -8,6 +8,7 @@ from support.served import Arxiv
 
 from axv.cli import main
 from axv.recall.config import SIZES
+from axv.recall.skill import SKILLS
 
 TWO_STEPS = FIXTURES / "two-steps"
 FIRST_STEP = {row["id"]: row for row in map(json.loads, (TWO_STEPS / "abstract.judged.jsonl").read_text().splitlines())}
@@ -15,9 +16,10 @@ SECOND_STEP = {row["id"]: row for row in map(json.loads, (TWO_STEPS / "main-text
 REVIEWED = [json.loads(line) for line in (FIXTURES / "curate-review" / "judged.jsonl").read_text().splitlines()]
 PICKED = [json.loads(line) for line in (FIXTURES / "curate-pick" / "judged.jsonl").read_text().splitlines()]
 UNSURE, WANTED = "2606.05769", "2606.06477"
+FEATURED = SKILLS / "curate" / "featured.md"
 CANDIDATE = SECOND_STEP[WANTED]
 INTERESTED = SECOND_STEP[UNSURE] | {"tier": "interested", "reason": "solid", "featured_candidate": False}
-DEMOTED = next(row for row in REVIEWED if row["tier"] == "interested") | {"id": WANTED, "tier": "related"}
+KEPT_BY_REVIEW = next(row for row in REVIEWED if row["tier"] == "interested") | {"id": WANTED}
 PROMOTED = next(row for row in REVIEWED if row["tier"] == "featured") | {"id": WANTED}
 KEPT = next(row for row in PICKED if row["tier"] == "interested") | {"id": UNSURE}
 CHOSEN = next(row for row in PICKED if row["tier"] == "featured") | {"id": UNSURE}
@@ -72,37 +74,45 @@ def test_the_agent_that_reviews_does_not_see_what_main_text_said_and_the_one_tha
     assert INTERESTED["summary"] in picking
     assert INTERESTED["why"] in picking
     assert "Interleaved Latent Visual Reasoning" in picking
-    assert "前一步写的理由" not in reviewing
+    assert f"进 Interested 凭的那一条：`{INTERESTED['reason']}`" in picking
+    assert "上一步写的理由" not in reviewing
 
 
-def test_each_paper_gets_its_final_tier_from_the_agent_that_decided_it_and_the_rest_keep_the_tier_of_main_text(tmp_path):
+def test_a_paper_that_curate_does_not_make_featured_keeps_the_tier_and_reason_of_main_text_with_the_why_of_curate(tmp_path):
     judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
-    (tmp_path / "cases.txt").write_text(f"{WANTED} related\n{UNSURE} interested+\n")
-    code, stdout, _stderr, _calls = curate(tmp_path, {"review": [text([DEMOTED])], "pick": [text([KEPT])]}, "--expect", "cases.txt")
+    (tmp_path / "cases.txt").write_text(f"{WANTED} interested\n{UNSURE} interested+\n")
+    code, stdout, _stderr, _calls = curate(tmp_path, {"review": [text([KEPT_BY_REVIEW])], "pick": [text([KEPT])]}, "--expect", "cases.txt")
     summary = json.loads(stdout)
-    tiers = {row["id"]: (row["tier"], row["decided_by"], row["why"]) for row in rows_of(Path(summary["curate"]["tiers"]))}
+    tiers = {row["id"]: (row["tier"], row["reason"], row["decided_by"], row["why"]) for row in rows_of(Path(summary["curate"]["tiers"]))}
     assert code == 0
-    assert tiers == {WANTED: ("related", "review", DEMOTED["why"]), UNSURE: ("interested", "main-text", INTERESTED["why"])}
+    assert tiers == {
+        WANTED: ("interested", CANDIDATE["reason"], "review", KEPT_BY_REVIEW["why"]),
+        UNSURE: ("interested", INTERESTED["reason"], "pick", KEPT["why"]),
+    }
     assert summary["expectations"]["as_expected"] == 2
-    assert summary["curate"]["statistics"]["counts"]["by_tier"] == {"featured": 0, "interested": 1, "related": 1, "out": 0}
+    assert summary["curate"]["statistics"]["counts"]["by_tier"] == {"featured": 0, "interested": 2, "related": 0, "out": 0}
 
 
 def test_a_paper_picked_from_interested_is_featured_and_expectations_compare_the_final_tiers(tmp_path):
     judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
     (tmp_path / "cases.txt").write_text(f"{WANTED} featured\n{UNSURE} interested\n")
-    _code, stdout, _stderr, _calls = curate(tmp_path, {"review": [text([DEMOTED])], "pick": [text([CHOSEN])]}, "--expect", "cases.txt")
+    _code, stdout, _stderr, _calls = curate(tmp_path, {"review": [text([KEPT_BY_REVIEW])], "pick": [text([CHOSEN])]}, "--expect", "cases.txt")
     summary = json.loads(stdout)
     missed = [(row["id"], row["expected"], row["tier"], row["judged"]) for row in summary["expectations"]["not_as_expected"]]
-    assert missed == [(WANTED, "featured", "related", "related · by review · model"), (UNSURE, "interested", "featured", "featured · by pick · model")]
+    assert missed == [
+        (WANTED, "featured", "interested", f"interested · by review · {CANDIDATE['reason']} · model"),
+        (UNSURE, "interested", "featured", "featured · by pick · model"),
+    ]
     statistics = summary["curate"]["statistics"]
-    assert (statistics["counts"]["pick"], [paper["id"] for paper in statistics["featured_papers"]]) == ({"looked_over": 1, "picked": 1}, [UNSURE])
+    counts = statistics["counts"]
+    assert (counts["candidates"], counts["featured_by_review"], counts["looked_over"], counts["read_by_pick"], counts["featured_by_pick"]) == (1, 0, 1, 1, 1)
+    assert [paper["id"] for paper in statistics["featured_papers"]] == [UNSURE]
     terminal = Terminal()
     main(["curate", UNSURE, WANTED, "--resume", summary["run"]], environment(tmp_path, stdout=terminal))
     flat = "".join(re.sub(r"\x1b\[[0-9;]*m", "", terminal.getvalue()).split())
-    assert "FinaltiersFeatured1Interested0Related1Out0" in flat
-    assert "Reviewed1Featuredcandidate:0Featured,0Interested,1Related" in flat
-    assert "CandidatesthatreviewputinRelated" in flat
-    assert "Lookedover1otherInterestedpaper:picked1asFeatured" in flat
+    assert "FinaltiersFeatured1Interested1Related0Out0" in flat
+    assert "Reviewed1Featuredcandidate:0Featured" in flat
+    assert "Lookedover1otherInterestedpaper:read1maintext,1Featured" in flat
 
 
 def test_papers_whose_agent_failed_get_no_final_tier_until_the_run_goes_on(tmp_path):
@@ -152,7 +162,7 @@ def test_a_day_with_nothing_interested_starts_no_agent_and_every_paper_keeps_the
 def test_many_candidates_are_reviewed_in_several_chunks_at_once_and_each_keeps_the_review_rules(tmp_path, monkeypatch):
     judged_through_main_text(tmp_path, [INTERESTED | {"featured_candidate": True}, CANDIDATE])
     monkeypatch.setitem(SIZES, "main-text", {"chunk_size": 1, "chunk_chars": 420_000})
-    reviewed = {"review-1": [text([DEMOTED | {"id": UNSURE}])], "review-2": [text([PROMOTED])]}
+    reviewed = {"review-1": [text([KEPT_BY_REVIEW | {"id": UNSURE}])], "review-2": [text([PROMOTED])]}
     code, stdout, _stderr, calls = curate(tmp_path, reviewed)
     summary = json.loads(stdout)
     work = Path(summary["work"]) / "curate" / "chunks"
@@ -160,9 +170,12 @@ def test_many_candidates_are_reviewed_in_several_chunks_at_once_and_each_keeps_t
     rules = [(work / chunk / ".skills" / "curate" / "instructions.md").read_text() for chunk in ("review-1", "review-2")]
     assert rules[0] == rules[1]
     assert rules[0].startswith("# Curate · 复判")
+    shared = [(work / chunk / ".skills" / "curate" / "featured.md").read_text() for chunk in ("review-1", "review-2")]
+    assert shared == [FEATURED.read_text()] * 2
     tiers = {row["id"]: (row["tier"], row["decided_by"]) for row in rows_of(Path(summary["result"]) / "curate" / "tiers.jsonl")}
-    assert tiers == {UNSURE: ("related", "review"), WANTED: ("featured", "review")}
-    assert summary["curate"]["statistics"]["counts"]["review"] == {"candidates": 2, "by_tier": {"featured": 1, "interested": 0, "related": 1}}
+    assert tiers == {UNSURE: ("interested", "review"), WANTED: ("featured", "review")}
+    counts = summary["curate"]["statistics"]["counts"]
+    assert (counts["candidates"], counts["featured_by_review"]) == (2, 1)
 
 
 def test_only_interested_papers_enter_curate_even_when_an_earlier_main_text_marked_a_related_paper_a_candidate(tmp_path):
@@ -174,7 +187,7 @@ def test_only_interested_papers_enter_curate_even_when_an_earlier_main_text_mark
     summary = json.loads(stdout)
     assert (code, [call["chunk"] for call in calls]) == (0, ["pick"])
     assert {row["id"]: row["tier"] for row in rows_of(Path(summary["curate"]["tiers"]))} == {UNSURE: "interested", WANTED: "related"}
-    assert summary["curate"]["statistics"]["counts"]["review"]["candidates"] == 0
+    assert summary["curate"]["statistics"]["counts"]["candidates"] == 0
 
 
 def test_papers_that_abstract_filtered_out_are_skipped_with_a_word_and_a_paper_without_a_main_text_is_refused_by_name(tmp_path):

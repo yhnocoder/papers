@@ -127,12 +127,11 @@ the papers it reads:
   of them; for named papers, those papers. That run is the one --from names,
   or else the latest run of the same DATE or papers whose Main text step
   judged every paper. The papers judged Interested go to two agents at once:
-  one reads the main text of each Featured candidate and gives it its final
-  tier, Featured, Interested or Related; the other looks over the rest of
-  Interested, reads the main text of those that might be Featured, and makes
-  the ones it picks Featured. Every other paper keeps the tier Main text gave
-  it. Both read the main texts that Main text read, from the work folder of
-  that run.
+  one reads the main text of each Featured candidate and makes it Featured
+  or keeps it Interested; the other goes through the rest of Interested one
+  by one, reads the main text of those it is unsure of, and makes Featured
+  the ones that are. Every other paper keeps the tier Main text gave it. Both
+  read the main texts that Main text read, from the work folder of that run.
 """,
 }
 IN_OUT_EXAMPLE = """\
@@ -241,7 +240,8 @@ DESCRIPTIONS = {
         "after recall: decide which papers are Featured",
         (
             "Decide the Featured papers among those a Main text step judged Interested, with two agents at once: one reviews the Featured candidates,"
-            " the other looks over the rest of Interested for papers that are Featured too. Then give every paper its final tier and sum up."
+            " the other judges the rest of Interested one by one. Papers neither makes Featured keep the tier of Main text."
+            " Then give every paper its final tier and sum up."
         ),
     ),
 }
@@ -249,7 +249,7 @@ SKILL_HELP = {
     ABSTRACT: "how the Abstract step judges",
     MAIN_TEXT: "how the Main text step judges",
     REVIEW: "how the agent that reviews the Featured candidates judges",
-    PICK: "how the agent that looks over Interested picks",
+    PICK: "how the agent that looks over the other Interested papers judges",
 }
 
 

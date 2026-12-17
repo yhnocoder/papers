@@ -117,18 +117,17 @@ def main_text_parts(statistics: Mapping[str, Any]) -> list[RenderableType]:
 
 def curate_parts(statistics: Mapping[str, Any]) -> list[RenderableType]:
     counts = statistics["counts"]
-    review, pick = counts["review"], counts["pick"]
-    reviewed = ", ".join(f"{count} {LABELS[tier]}" for tier, count in review["by_tier"].items())
     parts: list[RenderableType] = [
         counts_table("Final tiers", {LABELS[tier]: counts["by_tier"][tier] for tier in TIERS}),
-        Text.assemble("Reviewed ", (counted(review["candidates"], "Featured candidate"), "bold"), f": {reviewed}" if review["candidates"] else ""),
-        Text.assemble("Looked over ", (f"{counted(pick['looked_over'], 'other Interested paper')}", "bold"), f": picked {pick['picked']} as Featured"),
+        Text.assemble("Reviewed ", (counted(counts["candidates"], "Featured candidate"), "bold"), f": {counts['featured_by_review']} Featured"),
+        Text.assemble(
+            "Looked over ",
+            (counted(counts["looked_over"], "other Interested paper"), "bold"),
+            f": read {counted(counts['read_by_pick'], 'main text')}, {counts['featured_by_pick']} Featured",
+        ),
     ]
-    parts += [
-        summed_up(title, statistics[key])
-        for title, key in (("Featured papers", "featured_papers"), ("Candidates that review put in Related", "demoted_candidates"))
-        if statistics[key]
-    ]
+    if statistics["featured_papers"]:
+        parts.append(summed_up("Featured papers", statistics["featured_papers"]))
     return parts
 
 
