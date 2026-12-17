@@ -20,7 +20,7 @@
 
 Interested 一行括号里的名字，是读正文的那一步记下的、论文进 Interested 凭的那一条。
 
-每天在范围里的论文约 100 篇，其中 Featured 0 到 3 篇，Interested 4 到 15 篇，其余是 Related。
+每天在范围里的论文约 120 到 150 篇，其中 Featured 0 到 3 篇，Interested 20 到 40 篇，其余是 Related。
 
 ## 什么样的论文值得细读
 
