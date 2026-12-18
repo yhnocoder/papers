@@ -4,6 +4,10 @@ from uuid import uuid4
 PARTIAL = ".partial"
 
 
+def folders_in(folder: Path) -> list[Path]:
+    return sorted(each for each in folder.iterdir() if each.is_dir()) if folder.is_dir() else []
+
+
 def partial_beside(path: Path) -> Path:
     return path.with_name(f"{path.name}.{uuid4().hex}{PARTIAL}")
 

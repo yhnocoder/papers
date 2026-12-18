@@ -1,8 +1,9 @@
 import json
 import re
+import shutil
 from pathlib import Path
 
-from support.recalling import FIXTURES, REJECTED, Terminal, cached, environment, recall, text
+from support.recalling import FIXTURES, REJECTED, Terminal, cached, cached_at_catalog_version, environment, recall, text
 from support.served import Arxiv
 
 from axv.cli import main
@@ -20,7 +21,7 @@ BROKEN_SECOND = text([SECOND_STEP[UNSURE] | {"answer": None}, SECOND_STEP[WANTED
 
 
 def two_steps(tmp_path, plan, *arguments, arxiv=None):
-    cached(tmp_path, f"{UNSURE}v1", f"{WANTED}v1")
+    cached_at_catalog_version(tmp_path, UNSURE, WANTED)
     return recall(tmp_path, plan, *arguments, asked=[UNSURE, WANTED], command="run", arxiv=arxiv)
 
 
@@ -77,22 +78,22 @@ def test_a_paper_whose_main_text_cannot_be_obtained_is_named_and_left_unjudged(t
     _result, work = folders(stdout, "main-text")
     statistics = json.loads(stdout)["main-text"]["statistics"]
     assert (code, len(calls)) == (0, 1)
-    assert arxiv.requests == [HTML + UNCACHED, PDFS + UNCACHED]
+    assert arxiv.requests == [HTML + f"{UNCACHED}v1", PDFS + f"{UNCACHED}v1"]
     assert [paper["id"] for paper in read_rows(work / "chunks" / "01" / "papers.jsonl")] == [WANTED]
     assert [paper["id"] for paper in statistics["without_text"]] == [UNCACHED]
     assert f"No main text, so not judged: {UNCACHED}" in stderr
 
 
 def test_a_refusal_while_obtaining_main_texts_stops_the_step_before_any_agent_and_asks_nothing_more(tmp_path):
-    arxiv = Arxiv(**{HTML + UNCACHED: 429})
+    arxiv = Arxiv(**{HTML + f"{UNCACHED}v1": 429})
     code, _stdout, stderr, calls = recall(tmp_path, {}, asked=[UNCACHED, UNSURE], command="main-text", arxiv=arxiv)
-    assert (code, calls, arxiv.requests) == (1, [], [HTML + UNCACHED])
-    assert f"axv: arXiv refused a request: export.arxiv.org answered 429 for {HTML}{UNCACHED}" in stderr
+    assert (code, calls, arxiv.requests) == (1, [], [HTML + f"{UNCACHED}v1"])
+    assert f"axv: arXiv refused a request: export.arxiv.org answered 429 for {HTML}{UNCACHED}v1" in stderr
     assert "nothing more is requested in this run" in stderr
 
 
 def test_one_agent_reads_no_more_main_text_than_a_chunk_holds(tmp_path):
-    cached(tmp_path, f"{UNSURE}v1", f"{WANTED}v1")
+    cached_at_catalog_version(tmp_path, UNSURE, WANTED)
     plan = {"main-text/01": [text([SECOND_STEP[UNSURE] | {"answer": None}])], "main-text/02": [text([SECOND_STEP[WANTED]])]}
     code, _stdout, _stderr, calls = recall(tmp_path, plan, "--chunk-chars", "50000", asked=[UNSURE, WANTED], command="main-text")
     assert (code, [call["chunk"] for call in calls]) == (0, ["01", "02"])
@@ -213,3 +214,26 @@ def test_on_a_terminal_each_step_is_summed_up_and_the_papers_of_each_tier_come_w
     assert "Interested,byreasoninteresting1" in flat
     assert "Out,byreasongenerality1" in flat
     assert "".join(SECOND_STEP[WANTED]["summary"].split()) in flat
+
+
+def test_main_text_reads_the_version_abstract_judged_even_when_the_cache_holds_a_later_one(tmp_path):
+    cached_at_catalog_version(tmp_path, UNSURE, WANTED)
+    later = tmp_path / "home" / ".cache" / "axv" / "papers" / f"{WANTED}v2"
+    shutil.copytree(later.with_name(f"{WANTED}v1"), later)
+    arxiv = Arxiv()
+    code, stdout, _stderr, _calls = recall(tmp_path, FIRST | {"main-text/01": [SECOND]}, asked=[UNSURE, WANTED], command="run", arxiv=arxiv)
+    result = Path(json.loads(stdout)["result"])
+    assert (code, arxiv.requests) == (0, [])
+    assert {row["id"]: row["version"] for row in read_rows(result / "abstract" / "papers.jsonl")} == {UNSURE: 2, WANTED: 1}
+    assert {row["id"]: row["version"] for row in read_rows(result / "main-text" / "papers.jsonl")} == {UNSURE: 2, WANTED: 1}
+
+
+def test_main_text_refuses_an_abstract_run_that_did_not_record_the_version_it_judged(tmp_path):
+    plan = {f"abstract/{number:02d}": [text(DAY[start : start + 6])] for number, start in enumerate(range(0, len(DAY), 6), 1)}
+    _code, stdout, _stderr, _calls = recall(tmp_path, plan, asked=["2026-06-04"])
+    papers = Path(json.loads(stdout)["result"]) / "abstract" / "papers.jsonl"
+    papers.write_text(text({name: value for name, value in row.items() if name != "version"} for row in read_rows(papers)))
+    code, _stdout, stderr, calls = recall(tmp_path, {}, asked=["2026-06-04"], command="main-text")
+    assert (code, calls) == (1, [])
+    assert f"the Abstract step of {papers.parent.parent} does not record which version of each paper it read" in stderr
+    assert stderr.rstrip().endswith("run it again with axv recall run")

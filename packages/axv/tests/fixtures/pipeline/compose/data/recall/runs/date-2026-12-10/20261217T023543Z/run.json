@@ -1,0 +1,26 @@
+{
+ "date": "2026-12-10",
+ "steps": [
+  "abstract",
+  "main-text"
+ ],
+ "model": "sonnet",
+ "extra": null,
+ "taste": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/taste.md",
+ "taste_sha256": "5a6326f5890be66c167438ef158e967fc2dbfb25bdfa6cdeef1e13d9a3c004b7",
+ "started_at": "2026-12-17T02:35:43+00:00",
+ "papers": 712,
+ "abstract": {
+  "instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/abstract/instructions.md",
+  "chunk_size": 100,
+  "page_size": 20,
+  "instructions_sha256": "47bdc95e3a8e90df6de8d3f90db8592b2bd2a6228858231d7b924e5d0cc6d899"
+ },
+ "main-text": {
+  "instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/main-text/instructions.md",
+  "chunk_size": 7,
+  "chunk_chars": 420000,
+  "instructions_sha256": "977976893c01e8f5ff20dbf7a09a231fe3584bcc6e92577b528dd05e93d67dd6"
+ },
+ "withdrawn": []
+}

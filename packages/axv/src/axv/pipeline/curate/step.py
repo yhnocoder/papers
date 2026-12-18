@@ -8,7 +8,7 @@ from typing import Any
 from rich.console import RenderableType
 from rich.text import Text
 
-from axv.catalog.lookup import catalog_papers
+from axv.catalog.lookup import catalog_papers_at
 from axv.common.errors import AxvError
 from axv.pipeline.curate import STAGE
 from axv.pipeline.recall import abstract, main_text
@@ -21,13 +21,14 @@ from axv.pipeline.runtime.status.tables import counts_table, papers_summed_up
 from axv.pipeline.runtime.step import Given, Papers, Size, Skill, Step, Taken
 from axv.pipeline.runtime.summary import JUDGMENTS
 from axv.pipeline.tiers import FEATURED_TIER, LABELS, TIERS
+from axv.pipeline.versions import VERSION, recorded_versions
 from axv.skills.checking import PAPERS
 
 NAME = STAGE
 REVIEW = "review"
 PICK = "pick"
 TIERED = "tiers.jsonl"
-CARRIED = ("id", "title", "tier", main_text.CANDIDATE, "directions", "reason", "summary", "why", "chunk", "from_pdf")
+CARRIED = ("id", "title", VERSION, "tier", main_text.CANDIDATE, "directions", "reason", "summary", "why", "chunk", "from_pdf")
 CHUNK_FIELDS = ("id", "title")
 
 
@@ -46,6 +47,7 @@ def judged_rows(source: Run) -> tuple[dict[str, dict[str, Any]], dict[str, dict[
     rows = {row["id"]: row for row in read_jsonl(source.result / JUDGMENTS)}
     if any("tier" not in row for row in rows.values()):
         raise CurateError(f"the Main text step of {source.result.parent} judged before it gave tiers; judge the papers again with axv recall main-text")
+    recorded_versions(reached.values(), "Main text", source.result.parent, "axv recall main-text")
     return reached, rows
 
 
@@ -150,7 +152,7 @@ def prepare(part: Run, papers: Papers, chosen: Mapping[str, Any], given: Given) 
             f"the main texts that Main text read are gone from {source.work / CHUNKS}: {', '.join(gone)}; judge them again with axv recall main-text"
         )
     if PICK in groups:
-        found = catalog_papers([paper["id"] for paper in groups[PICK]], given.config, given.environment)
+        found = catalog_papers_at({paper["id"]: paper[VERSION] for paper in groups[PICK]}, given.config, given.environment)
         groups[PICK] = [{**paper, "abstract": found[paper["id"]]["abstract"]} for paper in groups[PICK]]
     listings = {REVIEW: read_listing, PICK: pick_listing}
     chunks = named_chunks(groups, source, chosen)

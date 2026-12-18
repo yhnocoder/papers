@@ -12,16 +12,14 @@ BROKEN_OFF_PAGE = (FOLDER / "2612.17333v1" / "arxiv.html").read_bytes()
 BROKEN_OFF_PDF = (FOLDER / "2612.17333v1" / "arxiv.pdf").read_bytes()
 BROKEN_OFF_PDF_HEADERS = (FOLDER / "2612.17333v1" / "pdf.headers").read_text()
 WATERMARK = b"arXiv:2606.06038v1 [cs.CL] 04 Jun 2026"
+CATALOG = FOLDER / "catalog"
+CATALOG_CONFIG = f'[catalog]\ndir = "{CATALOG}"\n'
 HTML = "https://export.arxiv.org/html/"
 PDFS = "https://export.arxiv.org/pdf/"
 AS_ARXIV_SERVED = {
     HTML + "2606.06038v1": (200, PAGE, ""),
-    HTML + "2606.06038": (200, PAGE, ""),
     HTML + "2606.02755v1": NO_PAGE,
-    HTML + "2606.02755": NO_PAGE,
-    PDFS + "2606.02755": (200, PDF, PDF_HEADERS),
     PDFS + "2606.02755v1": (200, PDF, PDF_HEADERS),
-    HTML + "2612.17333": (200, BROKEN_OFF_PAGE, ""),
     HTML + "2612.17333v1": (200, BROKEN_OFF_PAGE, ""),
     PDFS + "2612.17333v1": (200, BROKEN_OFF_PDF, BROKEN_OFF_PDF_HEADERS),
 }

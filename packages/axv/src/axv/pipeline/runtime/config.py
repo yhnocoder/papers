@@ -39,7 +39,7 @@ def read_settings(config: Path | None, environment: Environment, flow: Flow) -> 
     steps = flow.steps
     found = nearest_config(config, environment)
     if found is None:
-        defaults = {name: step_settings(Path(), step, {}, {}) for name, step in steps.items()}
+        defaults = {name: step_settings(Path(), step, {}, {}, environment.cache) for name, step in steps.items()}
         return Settings(environment.cache, CONCURRENCY, QUIET_AFTER, defaults)
     held = section(found, settings_of(found, PIPELINE), PIPELINE)
     only_known(found, held, PIPELINE, PIPELINE_KEYS)
@@ -53,7 +53,7 @@ def read_settings(config: Path | None, environment: Environment, flow: Flow) -> 
         folder=configured_folder(found, PIPELINE) or environment.cache,
         concurrency=whole_number(found, held, "concurrency", CONCURRENCY, PIPELINE),
         quiet_after=seconds_of(found, held, "quiet_after", QUIET_AFTER, PIPELINE),
-        steps={name: step_settings(found, step, nested(found, step.stage), nested(found, step.section)) for name, step in steps.items()},
+        steps={name: step_settings(found, step, nested(found, step.stage), nested(found, step.section), environment.cache) for name, step in steps.items()},
     )
 
 
@@ -65,7 +65,7 @@ def step_keys(step: Step) -> tuple[str, ...]:
 def stage_keys(steps: Sequence[Step]) -> tuple[str, ...]:
     own = [key for step in steps if step.section == step.stage for key in step_keys(step)]
     inner = [step.name for step in steps if step.section != step.stage]
-    wanted = {"taste": any(step.skills for step in steps), "model": any(step.model is not None for step in steps)}
+    wanted = {"taste": any(step.skills and step.has_taste for step in steps), "model": any(step.model is not None for step in steps)}
     shared = [key for key in STAGE_KEYS if wanted[key]]
     return (*shared, *own, *inner)
 
@@ -83,7 +83,7 @@ def nested(path: Path, where: str) -> object:
     return held
 
 
-def step_settings(path: Path, step: Step, stage_settings: object, step_section: object) -> StepSettings:
+def step_settings(path: Path, step: Step, stage_settings: object, step_section: object, cache: Path) -> StepSettings:
     stage = section(path, stage_settings, step.stage)
     where = step.section
     held = section(path, step_section, where)
@@ -94,7 +94,7 @@ def step_settings(path: Path, step: Step, stage_settings: object, step_section: 
         timeout=seconds_of(path, held, "timeout", step.timeout, where),
         sizes={size.name: whole_number(path, held, size.name, size.default, where) for size in step.sizes},
         models={skill.name: model_of(path, held, skill.model_key, skill.model, where) for skill in step.skills if skill.model is not None},
-        files={each.name: file_of(path, held, each.name, where) for each in step.files},
+        files={each.name: file_of(path, held, each.name, where) or (cache / each.cached if each.cached else None) for each in step.files},
     )
 
 

@@ -1,5 +1,5 @@
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +9,7 @@ from rich.text import Text
 from axv.catalog.lookup import catalog_papers
 from axv.common.progress import status_line
 from axv.papers.main_texts import MainText, main_texts
+from axv.papers.target import Versioned
 from axv.pipeline.recall import STAGE, abstract
 from axv.pipeline.recall.texts import APPENDIX_FILE, BODY_FILE, LIST, TEXTS, file_lines, readable_lines
 from axv.pipeline.runtime.agents.chunks import grouped_by, write_chunks
@@ -19,6 +20,7 @@ from axv.pipeline.runtime.status.tables import counts_table, papers_summed_up, p
 from axv.pipeline.runtime.step import Given, Papers, Size, Skill, Step, Taken
 from axv.pipeline.runtime.summary import JUDGMENTS
 from axv.pipeline.tiers import INTERESTED, LABELS, MAIN_TEXT_TIERS, OUT, RELATED
+from axv.pipeline.versions import VERSION, recorded_versions
 from axv.skills.checking import PAPERS
 
 NAME = "main-text"
@@ -26,19 +28,26 @@ CANDIDATE = "featured_candidate"
 CHUNK_FIELDS = ("id", "title", "question")
 
 
+def judged_by_abstract(folder: Path, kept: Callable[[Mapping[str, Any]], bool]) -> Papers:
+    papers = read_jsonl(folder / PAPERS)
+    versions = recorded_versions(papers, "Abstract", folder.parent, "axv recall run")
+    titles = {paper["id"]: paper["title"] for paper in papers}
+    rows = read_jsonl(folder / JUDGMENTS)
+    return [{"id": row["id"], "title": titles[row["id"]], VERSION: versions[row["id"]], "question": row["question"]} for row in rows if kept(row)]
+
+
 def entering(source: Run) -> Papers:
-    titles = {paper["id"]: paper["title"] for paper in read_jsonl(source.result / PAPERS)}
-    rows = read_jsonl(source.result / JUDGMENTS)
-    return [{"id": row["id"], "title": titles[row["id"]], "question": row["question"]} for row in rows if abstract.enters_main_text(row)]
+    return judged_by_abstract(source.result, abstract.enters_main_text)
 
 
 def take(given: Given) -> Taken:
     asked, origin = given.asked, given.origin
     if asked.day is not None and origin is not None:
         return Taken(entering(Run.of(origin).part(abstract.NAME)))
-    questions = {} if origin is None else {row["id"]: row["question"] for row in read_jsonl(origin / abstract.NAME / JUDGMENTS)}
-    found = catalog_papers(asked.ids, given.config, given.environment)
-    return Taken([{"id": paper, "title": found[paper]["title"], "question": questions.get(paper)} for paper in asked.ids])
+    judged = {} if origin is None else {paper["id"]: paper for paper in judged_by_abstract(origin / abstract.NAME, lambda _row: True)}
+    found = catalog_papers([paper for paper in asked.ids if paper not in judged], given.config, given.environment)
+    looked_up = {paper: {"id": paper, "title": row["title"], VERSION: row[VERSION], "question": None} for paper, row in found.items()}
+    return Taken([judged.get(paper) or looked_up[paper] for paper in asked.ids])
 
 
 def listing(papers: Sequence[Mapping[str, Any]], texts: Mapping[str, MainText]) -> str:
@@ -66,12 +75,13 @@ def write_chunk(folder: Path, papers: Sequence[Mapping[str, Any]], texts: Mappin
 def prepare(part: Run, papers: Papers, chosen: Mapping[str, Any], given: Given) -> None:
     stderr = given.environment.stderr
     with status_line(stderr, f"Obtaining the main text of {counted(len(papers), 'paper')}") as say:
-        texts, missing = main_texts([paper["id"] for paper in papers], given.config, given.environment, say)
+        texts, missing = main_texts([Versioned(paper["id"], paper[VERSION]) for paper in papers], given.config, given.environment, say)
     if missing:
         stderr.write(f"No main text, so not judged: {', '.join(missing)}\n")
     rows = [
         {
             **{name: paper[name] for name in CHUNK_FIELDS},
+            VERSION: texts[paper["id"]].version if paper["id"] in texts else None,
             "chars": {"body": len(texts[paper["id"]].body), "appendix": len(texts[paper["id"]].appendix)} if paper["id"] in texts else None,
             "from_pdf": texts[paper["id"]].from_pdf if paper["id"] in texts else None,
             "missing": missing.get(paper["id"]),

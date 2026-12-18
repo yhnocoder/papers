@@ -46,11 +46,12 @@ the papers it translates:
   The papers that the Curate step of an earlier run made Featured: for DATE,
   all of them; with --ids, only those of them. That run is the one --from
   names, or else the latest run of the same DATE whose Curate step judged
-  every paper. Each paper is translated by tongtu, at the version the
-  catalog holds and in the mode its config.toml names as default. tongtu
-  fetches the source first; a paper that arXiv holds only as a PDF is not
-  translated. A paper that tongtu fails on is not translated either: the
-  run keeps the reason, and neither the run nor a resumed run tries it again.
+  every paper. Each paper is translated by tongtu, at the version whose
+  main text the Main text step read, and in the mode its config.toml names
+  as default. tongtu fetches the source first; a paper that arXiv holds
+  only as a PDF is not translated. A paper that tongtu fails on is not
+  translated either: the run keeps the reason, and neither the run nor a
+  resumed run tries it again.
 
 where the results go:
   dir in the [pipeline] section of the config (~/.cache/axv without it) holds

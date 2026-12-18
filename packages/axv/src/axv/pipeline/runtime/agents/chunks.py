@@ -3,6 +3,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from axv.common.files import folders_in
 from axv.pipeline.runtime.agents.skills import copied_skill
 from axv.pipeline.runtime.runs import Run, json_text, jsonl_text, read_json
 from axv.skills.checking import PAPERS
@@ -13,8 +14,7 @@ CHUNK_SKILLS = "chunks.json"
 
 
 def chunk_folders(part: Run) -> list[Path]:
-    folder = part.work / CHUNKS
-    return sorted(folder.iterdir()) if folder.is_dir() else []
+    return folders_in(part.work / CHUNKS)
 
 
 def prepared(part: Run) -> bool:

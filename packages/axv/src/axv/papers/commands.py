@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
+from axv.catalog.lookup import CatalogError, catalog_papers
 from axv.common.config import VARIABLE
 from axv.common.environment import Environment
 from axv.common.progress import Say, status_line
@@ -11,12 +12,12 @@ from axv.papers.batch import obtain_each
 from axv.papers.library import Library, Obtained, arxiv_library
 from axv.papers.rendering import BODY, PARTS, conversion_module
 from axv.papers.sources import EXPORT, SOURCES, Source
-from axv.papers.target import STDIN, Asked, Local, TargetError, named, parse_target
+from axv.papers.target import STDIN, Asked, Local, Paper, TargetError, Versioned, named, parse_target
 
 EXIT_USAGE = 2
 EXIT_MISSED = 3
 NAMES = [source.name for source in SOURCES]
-PAPER = "an arXiv identifier, with or without a version, or an arxiv.org address"
+PAPER = "an arXiv identifier or an arxiv.org address, without a version for the latest one the catalog lists"
 
 
 def configure(commands: Any) -> None:  # noqa: ANN401
@@ -65,9 +66,10 @@ def chosen_from(text: str, known: Sequence[str], what: str) -> set[str]:
 
 def run_fetch(options: argparse.Namespace, environment: Environment) -> int:
     try:
-        asked = [Asked(text, parse_target(text)) for text in named(options.targets, environment.stdin)]
+        parsed = [(text, parse_target(text)) for text in named(options.targets, environment.stdin)]
     except TargetError as error:
         return mistaken(error, environment)
+    asked = versioned(parsed, options.config, environment)
     library = library_of(options, environment)
     if options.dry_run:
         return foresee(asked, library, refresh=options.refresh, environment=environment)
@@ -88,6 +90,7 @@ def run_to(options: argparse.Namespace, environment: Environment) -> int:
         targets = targets_to_convert(options, environment)
     except TargetError as error:
         return mistaken(error, environment)
+    asked = versioned([target for target in targets if not isinstance(target, Local)], options.config, environment)
     library = library_of(options, environment)
     with status_line(environment.stderr, f"Converting {len(targets)} papers") as say:
         lines = Lines(environment.stdout, say, len(targets))
@@ -101,7 +104,7 @@ def run_to(options: argparse.Namespace, environment: Environment) -> int:
                 say(f"Converting {local.text}")
                 conversion.local(local)
         any_missed = obtain_each(
-            [asked for asked in targets if isinstance(asked, Asked)],
+            asked,
             lambda each: lines.obtaining(each, library, refresh=options.refresh),
             lines.converting(conversion.obtained),
             conversion.missed,
@@ -109,7 +112,7 @@ def run_to(options: argparse.Namespace, environment: Environment) -> int:
     return EXIT_MISSED if any_missed or conversion.any_failed else 0
 
 
-def targets_to_convert(options: argparse.Namespace, environment: Environment) -> list[Asked | Local]:
+def targets_to_convert(options: argparse.Namespace, environment: Environment) -> list[tuple[str, Paper] | Local]:
     texts = list(named(options.targets, environment.stdin))
     if options.output is None and (len(texts) != 1 or STDIN in options.targets):
         raise TargetError("without -o, exactly one target named in the command is converted, and its text goes to stdout")
@@ -118,14 +121,23 @@ def targets_to_convert(options: argparse.Namespace, environment: Environment) ->
     return [target_of(text, environment) for text in texts]
 
 
-def target_of(text: str, environment: Environment) -> Asked | Local:
+def target_of(text: str, environment: Environment) -> tuple[str, Paper] | Local:
     try:
-        return Asked(text, parse_target(text))
+        return text, parse_target(text)
     except TargetError as error:
         path = environment.directory / text
         if path.is_file():
             return Local(text, path)
         raise TargetError(f"{error}; no file of that name exists either") from None
+
+
+def versioned(parsed: Sequence[tuple[str, Paper]], config: Path | None, environment: Environment) -> list[Asked]:
+    unversioned = list(dict.fromkeys(paper.id for _text, paper in parsed if paper.version is None))
+    try:
+        latest = catalog_papers(unversioned, config, environment) if unversioned else {}
+    except CatalogError as error:
+        raise CatalogError(f"{error}; a target without a version is obtained at the latest version in the catalog") from None
+    return [Asked(text, Versioned(paper.id, paper.version or latest[paper.id]["version"])) for text, paper in parsed]
 
 
 def mistaken(error: TargetError, environment: Environment) -> int:

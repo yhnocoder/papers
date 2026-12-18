@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from support import offline
-from support.served import FOLDER, HTML, PAGE, PDF, PDFS, Arxiv
+from support.served import CATALOG_CONFIG, FOLDER, HTML, PAGE, PDF, PDFS, Arxiv
 
 from axv.cli import main
 
@@ -31,6 +31,7 @@ class Run:
 def to_md(tmp_path, *arguments, arxiv=None, stdin=""):
     folder = tmp_path / "work"
     folder.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "axv.toml").write_text(CATALOG_CONFIG)
     arxiv = arxiv or Arxiv()
     stdout, stderr = io.StringIO(), io.StringIO()
 
@@ -48,7 +49,7 @@ def files_in(folder):
 def test_each_paper_is_written_into_a_folder_named_by_its_version_with_what_was_done(tmp_path):
     ran = to_md(tmp_path, "2606.06038", "2606.02755", "-o", "out")
     out = ran.folder / "out"
-    assert (ran.code, ran.requests) == (0, [HTML + "2606.06038", HTML + "2606.02755", PDFS + "2606.02755"])
+    assert (ran.code, ran.requests) == (0, [HTML + "2606.06038v1", HTML + "2606.02755v1", PDFS + "2606.02755v1"])
     assert files_in(out) == [
         "2606.02755v1/meta.json",
         "2606.02755v1/paper.md",
@@ -178,7 +179,7 @@ def test_without_the_packages_for_converting_the_command_says_how_to_get_them(tm
 
 def test_a_paper_whose_page_breaks_off_is_converted_from_its_pdf_through_to_the_end(tmp_path):
     ran = to_md(tmp_path, "2612.17333", "-o", "out")
-    assert (ran.code, ran.requests) == (0, [HTML + "2612.17333", PDFS + "2612.17333v1"])
+    assert (ran.code, ran.requests) == (0, [HTML + "2612.17333v1", PDFS + "2612.17333v1"])
     (line,) = ran.lines
     assert (line["source"], line["version"]) == ("pdf", 1)
     body = (ran.folder / "out" / "2612.17333v1" / "paper.md").read_text()
@@ -190,8 +191,8 @@ def test_converting_a_paper_is_told_on_a_line_of_its_own_after_obtaining_it(tmp_
     ran = to_md(tmp_path, "2606.06038", "2606.02755", "-o", "out")
     assert ran.stderr.splitlines() == [
         "Converting 2 papers",
-        "Obtaining 2606.06038, after 0 of 2",
+        "Obtaining 2606.06038v1, after 0 of 2",
         "Converting the html of 2606.06038v1 into Markdown, kept in the cache, after 0 of 2",
-        "Obtaining 2606.02755, after 1 of 2",
+        "Obtaining 2606.02755v1, after 1 of 2",
         "Converting the pdf of 2606.02755v1 into Markdown, just downloaded, after 1 of 2",
     ]

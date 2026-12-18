@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from axv.common.errors import AxvError
+from axv.common.files import folders_in
 from axv.pipeline.runtime.agents.chunks import chunk_folders
 from axv.pipeline.runtime.agents.history import ATTEMPTS_FILE, INVOCATIONS_FILE, Attempt
 from axv.pipeline.runtime.agents.judge import ATTEMPTS, INTERRUPTED, LIMIT, LOGS, logged_attempt, parsed
@@ -50,8 +51,8 @@ def found_runs(folder: Path, stages: Sequence[str]) -> list[Found]:
     found: list[Found] = []
     for stage in stages:
         runs = folder / stage / RESULTS
-        for label in sorted(runs.iterdir()) if runs.is_dir() else []:
-            for result in sorted(label.iterdir()) if label.is_dir() else []:
+        for label in folders_in(runs):
+            for result in folders_in(label):
                 described = json_of(result / RUN)
                 if isinstance(described, dict) and "steps" in described:
                     found.append(Found(Run.at(folder, stage, label.name, result.name), cast("dict[str, Any]", described)))

@@ -153,6 +153,7 @@ def test_the_example_holds_only_settings_that_axv_reads():
         "curate": ["chunk_chars", "chunk_size", "model", "timeout"],
         "reading": ["featured_model", "interested_model", "timeout"],
         "translate": ["timeout"],
+        "compose": ["abstracts_model", "chunk_size", "editing_model", "related_model", "timeout"],
     }
     assert sorted(settings["catalog"]["remote"]) == ["bucket"]
     assert {step: sorted(settings["recall"][step]) for step in ("abstract", "main-text")} == {

@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from pipeline.curate.test_curate import CANDIDATE, INTERESTED, KEPT, PROMOTED, UNSURE, WANTED, judged_through_main_text
+from pipeline.curate.test_curate import CANDIDATE, CHOSEN, INTERESTED, KEPT, PROMOTED, UNSURE, WANTED, judged_through_main_text
 from support import offline
 from support.recalling import FIXTURES, Terminal, environment, recall, text
 
@@ -214,3 +214,28 @@ def test_axv_status_shows_a_translate_run_and_its_summary_names_each_pdf_and_eac
     drawn = " ".join(shown.getvalue().split())
     assert "0 translated, 1 not translated" in drawn
     assert "only a PDF" in drawn
+
+
+def recorded_by_curate(origin, change):
+    papers = origin / "curate" / "papers.jsonl"
+    papers.write_text(text(change(row) for row in map(json.loads, papers.read_text().splitlines())))
+
+
+def test_a_paper_is_translated_at_the_version_main_text_read_even_when_the_catalog_lists_a_later_one(tmp_path):
+    judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
+    code, stdout, _stderr, _calls = recall(
+        tmp_path, {"curate/review": [text([PROMOTED])], "curate/pick": [text([CHOSEN])]}, asked=[UNSURE, WANTED], command="curate"
+    )
+    origin = Path(json.loads(stdout)["result"])
+    recorded_by_curate(origin, lambda row: row | {"version": 1} if row["id"] == UNSURE else row)
+    code, _stdout, _stderr, calls = translate(tmp_path, {UNSURE: [fetched_pdf_only()]}, DAY, "--from", str(origin), "--ids", UNSURE)
+    assert code == 0
+    assert [call["argv"][:3] for call in calls if call["argv"][0] == "stage"] == [["stage", "fetch", f"{UNSURE}v1"]]
+
+
+def test_a_curate_run_that_did_not_record_the_version_main_text_read_is_refused_before_tongtu_starts(tmp_path):
+    origin = curated(tmp_path)
+    recorded_by_curate(origin, lambda row: {name: value for name, value in row.items() if name != "version"})
+    code, _stdout, stderr, calls = translate(tmp_path, {}, DAY, "--from", str(origin))
+    assert (code, calls) == (1, [])
+    assert f"the Curate step of {origin} does not record which version of each paper it read" in stderr

@@ -5,7 +5,6 @@ from typing import Any
 from rich.console import RenderableType
 from rich.text import Text
 
-from axv.catalog.lookup import catalog_papers
 from axv.common.errors import AxvError
 from axv.pipeline.curate import step as curate
 from axv.pipeline.runtime.agents.chunks import CHUNKS
@@ -17,6 +16,7 @@ from axv.pipeline.runtime.step import Given, Papers, Step, Taken
 from axv.pipeline.tiers import FEATURED_TIER, LABELS
 from axv.pipeline.translate import STAGE
 from axv.pipeline.translate.translator import TRANSLATIONS
+from axv.pipeline.versions import VERSION, recorded_versions
 from axv.skills.checking import PAPERS
 
 NAME = STAGE
@@ -32,7 +32,8 @@ def tiered(origin: Path) -> list[dict[str, Any]]:
     part = Run.of(origin).part(curate.NAME)
     if not (part.result / curate.TIERED).is_file():
         raise TranslateError(f"{part.result} holds no {curate.TIERED}; Translate goes on from a run of axv curate")
-    return read_jsonl(part.result / curate.TIERED)
+    versions = recorded_versions(read_jsonl(part.result / PAPERS), "Curate", origin, "axv curate")
+    return [row | {VERSION: versions[row["id"]]} for row in read_jsonl(part.result / curate.TIERED)]
 
 
 def chosen(given: Given) -> list[dict[str, Any]]:
@@ -50,9 +51,7 @@ def chosen(given: Given) -> list[dict[str, Any]]:
 
 
 def take(given: Given) -> Taken:
-    rows = chosen(given)
-    found = catalog_papers([row["id"] for row in rows], given.config, given.environment) if rows else {}
-    return Taken([{"id": row["id"], "title": row["title"], "version": found[row["id"]]["version"]} for row in rows])
+    return Taken([{"id": row["id"], "title": row["title"], VERSION: row[VERSION]} for row in chosen(given)])
 
 
 def prepare(part: Run, papers: Papers, _chosen: Mapping[str, Any], _given: Given) -> None:
@@ -115,7 +114,7 @@ STEP = Step(
     source=curate.STEP,
     named_papers_need_source=True,
     expected=(),
-    preparing="Looking up the versions of the papers",
+    preparing="Writing the papers to translate",
     counts=frozenset(statistics([])["counts"]),
     take=take,
     entering=None,

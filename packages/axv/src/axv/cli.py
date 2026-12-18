@@ -12,6 +12,7 @@ from axv.common import web
 from axv.common.environment import Environment
 from axv.common.errors import AxvError
 from axv.papers import commands as papers
+from axv.pipeline.compose import commands as compose
 from axv.pipeline.curate import commands as curate
 from axv.pipeline.flow import FLOW
 from axv.pipeline.reading import commands as reading
@@ -76,5 +77,6 @@ def parser() -> argparse.ArgumentParser:
     curate.configure(commands, FLOW)
     reading.configure(commands, FLOW)
     translate.configure(commands, FLOW)
+    compose.configure(commands, FLOW)
     status_command.configure(commands, FLOW)
     return root

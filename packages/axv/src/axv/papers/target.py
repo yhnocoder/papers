@@ -27,21 +27,24 @@ class Paper:
     version: int | None = None
 
     @property
-    def name(self) -> str:
-        return self.id if self.version is None else f"{self.id}v{self.version}"
-
-    @property
     def month(self) -> tuple[int, int]:
         return CENTURY + int(self.id[:2]), int(self.id[2:4])
 
-    def at_version(self, version: int) -> "Paper":
-        return Paper(self.id, version)
+
+@dataclass(frozen=True, slots=True)
+class Versioned:
+    id: str
+    version: int
+
+    @property
+    def name(self) -> str:
+        return f"{self.id}v{self.version}"
 
 
 @dataclass(frozen=True, slots=True)
 class Asked:
     text: str
-    paper: Paper
+    paper: Versioned
 
 
 @dataclass(frozen=True, slots=True)

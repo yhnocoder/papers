@@ -30,11 +30,12 @@ def shared_by_skills(stage: str) -> list[Path]:
     return sorted(path for path in (SKILLS / stage).iterdir() if path.is_file())
 
 
-def keep_skill(stage: str, skill: str, folder: Path, taste: Path, instructions: Path) -> None:
+def keep_skill(stage: str, skill: str, folder: Path, taste: Path | None, instructions: Path) -> None:
     shutil.copytree(packaged_skill(stage, skill), folder, ignore=shutil.ignore_patterns("__pycache__"))
     for name in SHARED:
         shutil.copy(SKILLS / name, folder / name)
     for path in shared_by_skills(stage):
         shutil.copy(path, folder / path.name)
-    shutil.copy(taste, folder / TASTE)
+    if taste is not None:
+        shutil.copy(taste, folder / TASTE)
     shutil.copy(instructions, folder / INSTRUCTIONS)

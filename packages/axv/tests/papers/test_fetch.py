@@ -1,13 +1,18 @@
 import io
 import json
+import shutil
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from support import offline
 from support.offline import NOW
-from support.served import HTML, PAGE, PDF, PDFS, Arxiv
+from support.served import CATALOG, CATALOG_CONFIG, HTML, PAGE, PDF, PDFS, WATERMARK, Arxiv
 
+from axv.catalog.store import SCHEMA
 from axv.cli import main
 
 
@@ -22,11 +27,10 @@ class Run:
     folder: Path
 
 
-def fetch(tmp_path, *arguments, arxiv=None, stdin="", config=None):
+def fetch(tmp_path, *arguments, arxiv=None, stdin="", config=""):
     folder = tmp_path / "work"
     folder.mkdir(parents=True, exist_ok=True)
-    if config is not None:
-        (folder / "axv.toml").write_text(config)
+    (folder / "axv.toml").write_text(config if "[catalog]" in config else config + CATALOG_CONFIG)
     arxiv = arxiv or Arxiv()
     stdout, stderr, pauses = io.StringIO(), io.StringIO(), []
     environment = offline.environment(folder, tmp_path / "home", stdin=io.StringIO(stdin), stdout=stdout, stderr=stderr, get=arxiv.get, pause=pauses.append)
@@ -63,22 +67,22 @@ def test_each_target_is_downloaded_into_the_cache_and_told_on_its_own_line(tmp_p
             "path": str(papers / "2606.02755v1" / "arxiv.pdf"),
         },
     ]
-    assert ran.requests == [HTML + "2606.06038v1", HTML + "2606.02755", PDFS + "2606.02755"]
+    assert ran.requests == [HTML + "2606.06038v1", HTML + "2606.02755v1", PDFS + "2606.02755v1"]
     assert kept(ran) == ["2606.02755v1/arxiv.pdf", "2606.06038v1/arxiv.html"]
     assert ((papers / "2606.06038v1" / "arxiv.html").read_bytes(), (papers / "2606.02755v1" / "arxiv.pdf").read_bytes()) == (PAGE, PDF)
-    assert ran.stderr.splitlines() == ["Obtaining 2 papers", "Obtaining 2606.06038v1, after 0 of 2", "Obtaining 2606.02755, after 1 of 2"]
+    assert ran.stderr.splitlines() == ["Obtaining 2 papers", "Obtaining 2606.06038v1, after 0 of 2", "Obtaining 2606.02755v1, after 1 of 2"]
 
 
 def test_requests_to_export_go_three_at_a_time_with_a_second_of_rest_and_the_turns_are_recorded(tmp_path):
-    ran = fetch(tmp_path, "2606.06038v1", "2606.02755", "2606.06514")
-    assert ran.requests == [HTML + "2606.06038v1", HTML + "2606.02755", PDFS + "2606.02755", HTML + "2606.06514", PDFS + "2606.06514"]
+    ran = fetch(tmp_path, "2606.06038v1", "2606.02755", "2606.06514v1")
+    assert ran.requests == [HTML + "2606.06038v1", HTML + "2606.02755v1", PDFS + "2606.02755v1", HTML + "2606.06514v1", PDFS + "2606.06514v1"]
     assert ran.pauses == [1.0, 1.0]
     record = json.loads((ran.home / ".cache" / "axv" / "pacing.json").read_text())
     assert record == {"export.arxiv.org": {"free_at": NOW.timestamp() + 1.0, "done": 2, "busy": False}}
 
 
 def test_the_configured_folder_is_used_and_an_interval_left_in_an_old_config_changes_nothing(tmp_path):
-    asked = ("2606.06038v1", "2606.02755", "2606.06514")
+    asked = ("2606.06038v1", "2606.02755", "2606.06514v1")
     ran = fetch(tmp_path / "old", *asked, config='[papers]\ninterval = 4\ndir = "originals"\n')
     unconfigured = fetch(tmp_path / "new", *asked, "--dir", "originals")
     assert (ran.code, ran.requests, ran.pauses) == (unconfigured.code, unconfigured.requests, unconfigured.pauses)
@@ -99,6 +103,38 @@ def test_a_second_run_takes_everything_from_the_cache_without_a_request(tmp_path
         ("2606.06038", 1, "arxiv", True),
         ("2606.02755v1", 1, "pdf", True),
     ]
+
+
+def test_a_target_without_a_version_is_requested_at_the_latest_version_the_catalog_lists_though_the_cache_holds_an_earlier_one(tmp_path):
+    fetch(tmp_path, "2606.06038v1")
+    second = PAGE.replace(WATERMARK, b"arXiv:2606.06038v2 [cs.CL] 20 Jun 2026")
+    arxiv = Arxiv(**{HTML + "2606.06038v2": (200, second, "")})
+    ran = fetch(tmp_path, "2606.06038", arxiv=arxiv, config=f'[catalog]\ndir = "{listing_later_version(tmp_path)}"\n')
+    assert (ran.code, ran.requests) == (0, [HTML + "2606.06038v2"])
+    assert [(line["target"], line["version"], line["cached"]) for line in ran.lines] == [("2606.06038", 2, False)]
+    assert kept(ran) == ["2606.06038v1/arxiv.html", "2606.06038v2/arxiv.html"]
+
+
+def listing_later_version(tmp_path):
+    folder = tmp_path / "catalog"
+    shutil.copytree(CATALOG, folder)
+    listed = pq.read_table(CATALOG / "data" / "base-2026-12-11.parquet").to_pylist()
+    later = [row | {"version": 2, "oai_datestamp": date(2026, 6, 20)} for row in listed if row["id"] == "2606.06038"]
+    (folder / "data" / "daily").mkdir()
+    pq.write_table(pa.Table.from_pylist(later, SCHEMA), folder / "data" / "daily" / "2026-06-20-1.parquet")
+    return folder
+
+
+def test_a_target_without_a_version_that_the_catalog_does_not_list_ends_the_run_before_any_request(tmp_path):
+    ran = fetch(tmp_path, "2606.06038v1", "2606.09999", "2606.08888")
+    assert (ran.code, ran.lines, ran.requests) == (1, [], [])
+    assert "does not hold 2606.09999, 2606.08888;" in ran.stderr
+    assert ran.stderr.endswith("; a target without a version is obtained at the latest version in the catalog\n")
+
+
+def test_targets_with_their_versions_need_no_catalog(tmp_path):
+    ran = fetch(tmp_path, "2606.06038v1", config='[catalog]\ndir = "nowhere"\n')
+    assert (ran.code, ran.requests) == (0, [HTML + "2606.06038v1"])
 
 
 def test_refresh_requests_what_the_cache_holds(tmp_path):
@@ -125,9 +161,9 @@ def test_one_target_that_cannot_be_read_ends_the_run_before_any_request(tmp_path
 
 def test_only_the_named_sources_are_asked(tmp_path):
     ran = fetch(tmp_path, "2606.02755", "--source", "pdf")
-    assert (ran.code, ran.requests, ran.lines[0]["source"]) == (0, [PDFS + "2606.02755"], "pdf")
+    assert (ran.code, ran.requests, ran.lines[0]["source"]) == (0, [PDFS + "2606.02755v1"], "pdf")
     only_pages = fetch(tmp_path / "other", "2606.02755", "--source", "arxiv")
-    assert (only_pages.code, only_pages.requests) == (3, [HTML + "2606.02755"])
+    assert (only_pages.code, only_pages.requests) == (3, [HTML + "2606.02755v1"])
 
 
 @pytest.mark.parametrize("names", ["html", "arxiv,ar5iv", ","])
@@ -154,29 +190,30 @@ def test_a_paper_in_trouble_once_is_obtained_at_the_end(tmp_path):
     ran = fetch(tmp_path, "2606.06038v1", "2606.02755", arxiv=arxiv)
     assert ran.code == 0
     assert [line["target"] for line in ran.lines] == ["2606.02755", "2606.06038v1"]
-    assert ran.requests == [HTML + "2606.06038v1", HTML + "2606.02755", PDFS + "2606.02755", HTML + "2606.06038v1"]
+    assert ran.requests == [HTML + "2606.06038v1", HTML + "2606.02755v1", PDFS + "2606.02755v1", HTML + "2606.06038v1"]
 
 
 def test_a_refusal_stops_the_run_and_the_remaining_targets_are_not_requested(tmp_path):
-    arxiv = Arxiv(**{HTML + "2606.02755": 429})
+    arxiv = Arxiv(**{HTML + "2606.02755v1": 429})
     ran = fetch(tmp_path, "2606.06038v1", "2606.02755", "2606.06038v2", arxiv=arxiv)
     assert ran.code == 1
-    assert ran.requests == [HTML + "2606.06038v1", HTML + "2606.02755"]
+    assert ran.requests == [HTML + "2606.06038v1", HTML + "2606.02755v1"]
     assert [(line["target"], line["ok"]) for line in ran.lines] == [("2606.06038v1", True), ("2606.02755", False)]
     assert ran.stderr.splitlines()[-1] == (
-        "axv: arXiv refused a request: export.arxiv.org answered 429 for https://export.arxiv.org/html/2606.02755; "
+        "axv: arXiv refused a request: export.arxiv.org answered 429 for https://export.arxiv.org/html/2606.02755v1; "
         "more requests right after a refusal look like an attack to arXiv; nothing more is requested in this run"
     )
 
 
 def test_arxiv_out_of_reach_stops_the_run_after_three_requests(tmp_path):
     arxiv = Arxiv()
-    for name in ("2606.00001", "2606.00002", "2606.00003", "2606.00004", "2606.00005"):
+    names = ("2606.00001v1", "2606.00002v1", "2606.00003v1", "2606.00004v1", "2606.00005v1")
+    for name in names:
         arxiv.serving(HTML + name, "unreachable")
-    ran = fetch(tmp_path, "2606.00001", "2606.00002", "2606.00003", "2606.00004", "2606.00005", arxiv=arxiv)
+    ran = fetch(tmp_path, *names, arxiv=arxiv)
     assert ran.code == 1
-    assert ran.requests == [HTML + "2606.00001", HTML + "2606.00002", HTML + "2606.00003"]
-    assert [(line["target"], line["ok"]) for line in ran.lines] == [("2606.00003", False), ("2606.00001", False), ("2606.00002", False)]
+    assert ran.requests == [HTML + "2606.00001v1", HTML + "2606.00002v1", HTML + "2606.00003v1"]
+    assert [(line["target"], line["ok"]) for line in ran.lines] == [("2606.00003v1", False), ("2606.00001v1", False), ("2606.00002v1", False)]
     assert ran.stderr.splitlines()[-1] == (
         "axv: 3 requests in a row failed, the last one because export.arxiv.org could not be reached: timed out; nothing more is requested in this run"
     )

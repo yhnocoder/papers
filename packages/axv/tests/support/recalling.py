@@ -7,6 +7,7 @@ from pathlib import Path
 from support import offline
 from support.served import Arxiv
 
+from axv.catalog.lookup import named_papers
 from axv.cli import main
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "pipeline" / "recall"
@@ -113,4 +114,14 @@ def cached(tmp_path, *names):
         kept = tmp_path / "home" / ".cache" / "axv" / "papers" / name
         kept.mkdir(parents=True, exist_ok=True)
         for original in (FIXTURES / "texts" / name).iterdir():
+            (kept / original.name).write_bytes(original.read_bytes())
+
+
+def cached_at_catalog_version(tmp_path, *ids):
+    listed = named_papers(sorted(CATALOG.rglob("*.parquet")), ids)
+    for paper in ids:
+        [saved] = (FIXTURES / "texts").glob(f"{paper}v*")
+        kept = tmp_path / "home" / ".cache" / "axv" / "papers" / f"{paper}v{listed[paper]['version']}"
+        kept.mkdir(parents=True, exist_ok=True)
+        for original in saved.iterdir():
             (kept / original.name).write_bytes(original.read_bytes())

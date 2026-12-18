@@ -179,7 +179,7 @@ def add_command(parsers: Any, flow: Flow, command: str, texts: CommandHelp, shar
                 dest=option(step, each.name),
                 type=Path,
                 metavar="FILE",
-                help=f"{each.help}; otherwise {each.name} in [{step.section}] of the config",
+                help=f"{each.help}; otherwise {each.name} in [{step.section}] of the config" + (f", then ~/.cache/axv/{each.cached}" if each.cached else ""),
             )
         for skill in step.skills:
             parser.add_argument(

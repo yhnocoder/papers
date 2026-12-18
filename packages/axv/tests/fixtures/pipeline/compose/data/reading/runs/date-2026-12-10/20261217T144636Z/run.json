@@ -1,0 +1,26 @@
+{
+ "date": "2026-12-10",
+ "ids": [
+  "2612.16829",
+  "2612.17319"
+ ],
+ "steps": [
+  "reading"
+ ],
+ "extra": null,
+ "taste": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/reading/taste.md",
+ "taste_sha256": "d7cf0a71fae7968d0d6c9e721773e0d2be479ede5c4f2b2eef2373d3762ebf04",
+ "started_at": "2026-12-17T14:46:36+00:00",
+ "papers": 2,
+ "reading": {
+  "featured_instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/reading/featured/instructions.md",
+  "interested_instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/reading/interested/instructions.md",
+  "glossary": "/Users/zach/Projects/papers/glossary.json",
+  "featured_model": "opus",
+  "interested_model": "sonnet",
+  "glossary_sha256": "b3bf5db75daac20f1ff05f6b51e79cc0a45ebd693da44db769494a791f4c89e9",
+  "featured_instructions_sha256": "6d486c692ef6452df10d3f46e4e9c9a2a0128bf99200c2f63a66bec422c820de",
+  "interested_instructions_sha256": "0e370d8b9db4eb5be656709d6077157acc9c7767815ab500b550e9949dd84da7"
+ },
+ "from": "/Users/zach/Projects/papers/data/curate/runs/date-2026-12-10/20261217T031923Z-2"
+}

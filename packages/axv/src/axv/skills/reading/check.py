@@ -75,7 +75,7 @@ def count_problems(note: Note, offered: dict[str, str], tier: Tier) -> list[str]
 def formula_problems(note: Note) -> list[str]:
     problems: list[str] = []
     for formula in note.formulas:
-        if error := failure(formula):
+        if error := failure(formula.tex, display=formula.display):
             fence = "$$" if formula.display else "$"
             problems.append(f"note.md 里的公式 {fence}{formula.tex}{fence} 网页上的 KaTeX 渲染不出来（{error}），改用 KaTeX 支持的写法")
     return problems

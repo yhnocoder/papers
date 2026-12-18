@@ -10,44 +10,45 @@ from axv.papers.batch import obtain_each
 from axv.papers.library import Obtained, arxiv_library
 from axv.papers.rendering import APPENDIX, BODY, Rendering, conversion_module
 from axv.papers.sources import SOURCES
-from axv.papers.target import Paper
+from axv.papers.target import Versioned
 
 
 @dataclass(frozen=True, slots=True)
 class MainText:
+    version: int
     body: str
     appendix: str
     from_pdf: bool
 
 
-def main_texts(ids: Sequence[str], config: Path | None, environment: Environment, say: Say) -> tuple[dict[str, MainText], dict[str, str]]:
+def main_texts(papers: Sequence[Versioned], config: Path | None, environment: Environment, say: Say) -> tuple[dict[str, MainText], dict[str, str]]:
     render = cast("Callable[[str, bytes, str], Rendering]", conversion_module().rendered)
     library = arxiv_library(None, config, SOURCES, environment)
     texts: dict[str, MainText] = {}
     missing: dict[str, str] = {}
     done = 0
 
-    def obtain(paper: str) -> Obtained:
-        say(f"Obtaining the main text of {paper}, after {done} of {len(ids)}")
-        return library.obtain(Paper(paper), refresh=False)
+    def obtain(paper: Versioned) -> Obtained:
+        say(f"Obtaining the main text of {paper.name}, after {done} of {len(papers)}")
+        return library.obtain(paper, refresh=False)
 
-    def obtained(paper: str, got: Obtained) -> None:
+    def obtained(paper: Versioned, got: Obtained) -> None:
         nonlocal done
         whence = "kept in the cache" if got.cached else "just downloaded"
-        say(f"Converting the {got.source.page} of {paper} into Markdown, {whence}, after {done} of {len(ids)}")
+        say(f"Converting the {got.source.page} of {got.copy.paper.name} into Markdown, {whence}, after {done} of {len(papers)}")
         done += 1
         try:
             rendering = render(got.source.page, got.copy.path.read_bytes(), got.source.canonical(got.copy.paper))
         except AxvError as error:
-            missing[paper] = str(error)
+            missing[paper.id] = str(error)
             return
         parts = rendering.parts
-        texts[paper] = MainText(parts[BODY], parts.get(APPENDIX, "").strip(), from_pdf=APPENDIX not in parts)
+        texts[paper.id] = MainText(paper.version, parts[BODY], parts.get(APPENDIX, "").strip(), from_pdf=APPENDIX not in parts)
 
-    def missed(paper: str, error: AxvError) -> None:
+    def missed(paper: Versioned, error: AxvError) -> None:
         nonlocal done
         done += 1
-        missing[paper] = str(error)
+        missing[paper.id] = str(error)
 
-    obtain_each(ids, obtain, obtained, missed)
+    obtain_each(papers, obtain, obtained, missed)
     return texts, missing

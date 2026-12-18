@@ -18,6 +18,7 @@ from axv.pipeline.runtime.runs import Run, jsonl_text, read_jsonl
 from axv.pipeline.runtime.status.tables import counts_table, papers_table
 from axv.pipeline.runtime.step import Given, Papers, Size, Skill, Step, Taken
 from axv.pipeline.runtime.summary import JUDGMENTS
+from axv.pipeline.versions import VERSION
 from axv.skills.checking import PAPERS
 
 NAME = "abstract"
@@ -73,7 +74,7 @@ def prepare(part: Run, papers: Papers, chosen: Mapping[str, Any], _given: Given)
         (folder / PAPERS).write_text(jsonl_text(group), encoding="utf-8")
         write_pages(folder / PAGES, group, chosen["page_size"])
 
-    write_chunks(part, NAME, rows, groups, write)
+    write_chunks(part, NAME, [row | {VERSION: paper[VERSION]} for row, paper in zip(rows, papers, strict=True)], groups, write)
 
 
 def enters_main_text(row: Mapping[str, Any]) -> bool:

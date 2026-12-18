@@ -247,6 +247,6 @@ STEP = Step(
     outcomes=outcomes,
     shown=shown,
     ended=ended,
-    files=(DataFile(GLOSSARY, "the glossary, a JSON file whose terms the notes mark and look up"),),
+    files=(DataFile(GLOSSARY, "the glossary, a JSON file whose terms the notes mark and look up", cached=GLOSSARY_FILE),),
     subagents=True,
 )

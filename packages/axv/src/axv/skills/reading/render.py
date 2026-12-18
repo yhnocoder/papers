@@ -18,10 +18,14 @@ def seen(svg: Path) -> bool:
     return rendering.is_file() and rendering.stat().st_mtime >= svg.stat().st_mtime
 
 
-def render(svg: Path) -> Path:
+def png_of(svg: Path) -> bytes:
     picture = resvg_py.svg_to_bytes(svg_path=str(svg), background=BACKGROUND, dpi=DPI_FOR_POINT_SIZES, zoom=ZOOM, resources_dir=str(svg.parent.resolve()))
+    return bytes(picture)
+
+
+def render(svg: Path) -> Path:
     png = rendering_of(svg)
-    png.write_bytes(bytes(picture))
+    png.write_bytes(png_of(svg))
     return png
 
 

@@ -126,10 +126,11 @@ def check_problems(script: Path, *arguments: str) -> list[str]:
     return [line for line in (finished.stderr or finished.stdout).splitlines() if line.strip()] or [f"{CHECK} exited with {finished.returncode}"]
 
 
-def guideline_problems(kept: Path, taste: Path, instructions: Path) -> list[str]:
-    if missing := [f"{path} is not a file" for path in (taste, instructions) if not path.is_file()]:
+def guideline_problems(kept: Path, taste: Path | None, instructions: Path) -> list[str]:
+    guidelines = [path for path in (taste, instructions) if path is not None]
+    if missing := [f"{path} is not a file" for path in guidelines if not path.is_file()]:
         return missing
-    return check_problems(kept / CHECK, "--guideline", str(taste), str(instructions))
+    return check_problems(kept / CHECK, "--guideline", *map(str, guidelines))
 
 
 def chunk_problems(run: Run, chunk: Path) -> list[str]:

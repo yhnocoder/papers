@@ -38,6 +38,7 @@ class Size:
 class DataFile:
     name: str
     help: str
+    cached: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +78,7 @@ class Step:
     ended: Callable[[Mapping[str, Any], int], str | None]
     files: Sequence[DataFile] = ()
     subagents: bool = False
+    has_taste: bool = True
 
     @property
     def own_models(self) -> list[Skill]:

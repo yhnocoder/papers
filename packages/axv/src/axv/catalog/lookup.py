@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,10 @@ NAMED = f"""
 {SELECTED}
 where id in (select unnest(?))
 qualify row_number() over (partition by id order by version desc, oai_datestamp desc) = 1
+"""
+AT_VERSIONS = f"""
+{SELECTED}
+where (id, version) in (select unnest(?), unnest(?))
 """
 
 
@@ -42,4 +46,13 @@ def catalog_papers(ids: Sequence[str], config: Path | None, environment: Environ
             f"the catalog in {catalog} does not hold {', '.join(missing)}; it holds the papers of its categories since its start,"
             " as of its last axv catalog pull"
         )
+    return found
+
+
+def catalog_papers_at(versions: Mapping[str, int], config: Path | None, environment: Environment) -> dict[str, dict[str, Any]]:
+    catalog, files = catalog_files(config, environment)
+    rows = open_catalog(files).execute(AT_VERSIONS, [list(versions), list(versions.values())]).fetchall()
+    found = {paper["id"]: paper for paper in (dict(zip(COLUMNS, row, strict=True)) for row in rows)}
+    if missing := [f"{paper}v{version}" for paper, version in versions.items() if paper not in found]:
+        raise CatalogError(f"the catalog in {catalog} does not hold {', '.join(missing)}, the versions the earlier steps read")
     return found

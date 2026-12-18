@@ -2,7 +2,6 @@ import json
 from functools import cache
 from pathlib import Path
 
-from note import Formula
 from py_mini_racer import MiniRacer
 
 KATEX = Path(__file__).with_name("katex.min.js")
@@ -24,5 +23,5 @@ def engine() -> MiniRacer:
     return loaded
 
 
-def failure(formula: Formula) -> str:
-    return str(engine().eval(f"rendered({json.dumps(formula.tex)}, {json.dumps(formula.display)})"))
+def failure(tex: str, *, display: bool) -> str:
+    return str(engine().eval(f"rendered({json.dumps(tex)}, {json.dumps(display)})"))

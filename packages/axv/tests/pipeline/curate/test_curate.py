@@ -3,7 +3,7 @@ import re
 import shutil
 from pathlib import Path
 
-from support.recalling import FIXTURES, Terminal, cached, environment, recall, text
+from support.recalling import FIXTURES, Terminal, cached_at_catalog_version, environment, recall, text
 from support.served import Arxiv
 
 from axv.cli import main
@@ -27,7 +27,7 @@ CHOSEN = next(row for row in PICKED if row["tier"] == "featured") | {"id": UNSUR
 
 
 def judged_through_main_text(tmp_path, rows):
-    cached(tmp_path, f"{UNSURE}v1", f"{WANTED}v1")
+    cached_at_catalog_version(tmp_path, UNSURE, WANTED)
     plan = {"abstract/01": [text([FIRST_STEP[UNSURE], FIRST_STEP[WANTED]])], "main-text/01": [text(rows)]}
     code, stdout, _stderr, _calls = recall(tmp_path, plan, asked=[UNSURE, WANTED], command="run")
     assert code == 0
@@ -205,7 +205,7 @@ def test_papers_that_abstract_filtered_out_are_skipped_with_a_word_and_a_paper_w
     day = {row["id"]: row for row in map(json.loads, (FIXTURES / "batch-2026-06-04.judged.jsonl").read_text().splitlines())}
     without_text, filtered = "2606.05489", "2606.06201"
     asked = [UNSURE, WANTED, without_text, filtered]
-    cached(tmp_path, f"{UNSURE}v1", f"{WANTED}v1")
+    cached_at_catalog_version(tmp_path, UNSURE, WANTED)
     plan = {
         "abstract/01": [text([FIRST_STEP[UNSURE], FIRST_STEP[WANTED], FIRST_STEP[without_text], day[filtered]])],
         "main-text/01": [text([INTERESTED, CANDIDATE])],
