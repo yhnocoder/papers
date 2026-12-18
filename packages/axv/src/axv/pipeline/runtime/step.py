@@ -12,6 +12,7 @@ from axv.pipeline.runtime.expectations import Outcome
 from axv.pipeline.runtime.runs import Run
 
 type Papers = list[dict[str, Any]]
+MODEL_SUFFIX = "_model"
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +20,11 @@ class Skill:
     name: str
     key: str
     help: str
+    model: str | None = None
+
+    @property
+    def model_key(self) -> str:
+        return f"{self.name}{MODEL_SUFFIX}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +32,12 @@ class Size:
     name: str
     default: int
     help: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DataFile:
+    name: str
+    help: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +62,7 @@ class Step:
     skills: Sequence[Skill]
     sizes: Sequence[Size]
     timeout: int
-    model: str
+    model: str | None
     source: "Step | None"
     named_papers_need_source: bool
     expected: Sequence[str]
@@ -63,6 +75,12 @@ class Step:
     outcomes: Callable[[Run, bool], dict[str, Outcome]]
     shown: Callable[[Mapping[str, Any]], list[RenderableType]]
     ended: Callable[[Mapping[str, Any], int], str | None]
+    files: Sequence[DataFile] = ()
+    subagents: bool = False
+
+    @property
+    def own_models(self) -> list[Skill]:
+        return [skill for skill in self.skills if skill.model is not None]
 
     @property
     def section(self) -> str:

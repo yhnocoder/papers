@@ -30,6 +30,9 @@ answer = plan[f"{{step}}/{{chunk.name}}"].pop(0)
 (here / "plan.json").write_text(json.dumps(plan))
 if isinstance(answer, str):
     answer = {{"judged": answer}}
+for name, content in answer.get("files", {{}}).items():
+    (chunk / name).parent.mkdir(parents=True, exist_ok=True)
+    (chunk / name).write_text(content)
 if "judged" in answer:
     (chunk / "judged.jsonl").write_text(answer["judged"])
 sys.stderr.write(answer.get("stderr", ""))
@@ -91,7 +94,7 @@ def recall(tmp_path, plan, *arguments, asked=IDS, command="abstract", arxiv=None
     if not (tmp_path / "axv.toml").exists():
         (tmp_path / "axv.toml").write_text(CONFIG)
     stdout, stderr = io.StringIO(), io.StringIO()
-    words = [command] if command == "curate" else ["recall", command]
+    words = [command] if command in ("curate", "reading") else ["recall", command]
     code = main([*words, *asked, "--concurrency", "1", *arguments], environment(tmp_path, stdout, stderr, arxiv))
     calls = [json.loads(line) for line in (bin_folder / "calls.jsonl").read_text().splitlines()]
     return code, stdout.getvalue(), stderr.getvalue(), calls

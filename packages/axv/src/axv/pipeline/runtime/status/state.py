@@ -8,9 +8,10 @@ from typing import Any, cast
 from axv.common.errors import AxvError
 from axv.pipeline.runtime.agents.chunks import chunk_folders
 from axv.pipeline.runtime.agents.history import ATTEMPTS_FILE, INVOCATIONS_FILE, Attempt
-from axv.pipeline.runtime.agents.judge import ATTEMPTS, INTERRUPTED, LIMIT, LOGS, parsed
+from axv.pipeline.runtime.agents.judge import ATTEMPTS, INTERRUPTED, LIMIT, LOGS, logged_attempt, parsed
 from axv.pipeline.runtime.agents.lock import Holder, holder
 from axv.pipeline.runtime.runs import RESULTS, RUN, Run
+from axv.pipeline.runtime.step import MODEL_SUFFIX
 from axv.pipeline.runtime.summary import FINISHED, SUMMARY
 from axv.skills.checking import PAPERS
 
@@ -97,7 +98,7 @@ def invocations_of(part: Run) -> list[dict[str, Any]]:
 
 
 def active_agent(log: Path, now: datetime, quiet_after: float) -> dict[str, Any]:
-    chunk, number = log.name.split(".")[:2]
+    chunk, number = logged_attempt(log)
     events = events_of(log)
     begun = next((event["time"] for event in events if event.get("type") == "start"), None)
     last = modified(log)
@@ -160,11 +161,18 @@ def run_status(found: Found, now: datetime, quiet_after: float) -> dict[str, Any
     if held is not None:
         status["pid"] = held.pid
     status |= {name: described[name] for name in ("date", "ids") if name in described}
-    status |= {"papers": described["papers"], "model": described["model"], "steps_run": described["steps"], "started_at": begun}
+    status |= {"papers": described["papers"], "model": models_text(described), "steps_run": described["steps"], "started_at": begun}
     status |= {"elapsed": since(begun, now) if running else None, "step": current_step(described["steps"], steps), "steps": steps}
     status |= {"cost_usd": round(sum(each["cost_usd"] for each in steps.values()), 6), "quiet_after": quiet_after}
     status["agents_at_work"] = sum(len(each.get("active", [])) for each in steps.values())
     return status
+
+
+def models_text(described: Mapping[str, Any]) -> str:
+    if "model" in described:
+        return described["model"]
+    chosen = {key.removesuffix(MODEL_SUFFIX): value for step in described["steps"] for key, value in described[step].items() if key.endswith(MODEL_SUFFIX)}
+    return ", ".join(f"{model} for {name}" for name, model in chosen.items())
 
 
 def mark_preparing(order: Sequence[str], steps: dict[str, dict[str, Any]]) -> None:

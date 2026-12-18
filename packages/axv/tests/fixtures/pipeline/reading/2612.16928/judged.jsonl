@@ -1,0 +1,1 @@
+{"id": "2612.16928", "terms": [{"id": "contraction-dimension", "term": "累加维", "en": "contraction dimension", "def": "矩阵乘里两个输入相乘后被求和消掉的那一维，也叫 K 维或收缩维。这一维切得太短，kernel 主循环就很短、算得少写得多，GPU 利用率会下降；沿这一维跨卡切分时，各卡只得到部分和，还要再做一次归约。"}]}

@@ -1,0 +1,1 @@
+{"id": "2612.16829", "terms": [{"id": "correctness-gating", "term": "correctness gating", "en": "correctness gating", "def": "把质量奖励乘上单元测试是否通过（0 或 1）：测试不过，质量分不计。这篇论文用它防止策略写出讨好裁判却不解题的短轨迹，同时让全组都通过测试时仍有质量分可以区分好坏。"}]}

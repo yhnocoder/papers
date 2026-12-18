@@ -38,8 +38,8 @@ dir = "~/.cache/axv/papers"
 
 [pipeline]
 
-# Optional. Where the stages keep their runs: a folder for each stage in it, recall/ and curate/,
-# and in each, runs/ for what the runs keep and work/ for where their agents work.
+# Optional. Where the stages keep their runs: a folder for each stage in it, recall/, curate/
+# and reading/, and in each, runs/ for what the runs keep and work/ for where their agents work.
 dir = "~/.cache/axv"
 
 # Optional. Agents at work at once, in any stage; --concurrency on the command line wins over it.
@@ -116,3 +116,28 @@ chunk_size = 7
 # Optional. The most characters of main text one reviewing agent reads; a longer paper gets a
 # chunk of its own. --chunk-chars on the command line wins over it.
 chunk_chars = 420000
+
+[reading]
+
+# Required by axv reading. The glossary: a JSON file of {"terms": [{"id", "term", "en", "def"}]}.
+# The agents mark its terms in the notes; terms new to it are kept in notes.jsonl. --glossary wins over it.
+# glossary = "glossary.json"
+
+# Optional. Who reads the notes and how they are written, which every agent of Reading follows;
+# without it, the one packaged with axv. --taste of axv reading wins over it.
+# taste = "~/.config/axv/reading-taste.md"
+
+# Optional. How the notes of Featured and of Interested papers are written, beside the taste;
+# without them, the instructions packaged with axv. --featured-instructions and
+# --interested-instructions on the command line win over them.
+# featured_instructions = "~/.config/axv/reading-featured.md"
+# interested_instructions = "~/.config/axv/reading-interested.md"
+
+# Optional. The models of the agents that write the notes of Featured and of Interested papers,
+# as agentrun takes them; --featured-model and --interested-model on the command line win over them.
+featured_model = "opus"
+interested_model = "sonnet"
+
+# Optional. Seconds one agent may work on its paper before agentrun stops it.
+timeout = 3600
+

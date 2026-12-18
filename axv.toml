@@ -11,3 +11,6 @@ bucket = "dailypapers-catalog"
 
 [pipeline]
 dir = "data"
+
+[reading]
+glossary = "glossary.json"

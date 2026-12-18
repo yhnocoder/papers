@@ -119,6 +119,7 @@ def test_each_agent_works_in_its_own_folder_with_the_skill_and_without_the_expec
     assert argv[argv.index("--cwd") + 1] == str(work / "abstract" / "chunks" / "01")
     assert "只看标题" in argv[argv.index("--prompt") + 1]
     assert "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1" in argv
+    assert "--no-subagents" in argv
     skill = {f".skills/recall/{name}" for name in ("SKILL.md", "taste.md", "instructions.md", "schema.py", "taste.py", "checking.py", "check.py")}
     assert skill | {"papers.jsonl", "pages/01.md"} <= set(calls[0]["files"])
     assert "优化理论" not in "".join(path.read_text() for path in work.rglob("*") if path.is_file() and path.suffix in {".md", ".jsonl", ".json"})

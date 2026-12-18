@@ -12,7 +12,7 @@
 | Recall · Abstract | 只看标题和摘要，宽松地筛掉不在读者范围里的论文 | 每篇进不进和依据；待定的附一个要在正文里查清的问题 | 约 150 |
 | Recall · Main text | 读正文，筛掉不在范围里的；其余分进 Interested（值得读一篇完整笔记）或 Related（看一两句总结就够），并从 Interested 里提名 Featured 候选 | 每篇的档位、依据和一两句总结；Interested 附上凭哪一条进来、是否为候选 | 在范围里的约 120–150 |
 | Curate | 读正文，决定哪些 Interested 够 Featured（读完读者会改掉自己工作里的某个做法或判断）；不够的保持 Interested | 每篇的最终档位和依据 | Featured 0–3，Interested 20–40，其余 Related |
-| Reading | 为 Featured 和 Interested 写精读笔记，Featured 另附中文全译；读完发现严重问题的往下降档 | 精读笔记、全译、降档的论文和依据 | 同上 |
+| Reading | 为 Featured 和 Interested 写精读笔记：写稿并对照原文核对，再请一个没读过论文的试读者指出读不懂的地方，据此修订 | 每篇的笔记（标题、正文、配图）和新起的术语 | 同上 |
 
 改动某一步做什么或交出什么时，同时更新这张表。具体的字段以各步的 `schema.py` 为准。
 

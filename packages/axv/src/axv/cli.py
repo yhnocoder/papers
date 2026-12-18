@@ -14,6 +14,7 @@ from axv.common.errors import AxvError
 from axv.papers import commands as papers
 from axv.pipeline.curate import commands as curate
 from axv.pipeline.flow import FLOW
+from axv.pipeline.reading import commands as reading
 from axv.pipeline.recall import commands as recall
 from axv.pipeline.runtime.status import command as status_command
 
@@ -72,5 +73,6 @@ def parser() -> argparse.ArgumentParser:
     papers.configure(commands)
     recall.configure(commands, FLOW)
     curate.configure(commands, FLOW)
+    reading.configure(commands, FLOW)
     status_command.configure(commands, FLOW)
     return root

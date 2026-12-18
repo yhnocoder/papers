@@ -151,6 +151,7 @@ def test_the_example_holds_only_settings_that_axv_reads():
         "pipeline": ["concurrency", "dir", "quiet_after"],
         "recall": ["abstract", "main-text", "model"],
         "curate": ["chunk_chars", "chunk_size", "model", "timeout"],
+        "reading": ["featured_model", "interested_model", "timeout"],
     }
     assert sorted(settings["catalog"]["remote"]) == ["bucket"]
     assert {step: sorted(settings["recall"][step]) for step in ("abstract", "main-text")} == {
