@@ -1,0 +1,29 @@
+{
+  "status": "ok",
+  "warnings": [],
+  "message": "",
+  "mode": "fast",
+  "session": {
+    "stop_reason": "finished",
+    "model": "claude-code/claude-sonnet-5-5",
+    "effort": "low",
+    "duration_seconds": 202.30173999996623,
+    "usage": {
+      "turns": 11,
+      "input_tokens": 22,
+      "output_tokens": 33058,
+      "cache_read_tokens": 679613,
+      "cache_write_tokens": 102952,
+      "cost_usd": 0.8103933000000001,
+      "thinking_tokens": 2954
+    }
+  },
+  "paragraphs_total": 82,
+  "paragraphs_translated": 82,
+  "problems": [],
+  "glossary": {
+    "user": 0,
+    "learned": 10,
+    "added": 27
+  }
+}

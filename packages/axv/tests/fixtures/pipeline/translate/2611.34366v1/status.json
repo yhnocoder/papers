@@ -1,0 +1,70 @@
+{
+  "workdir": "/Users/zach/.tongtu/papers/2611.34366v1",
+  "arxiv_id": "2611.34366",
+  "version": 1,
+  "running": false,
+  "pid": null,
+  "started_at": null,
+  "mode": "fast",
+  "state": "ok",
+  "stage": null,
+  "stages": [
+    {
+      "name": "fetch",
+      "status": "ok",
+      "outputs_present": true,
+      "message": "",
+      "warnings": [],
+      "manifest": "/Users/zach/.tongtu/papers/2611.34366v1/build/manifests/fetch.json"
+    },
+    {
+      "name": "reconstruct",
+      "status": "ok",
+      "outputs_present": true,
+      "message": "",
+      "warnings": [],
+      "manifest": null
+    },
+    {
+      "name": "precompile",
+      "status": "ok",
+      "outputs_present": true,
+      "message": "",
+      "warnings": [],
+      "manifest": "/Users/zach/.tongtu/papers/2611.34366v1/build/manifests/precompile.json"
+    },
+    {
+      "name": "mask",
+      "status": "ok",
+      "outputs_present": true,
+      "message": "",
+      "warnings": [],
+      "manifest": "/Users/zach/.tongtu/papers/2611.34366v1/build/manifests/mask.json"
+    },
+    {
+      "name": "translate",
+      "status": "ok",
+      "outputs_present": true,
+      "message": "",
+      "warnings": [],
+      "manifest": "/Users/zach/.tongtu/papers/2611.34366v1/build/manifests/translate.json"
+    },
+    {
+      "name": "compile",
+      "status": "ok",
+      "outputs_present": true,
+      "message": "",
+      "warnings": [],
+      "manifest": "/Users/zach/.tongtu/papers/2611.34366v1/build/manifests/compile.json"
+    }
+  ],
+  "pdf": "/Users/zach/.tongtu/papers/2611.34366v1/out/2611.34366v1.zh.pdf",
+  "meta": "/Users/zach/.tongtu/papers/2611.34366v1/out/2611.34366v1.meta.json",
+  "glossary": "/Users/zach/.tongtu/papers/2611.34366v1/out/2611.34366v1.glossary.json",
+  "notes": "/Users/zach/.tongtu/papers/2611.34366v1/out/2611.34366v1.notes.json",
+  "pages": 17,
+  "source_pages": 20,
+  "translate_seconds": 202.30173999996623,
+  "translate_cost_usd": 0.8103933000000001,
+  "recent_actions": []
+}

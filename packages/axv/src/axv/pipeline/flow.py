@@ -2,6 +2,7 @@ from axv.pipeline.curate import step as curate
 from axv.pipeline.reading import step as reading
 from axv.pipeline.recall import abstract, main_text
 from axv.pipeline.runtime.step import Flow
+from axv.pipeline.translate import step as translate
 
 FLOW = Flow(
     {
@@ -10,5 +11,6 @@ FLOW = Flow(
         "recall main-text": (main_text.STEP,),
         "curate": (curate.STEP,),
         "reading": (reading.STEP,),
+        "translate": (translate.STEP,),
     }
 )

@@ -38,11 +38,12 @@ dir = "~/.cache/axv/papers"
 
 [pipeline]
 
-# Optional. Where the stages keep their runs: a folder for each stage in it, recall/, curate/
-# and reading/, and in each, runs/ for what the runs keep and work/ for where their agents work.
+# Optional. Where the stages keep their runs: a folder for each stage in it, recall/, curate/, reading/
+# and translate/, and in each, runs/ for what the runs keep and work/ for where their agents work.
 dir = "~/.cache/axv"
 
-# Optional. Agents at work at once, in any stage; --concurrency on the command line wins over it.
+# Optional. Agents at work at once in any stage, and papers tongtu translates at once in translate;
+# --concurrency on the command line wins over it.
 concurrency = 4
 
 # Optional. Seconds an agent may go without an event before axv status marks it quiet.
@@ -141,3 +142,8 @@ interested_model = "sonnet"
 # Optional. Seconds one agent may work on its paper before agentrun stops it.
 timeout = 3600
 
+[translate]
+
+# Optional. Seconds one agent session of tongtu may work before tongtu stops it; axv passes it to
+# tongtu run as --agent-timeout. The other choices of tongtu, such as its mode, are in its own config.toml.
+timeout = 3600

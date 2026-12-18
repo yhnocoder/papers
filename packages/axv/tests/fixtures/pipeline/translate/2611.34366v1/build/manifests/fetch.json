@@ -1,0 +1,32 @@
+{
+  "status": "ok",
+  "warnings": [],
+  "message": "",
+  "source": "2611.34366v1",
+  "arxiv_id": "2611.34366",
+  "version": 1,
+  "kind": "tar.gz",
+  "url": "https://export.arxiv.org/e-print/2611.34366v1",
+  "payload_bytes": 146138,
+  "tex_files": [
+    "main.tex",
+    "sections/ablation_detail.tex",
+    "sections/case_figure.tex",
+    "sections/case_study.tex",
+    "sections/conclusion.tex",
+    "sections/conteb_detail.tex",
+    "sections/cost_table.tex",
+    "sections/efficiency.tex",
+    "sections/experiments.tex",
+    "sections/hybrid_table.tex",
+    "sections/introduction.tex",
+    "sections/method.tex",
+    "sections/observation.tex",
+    "sections/real_table.tex",
+    "sections/real_world.tex",
+    "sections/related_work.tex",
+    "sections/scorer_sensitivity_table.tex"
+  ],
+  "tex_chars": 87620,
+  "rejected": []
+}

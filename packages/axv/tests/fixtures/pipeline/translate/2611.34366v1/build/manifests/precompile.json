@@ -1,0 +1,30 @@
+{
+  "status": "ok",
+  "warnings": [],
+  "message": "",
+  "main_file": "main.tex",
+  "report": {
+    "pages": 20,
+    "pdf_bytes": 265743,
+    "overfull_hboxes": 1,
+    "undefined_references": 0,
+    "undefined_citations": 0,
+    "missing_characters": 0,
+    "duration_seconds": 8.29516987502575
+  },
+  "fix_session": {
+    "stop_reason": "finished",
+    "model": "claude-code/claude-sonnet-5-5",
+    "effort": "low",
+    "duration_seconds": 38.76100483298069,
+    "usage": {
+      "turns": 11,
+      "input_tokens": 22,
+      "output_tokens": 3465,
+      "cache_read_tokens": 245488,
+      "cache_write_tokens": 25376,
+      "cost_usd": 0.16074679999999997,
+      "thinking_tokens": 586
+    }
+  }
+}

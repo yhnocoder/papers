@@ -152,6 +152,7 @@ def test_the_example_holds_only_settings_that_axv_reads():
         "recall": ["abstract", "main-text", "model"],
         "curate": ["chunk_chars", "chunk_size", "model", "timeout"],
         "reading": ["featured_model", "interested_model", "timeout"],
+        "translate": ["timeout"],
     }
     assert sorted(settings["catalog"]["remote"]) == ["bucket"]
     assert {step: sorted(settings["recall"][step]) for step in ("abstract", "main-text")} == {
@@ -175,6 +176,7 @@ def test_curate_chunks_its_candidates_by_its_own_sizes_and_not_by_those_of_main_
         ("[recall.main-text]\npage_size = 3\n", "[recall.main-text] has no setting page_size"),
         ("[curate]\nconcurency = 2\n", "[curate] has no setting concurency"),
         ("[pipeline]\nmodel = 'opus'\n", "[pipeline] has no setting model"),
+        ("[translate]\ntaste = 'taste.md'\n", "[translate] has no setting taste"),
     ],
 )
 def test_a_setting_that_axv_does_not_read_is_named_instead_of_being_ignored(tmp_path, written, named):

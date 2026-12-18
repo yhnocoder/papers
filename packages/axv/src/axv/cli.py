@@ -17,6 +17,7 @@ from axv.pipeline.flow import FLOW
 from axv.pipeline.reading import commands as reading
 from axv.pipeline.recall import commands as recall
 from axv.pipeline.runtime.status import command as status_command
+from axv.pipeline.translate import commands as translate
 
 EXIT_FAILED = 1
 EXIT_INTERRUPTED = 130
@@ -74,5 +75,6 @@ def parser() -> argparse.ArgumentParser:
     recall.configure(commands, FLOW)
     curate.configure(commands, FLOW)
     reading.configure(commands, FLOW)
+    translate.configure(commands, FLOW)
     status_command.configure(commands, FLOW)
     return root
