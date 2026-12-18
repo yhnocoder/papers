@@ -38,11 +38,12 @@ dir = "~/.cache/axv/papers"
 
 [pipeline]
 
-# Optional. Where the stages keep their runs: a folder for each stage in it, recall/ and curate/,
-# and in each, runs/ for what the runs keep and work/ for where their agents work.
+# Optional. Where the stages keep their runs: a folder for each stage in it, recall/, curate/, reading/,
+# translate/ and compose/, and in each, runs/ for what the runs keep and work/ for where their agents work.
 dir = "~/.cache/axv"
 
-# Optional. Agents at work at once, in any stage; --concurrency on the command line wins over it.
+# Optional. Agents at work at once in any stage, and papers tongtu translates at once in translate;
+# --concurrency on the command line wins over it.
 concurrency = 4
 
 # Optional. Seconds an agent may go without an event before axv status marks it quiet.
@@ -116,3 +117,65 @@ chunk_size = 7
 # Optional. The most characters of main text one reviewing agent reads; a longer paper gets a
 # chunk of its own. --chunk-chars on the command line wins over it.
 chunk_chars = 420000
+
+[reading]
+
+# Optional. The glossary: a JSON file of {"terms": [{"id", "term", "en", "def"}]}; without it,
+# glossary.json in ~/.cache/axv, the local copy of the one in the bucket. The agents mark its terms
+# in the notes; terms new to it are kept in notes.jsonl. --glossary wins over it.
+# glossary = "~/.cache/axv/glossary.json"
+
+# Optional. Who reads the notes and how they are written, which every agent of Reading follows;
+# without it, the one packaged with axv. --taste of axv reading wins over it.
+# taste = "~/.config/axv/reading-taste.md"
+
+# Optional. How the notes of Featured and of Interested papers are written, beside the taste;
+# without them, the instructions packaged with axv. --featured-instructions and
+# --interested-instructions on the command line win over them.
+# featured_instructions = "~/.config/axv/reading-featured.md"
+# interested_instructions = "~/.config/axv/reading-interested.md"
+
+# Optional. The models of the agents that write the notes of Featured and of Interested papers,
+# as agentrun takes them; --featured-model and --interested-model on the command line win over them.
+featured_model = "opus"
+interested_model = "sonnet"
+
+# Optional. Seconds one agent may work on its paper before agentrun stops it.
+timeout = 3600
+
+[translate]
+
+# Optional. Seconds one agent session of tongtu may work before tongtu stops it; axv passes it to
+# tongtu run as --agent-timeout. The other choices of tongtu, such as its mode, are in its own config.toml.
+timeout = 3600
+
+[compose]
+
+# Optional. The glossary that the new terms of the notes are merged into; without it, glossary.json
+# in ~/.cache/axv. Each run keeps the merged glossary and writes it back here. --glossary wins over it.
+# glossary = "~/.cache/axv/glossary.json"
+
+# Optional. The feedback of the reader: a JSONL file of {"seq", "paper", "kind", "tier", "comment",
+# "created_at"}, kind being tier or note_error. For a paper, the latest feedback of kind tier whose
+# tier is not unsure wins over the tier the pipeline gave it. Without it, no feedback. --feedback wins over it.
+# feedback = "~/.cache/axv/feedback.jsonl"
+
+# Optional. How the guides of Featured and Interested are written, how the guide of Related is written,
+# and how the abstracts of Related papers are translated; without them, the instructions packaged with
+# axv. Compose has no taste, so each agent follows only its own instructions.
+# editing_instructions = "~/.config/axv/compose-editing.md"
+# related_instructions = "~/.config/axv/compose-related.md"
+# abstracts_instructions = "~/.config/axv/compose-abstracts.md"
+
+# Optional. The models of the agent that writes the guides of Featured and Interested and merges the new
+# terms, of the agent that writes the guide of Related, and of the agents that translate the abstracts,
+# as agentrun takes them; --editing-model, --related-model and --abstracts-model win over them.
+editing_model = "opus"
+related_model = "sonnet"
+abstracts_model = "haiku"
+
+# Optional. The most abstracts one agent translates.
+chunk_size = 20
+
+# Optional. Seconds one agent may work before agentrun stops it.
+timeout = 3600

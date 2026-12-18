@@ -1,6 +1,6 @@
 import hashlib
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -25,10 +25,12 @@ class Asked:
 
     @property
     def source(self) -> dict[str, object]:
-        return {"date": self.day.isoformat()} if self.day is not None else {"ids": self.ids}
+        if self.day is None:
+            return {"ids": self.ids}
+        return {"date": self.day.isoformat(), **({"ids": self.ids} if self.ids else {})}
 
 
-def asked_of(texts: Iterable[str], stdin: TextIO, directory: Path) -> Asked:
+def asked_of(texts: Iterable[str], stdin: TextIO, directory: Path, narrowed_to: Sequence[str] | None = None) -> Asked:
     days: list[date] = []
     ids: list[str] = []
     for text in named(texts, stdin):
@@ -40,6 +42,10 @@ def asked_of(texts: Iterable[str], stdin: TextIO, directory: Path) -> Asked:
         raise TargetError("name either one DATE, for its batch, or the papers to judge, not both")
     if len(days) > 1:
         raise TargetError(f"name one DATE, not {len(days)}: {', '.join(day.isoformat() for day in days)}")
+    if narrowed_to and not days:
+        raise TargetError("--ids picks papers of one DATE; name the DATE, or name the papers alone without --ids")
+    if narrowed_to:
+        return Asked(days[0], list(dict.fromkeys(parse_target(text).id for text in narrowed_to)))
     return Asked(days[0], []) if days else Asked(None, list(dict.fromkeys(ids)))
 
 

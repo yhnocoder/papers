@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="430" viewBox="0 0 900 430" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="900" height="430" fill="#ffffff"/>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
+    </marker>
+  </defs>
+
+  <!-- rollout -->
+  <rect x="20" y="40" width="150" height="70" rx="6" fill="#f4f4f4" stroke="#444"/>
+  <text x="95" y="68" text-anchor="middle" font-weight="bold">Rollout</text>
+  <text x="95" y="88" text-anchor="middle">trajectory τ, patch y</text>
+
+  <!-- unit tests -->
+  <line x1="170" y1="75" x2="230" y2="75" stroke="#444" marker-end="url(#arr)"/>
+  <rect x="232" y="40" width="150" height="70" rx="6" fill="#f4f4f4" stroke="#444"/>
+  <text x="307" y="66" text-anchor="middle" font-weight="bold">Hidden unit tests</text>
+  <text x="307" y="88" text-anchor="middle">c(x, y) ∈ {0, 1}</text>
+
+  <!-- fail branch -->
+  <line x1="307" y1="110" x2="307" y2="160" stroke="#444" marker-end="url(#arr)"/>
+  <text x="315" y="140" fill="#b03a2e">c = 0</text>
+  <rect x="237" y="162" width="140" height="40" rx="6" fill="#fdecea" stroke="#b03a2e"/>
+  <text x="307" y="187" text-anchor="middle">R = 0, judge not called</text>
+
+  <!-- pass branch -->
+  <line x1="382" y1="75" x2="452" y2="75" stroke="#444" marker-end="url(#arr)"/>
+  <text x="395" y="66" fill="#1e7b4a">c = 1</text>
+
+  <!-- judge -->
+  <rect x="454" y="25" width="200" height="100" rx="6" fill="#eef4fb" stroke="#2c5d8f"/>
+  <text x="554" y="50" text-anchor="middle" font-weight="bold">Agentic LLM judge</text>
+  <text x="554" y="70" text-anchor="middle">one request per dimension d</text>
+  <text x="554" y="90" text-anchor="middle">each criterion → 0, 1/2, 1</text>
+  <text x="554" y="110" text-anchor="middle">score s_d ∈ [0, 1]</text>
+
+  <!-- aggregation -->
+  <line x1="654" y1="75" x2="704" y2="75" stroke="#444" marker-end="url(#arr)"/>
+  <rect x="706" y="25" width="174" height="100" rx="6" fill="#f4f4f4" stroke="#444"/>
+  <text x="793" y="48" text-anchor="middle" font-weight="bold">Aggregate → Q</text>
+  <text x="793" y="72" text-anchor="middle">average: weighted mean</text>
+  <text x="793" y="94" text-anchor="middle">strict: 1 only if every</text>
+  <text x="793" y="111" text-anchor="middle">criterion is fully met</text>
+
+  <!-- reward -->
+  <line x1="793" y1="125" x2="793" y2="160" stroke="#444" marker-end="url(#arr)"/>
+  <rect x="680" y="162" width="200" height="40" rx="6" fill="#eaf6ef" stroke="#1e7b4a"/>
+  <text x="780" y="187" text-anchor="middle" font-weight="bold">R = 0.6 · c + 0.4 · c · Q</text>
+
+  <!-- specification levels -->
+  <text x="20" y="250" font-weight="bold">Where the judge's criteria come from (specification level ℓ)</text>
+  <line x1="554" y1="228" x2="554" y2="128" stroke="#2c5d8f" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+
+  <rect x="20" y="265" width="270" height="140" rx="6" fill="#ffffff" stroke="#444"/>
+  <text x="155" y="288" text-anchor="middle" font-weight="bold">ℓ=1  Universal</text>
+  <text x="32" y="314">One hand-written criterion</text>
+  <text x="32" y="334">per dimension, same for</text>
+  <text x="32" y="354">every task</text>
+  <text x="32" y="384" fill="#555">Cost: minutes of human effort</text>
+
+  <rect x="310" y="265" width="270" height="140" rx="6" fill="#ffffff" stroke="#444"/>
+  <text x="445" y="288" text-anchor="middle" font-weight="bold">ℓ=2  Pairwise</text>
+  <text x="322" y="314">Same criterion, judge compares</text>
+  <text x="322" y="334">policy vs. a reference trajectory</text>
+  <text x="322" y="354">(GLM-5.2): loss 0 / tie 1/2 / win 1</text>
+  <text x="322" y="384" fill="#555">Cost: reference runs per task</text>
+
+  <rect x="600" y="265" width="280" height="140" rx="6" fill="#ffffff" stroke="#444"/>
+  <text x="740" y="288" text-anchor="middle" font-weight="bold">ℓ=3  Task-specific</text>
+  <text x="612" y="314">Generator agent explores repo,</text>
+  <text x="612" y="334">writes 2–5 criteria per dimension;</text>
+  <text x="612" y="354">validator keeps those that are sound</text>
+  <text x="612" y="372">and hold for the reference patch</text>
+  <text x="612" y="394" fill="#555">Cost: offline agent calls per task</text>
+</svg>

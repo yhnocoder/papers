@@ -7,7 +7,7 @@ from axv.cli import main
 from axv.pipeline.flow import FLOW
 
 
-@pytest.mark.parametrize("command", FLOW.commands)
+@pytest.mark.parametrize("command", [command for command, steps in FLOW.commands.items() if steps[-1].expected])
 def test_the_help_of_each_command_explains_every_value_its_expectations_may_name(tmp_path, command, capsys):
     with pytest.raises(SystemExit):
         main([*command.split(), "--help"], offline.environment(tmp_path, tmp_path / "home"))

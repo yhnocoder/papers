@@ -39,7 +39,15 @@ def dollars(cost: float) -> str:
     return f"${cost:.2f}"
 
 
+def asked_text(status: Mapping[str, Any]) -> str:
+    if "date" in status and "ids" in status:
+        return f"{status['date']} --ids {' '.join(status['ids'])}"
+    return status["date"] if "date" in status else " ".join(status["ids"])
+
+
 def papers_text(status: Mapping[str, Any]) -> str:
+    if "date" in status and "ids" in status:
+        return f"{counted(status['papers'], 'named paper')} of the batch of {status['date']}"
     if "date" in status:
         return f"batch of {status['date']}, {counted(status['papers'], 'paper')}"
     return counted(status["papers"], "named paper")
@@ -54,7 +62,7 @@ def run_panel(flow: Flow, status: Mapping[str, Any], *, watching: bool) -> Rende
 
 
 def heading(status: Mapping[str, Any]) -> Group:
-    facts = [papers_text(status), status["model"]]
+    facts = [fact for fact in (papers_text(status), status["model"]) if fact]
     if status["running"]:
         title = Text.assemble(("Run ", "bold"), (status["name"], "bold cyan"))
         facts += [f"running {duration(status['elapsed'])}", f"process {status['pid']}"]
@@ -137,7 +145,7 @@ def footer(flow: Flow, status: Mapping[str, Any], *, watching: bool) -> Group:
         at_work = counted(status["agents_at_work"], "agent")
         lines.append(Text(f"Not counted yet: the cost of {at_work} at work, known only when an agent ends", style="dim"))
     if not status["running"]:
-        asked = status["date"] if "date" in status else " ".join(status["ids"])
+        asked = asked_text(status)
         if command := flow.command_of(steps):
             lines.append(Text(f"To go on with it: {command} {asked} --resume {status['run']}", style="yellow"))
     elif watching:

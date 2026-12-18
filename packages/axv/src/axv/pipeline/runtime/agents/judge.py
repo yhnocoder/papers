@@ -16,7 +16,7 @@ from pathlib import Path
 
 from axv.common.progress import Board
 from axv.pipeline.runtime.agents.audit import field, outside
-from axv.pipeline.runtime.agents.chunks import chunk_folders, kept_skill_of
+from axv.pipeline.runtime.agents.chunks import chunk_folders, chunk_skills, kept_skill_of
 from axv.pipeline.runtime.agents.history import USAGE_FIELDS, Attempt, read_attempts, record_attempt
 from axv.pipeline.runtime.agents.processes import Children
 from axv.pipeline.runtime.agents.skills import CHECK, INSTRUCTIONS, SKILL_FILE, TASTE
@@ -56,12 +56,18 @@ class Agent:
     timeout: float
     python: Path
     skill: Path
+    subagents: bool
 
 
 def find_agentrun(variables: Mapping[str, str]) -> str | None:
     folders = variables.get("PATH", "").split(os.pathsep)
     present = (str(Path(folder) / AGENTRUN) for folder in folders if folder and os.path.lexists(Path(folder) / AGENTRUN))
     return shutil.which(AGENTRUN, path=variables.get("PATH")) or next(present, None)
+
+
+def logged_attempt(log: Path) -> tuple[str, int]:
+    chunk, _, number = log.name.removesuffix(".jsonl").rpartition(".")
+    return chunk, int(number) if number.isdigit() else 0
 
 
 def start_problem(executable: str | None, error: OSError | None) -> str:
@@ -87,7 +93,7 @@ def agentrun_command(executable: str, agent: Agent, chunk: Path, raw: Path, sess
         agent.model,
         "--timeout",
         str(math.ceil(agent.timeout)),
-        "--no-subagents",
+        *([] if agent.subagents else ["--no-subagents"]),
         "--path",
         str(agent.python),
         "--env",
@@ -120,10 +126,11 @@ def check_problems(script: Path, *arguments: str) -> list[str]:
     return [line for line in (finished.stderr or finished.stdout).splitlines() if line.strip()] or [f"{CHECK} exited with {finished.returncode}"]
 
 
-def guideline_problems(kept: Path, taste: Path, instructions: Path) -> list[str]:
-    if missing := [f"{path} is not a file" for path in (taste, instructions) if not path.is_file()]:
+def guideline_problems(kept: Path, taste: Path | None, instructions: Path) -> list[str]:
+    guidelines = [path for path in (taste, instructions) if path is not None]
+    if missing := [f"{path} is not a file" for path in guidelines if not path.is_file()]:
         return missing
-    return check_problems(kept / CHECK, "--guideline", str(taste), str(instructions))
+    return check_problems(kept / CHECK, "--guideline", *map(str, guidelines))
 
 
 def chunk_problems(run: Run, chunk: Path) -> list[str]:
@@ -170,8 +177,8 @@ def attempt_line(each: Attempt) -> str:
 
 
 class Judge:
-    def __init__(self, agent: Agent, run: Run, clock: Callable[[], datetime], invocation: int) -> None:
-        self.agent = agent
+    def __init__(self, agents: Mapping[str, Agent], run: Run, clock: Callable[[], datetime], invocation: int) -> None:
+        self.agents = agents
         self.run = run
         self.board = Board.silent()
         self.clock = clock
@@ -239,7 +246,7 @@ class Judge:
 
     def last_number(self, chunk: str) -> int:
         recorded = [each.number for each in self.history.get(chunk, [])]
-        logged = [int(log.name.split(".")[1]) for log in (self.run.result / LOGS).glob(f"{chunk}.*.jsonl")]
+        logged = [number for name, number in map(logged_attempt, (self.run.result / LOGS).glob(f"{chunk}.*.jsonl")) if name == chunk]
         return max([*recorded, *logged], default=0)
 
     def reach_limit(self) -> None:
@@ -271,11 +278,12 @@ class Judge:
                 ends.append(event)
 
         started = time.monotonic()
-        executable = self.agent.executable
+        agent = self.agents[chunk_skills(self.run)[chunk.name]]
+        executable = agent.executable
         if executable is None:
             return self.unstarted(chunk, number, started_at, start_problem(None, None))
         with log.open("wb") as events:
-            ended = self.children.run(agentrun_command(executable, self.agent, chunk, raw, self.run.work / SESSIONS), events, errors, on_line)
+            ended = self.children.run(agentrun_command(executable, agent, chunk, raw, self.run.work / SESSIONS), events, errors, on_line)
         if ended.unstarted is not None:
             return self.unstarted(chunk, number, started_at, start_problem(executable, ended.unstarted))
         if ended.code is None:

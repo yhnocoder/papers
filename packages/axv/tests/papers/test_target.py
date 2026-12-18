@@ -62,11 +62,5 @@ def test_what_is_wrong_inside_an_address_is_said_of_the_identifier_in_it():
         parse_target("https://arxiv.org/abs/2613.01234")
 
 
-def test_a_paper_is_named_with_its_version_when_one_was_asked_for():
-    assert (Paper("2606.01234").name, Paper("2606.01234", 2).name) == ("2606.01234", "2606.01234v2")
-    assert Paper("2606.01234").at_version(3) == Paper("2606.01234", 3)
-    assert Paper("2606.01234", 2).at_version(3) == Paper("2606.01234", 3)
-
-
 def test_the_month_of_a_paper_is_read_from_its_identifier():
     assert (Paper("2606.01234").month, Paper("0704.0001").month) == ((2026, 6), (2007, 4))

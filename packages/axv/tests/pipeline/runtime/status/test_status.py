@@ -149,3 +149,12 @@ def test_a_run_summed_up_by_an_earlier_axv_is_shown_with_its_cost_and_a_pointer_
     assert (code, stderr) == (0, "")
     assert "Summed up by an earlier axv, so its statistics are shown only in" in shown
     assert "Cost: $" in shown
+
+
+def test_a_finder_file_beside_the_runs_of_a_day_is_not_taken_for_a_run(tmp_path):
+    copied_run(tmp_path)
+    shutil.copyfile(STATUS_FIXTURES / "finder.DS_Store", tmp_path / "recall" / "runs" / "papers-466d1e17" / ".DS_Store")
+    code, listed, _stderr = status(tmp_path)
+    assert (code, json.loads(listed)) == (0, {"running": [], "last_ended": FULL_NAME})
+    code, shown, _stderr = status(tmp_path, NAME)
+    assert (code, json.loads(shown)["running"]) == (0, False)

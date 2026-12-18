@@ -19,10 +19,12 @@ STAGE_KEYS = ("taste", "model")
 @dataclass(frozen=True, slots=True)
 class StepSettings:
     taste: Path
-    model: str
+    model: str | None
     instructions: Mapping[str, Path]
     timeout: float
     sizes: Mapping[str, int]
+    models: Mapping[str, str]
+    files: Mapping[str, Path | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,7 +39,7 @@ def read_settings(config: Path | None, environment: Environment, flow: Flow) -> 
     steps = flow.steps
     found = nearest_config(config, environment)
     if found is None:
-        defaults = {name: step_settings(Path(), step, {}, {}) for name, step in steps.items()}
+        defaults = {name: step_settings(Path(), step, {}, {}, environment.cache) for name, step in steps.items()}
         return Settings(environment.cache, CONCURRENCY, QUIET_AFTER, defaults)
     held = section(found, settings_of(found, PIPELINE), PIPELINE)
     only_known(found, held, PIPELINE, PIPELINE_KEYS)
@@ -51,18 +53,21 @@ def read_settings(config: Path | None, environment: Environment, flow: Flow) -> 
         folder=configured_folder(found, PIPELINE) or environment.cache,
         concurrency=whole_number(found, held, "concurrency", CONCURRENCY, PIPELINE),
         quiet_after=seconds_of(found, held, "quiet_after", QUIET_AFTER, PIPELINE),
-        steps={name: step_settings(found, step, nested(found, step.stage), nested(found, step.section)) for name, step in steps.items()},
+        steps={name: step_settings(found, step, nested(found, step.stage), nested(found, step.section), environment.cache) for name, step in steps.items()},
     )
 
 
 def step_keys(step: Step) -> tuple[str, ...]:
-    return (*(skill.key for skill in step.skills), "timeout", *(size.name for size in step.sizes))
+    own = (*(skill.model_key for skill in step.own_models), *(each.name for each in step.files))
+    return (*(skill.key for skill in step.skills), *own, "timeout", *(size.name for size in step.sizes))
 
 
 def stage_keys(steps: Sequence[Step]) -> tuple[str, ...]:
     own = [key for step in steps if step.section == step.stage for key in step_keys(step)]
     inner = [step.name for step in steps if step.section != step.stage]
-    return (*STAGE_KEYS, *own, *inner)
+    wanted = {"taste": any(step.skills and step.has_taste for step in steps), "model": any(step.model is not None for step in steps)}
+    shared = [key for key in STAGE_KEYS if wanted[key]]
+    return (*shared, *own, *inner)
 
 
 def only_known(path: Path, settings: Mapping[str, Any], where: str, known: Sequence[str]) -> None:
@@ -78,16 +83,18 @@ def nested(path: Path, where: str) -> object:
     return held
 
 
-def step_settings(path: Path, step: Step, stage_settings: object, step_section: object) -> StepSettings:
+def step_settings(path: Path, step: Step, stage_settings: object, step_section: object, cache: Path) -> StepSettings:
     stage = section(path, stage_settings, step.stage)
     where = step.section
     held = section(path, step_section, where)
     return StepSettings(
         taste=file_of(path, stage, "taste", step.stage) or packaged_taste(step.stage),
-        model=model_of(path, stage, step.model, step.stage),
+        model=None if step.model is None else model_of(path, stage, "model", step.model, step.stage),
         instructions={skill.key: file_of(path, held, skill.key, where) or packaged_instructions(step.stage, skill.name) for skill in step.skills},
         timeout=seconds_of(path, held, "timeout", step.timeout, where),
         sizes={size.name: whole_number(path, held, size.name, size.default, where) for size in step.sizes},
+        models={skill.name: model_of(path, held, skill.model_key, skill.model, where) for skill in step.skills if skill.model is not None},
+        files={each.name: file_of(path, held, each.name, where) or (cache / each.cached if each.cached else None) for each in step.files},
     )
 
 
@@ -115,10 +122,10 @@ def whole_number(path: Path, settings: Mapping[str, Any], name: str, default: in
     return number
 
 
-def model_of(path: Path, settings: Mapping[str, Any], default: str, where: str) -> str:
-    model: object = settings.get("model", default)
+def model_of(path: Path, settings: Mapping[str, Any], name: str, default: str, where: str) -> str:
+    model: object = settings.get(name, default)
     if not isinstance(model, str) or not model.strip():
-        raise ConfigError(f"{path}: [{where}] model must name a model, as agentrun takes it")
+        raise ConfigError(f"{path}: [{where}] {name} must name a model, as agentrun takes it")
     return model.strip()
 
 

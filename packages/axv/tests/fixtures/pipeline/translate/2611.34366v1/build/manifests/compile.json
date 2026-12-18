@@ -1,0 +1,24 @@
+{
+  "status": "ok",
+  "warnings": [],
+  "message": "",
+  "report": {
+    "pages": 17,
+    "pdf_bytes": 602755,
+    "overfull_hboxes": 0,
+    "undefined_references": 0,
+    "undefined_citations": 0,
+    "missing_characters": 0,
+    "duration_seconds": 5.495520874974318
+  },
+  "baseline": {
+    "pages": 20,
+    "pdf_bytes": 265743,
+    "overfull_hboxes": 1,
+    "undefined_references": 0,
+    "undefined_citations": 0,
+    "missing_characters": 0,
+    "duration_seconds": 8.29516987502575
+  },
+  "fix_session": null
+}

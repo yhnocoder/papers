@@ -6,9 +6,9 @@ from axv.papers.batch import StoppedError, obtain_each
 from axv.papers.cache import Copy
 from axv.papers.library import AbsentError, Obtained, RefusedError, TroubleError
 from axv.papers.sources import ARXIV
-from axv.papers.target import Paper
+from axv.papers.target import Versioned
 
-DOWNLOADED = Obtained(Copy(Paper("2606.01234", 1), "arxiv.html", Path("kept")), ARXIV, cached=False)
+DOWNLOADED = Obtained(Copy(Versioned("2606.01234", 1), "arxiv.html", Path("kept")), ARXIV, cached=False)
 CACHED = Obtained(DOWNLOADED.copy, ARXIV, cached=True)
 ABSENT = AbsentError("absent")
 TROUBLE = TroubleError("trouble")

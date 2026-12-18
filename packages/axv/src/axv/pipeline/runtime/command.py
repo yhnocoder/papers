@@ -140,7 +140,6 @@ def shared_options(stage: str, taste: str) -> argparse.ArgumentParser:
     )
     shared.add_argument("asked", nargs="+", metavar="DATE | TARGET", help=ASKED_HELP)
     shared.add_argument("--resume", metavar="RUN", help="go on with this earlier run of the same papers, made by the same command, named as when it started")
-    shared.add_argument("--expect", type=Path, metavar="FILE", help="compare the judgments with the expectations in FILE; see expectations below")
     shared.add_argument("--extra", metavar="TEXT", help="a request for this run, which the agents follow over the taste and the instructions")
     shared.add_argument("--concurrency", type=positive, metavar="N", help="the agents at work at once; otherwise concurrency in [pipeline] of the config")
     shared.add_argument("--taste", type=Path, metavar="FILE", help=f"{taste}; otherwise taste in [{stage}] of the config")
@@ -149,16 +148,39 @@ def shared_options(stage: str, taste: str) -> argparse.ArgumentParser:
 
 def add_command(parsers: Any, flow: Flow, command: str, texts: CommandHelp, shared: argparse.ArgumentParser) -> None:  # noqa: ANN401
     steps = flow.commands[command]
+    expecting = bool(steps[-1].expected)
+    expected_text = EXPECT_TEXT.format(example=texts.expect_example, values=texts.expect_values) + "\n" if expecting else ""
     parser = parsers.add_parser(
         command.rsplit(maxsplit=1)[-1],
         parents=[shared],
         help=texts.summary,
         description=texts.description,
-        epilog=texts.papers + "\n" + EXPECT_TEXT.format(example=texts.expect_example, values=texts.expect_values) + "\n" + results_help(flow, texts),
+        epilog=texts.papers + "\n" + expected_text + results_help(flow, texts),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--model", metavar="NAME", help=f"the model of the agents, as agentrun takes it; otherwise {texts.model}")
+    if expecting:
+        parser.add_argument("--expect", type=Path, metavar="FILE", help="compare the judgments with the expectations in FILE; see expectations below")
+    if one_model(steps):
+        parser.add_argument("--model", metavar="NAME", help=f"the model of the agents, as agentrun takes it; otherwise {texts.model}")
     for step in steps:
+        for skill in step.own_models:
+            parser.add_argument(
+                f"--{skill.name}-model",
+                dest=option(step, skill.model_key),
+                metavar="NAME",
+                help=(
+                    f"the model of the agents for {skill.name} papers, as agentrun takes it;"
+                    f" otherwise {skill.model_key} in [{step.section}] of the config, then {skill.model}"
+                ),
+            )
+        for each in step.files:
+            parser.add_argument(
+                f"--{each.name}",
+                dest=option(step, each.name),
+                type=Path,
+                metavar="FILE",
+                help=f"{each.help}; otherwise {each.name} in [{step.section}] of the config" + (f", then ~/.cache/axv/{each.cached}" if each.cached else ""),
+            )
         for skill in step.skills:
             parser.add_argument(
                 "--instructions" if len(steps) == 1 and len(step.skills) == 1 else f"--{skill.name}-instructions",
@@ -186,9 +208,22 @@ def add_command(parsers: Any, flow: Flow, command: str, texts: CommandHelp, shar
                 " or the folder of the run"
             ),
         )
-    unasked = {option(step, name): None for step in steps for name in (*(skill.key for skill in step.skills), *(size.name for size in step.sizes))}
-    parser.set_defaults(**unasked, source_run=None)
+    unasked = {option(step, name): None for step in steps for name in recorded_names(step)}
+    parser.set_defaults(**unasked, source_run=None, expect=None, model=None, ids=None)
     parser.set_defaults(run=partial(run_steps, flow, steps))
+
+
+def one_model(steps: Sequence[Step]) -> bool:
+    return any(skill.model is None for step in steps for skill in step.skills)
+
+
+def recorded_names(step: Step) -> list[str]:
+    models = [skill.model_key for skill in step.own_models]
+    return [*(skill.key for skill in step.skills), *models, *(each.name for each in step.files), *(size.name for size in step.sizes)]
+
+
+def agent_models(step: Step, described: Mapping[str, Any]) -> dict[str, str]:
+    return {skill.name: described[step.name][skill.model_key] if skill.model is not None else described["model"] for skill in step.skills}
 
 
 def results_help(flow: Flow, texts: CommandHelp) -> str:
@@ -206,7 +241,7 @@ def positive(text: str) -> int:
 
 def run_steps(flow: Flow, steps: Sequence[Step], options: argparse.Namespace, environment: Environment) -> int:
     try:
-        asked = asked_of(options.asked, environment.stdin, environment.directory)
+        asked = asked_of(options.asked, environment.stdin, environment.directory, options.ids)
     except TargetError as error:
         environment.stderr.write(f"axv: {error}\n")
         return EXIT_USAGE
@@ -222,8 +257,12 @@ def run_steps(flow: Flow, steps: Sequence[Step], options: argparse.Namespace, en
             part = run.part(step.name)
             if not prepared(part):
                 prepare_after(steps[number - 1], step, run, Given(asked, options.config, environment))
-            agent = Agent(executable, described["model"], described["extra"], settings.steps[step.name].timeout, python, copied_skill(step.stage))
-            judged.reports[step.name], judged.signal = judge_step(step, part, environment, agent, options.concurrency or settings.concurrency)
+            timeout = settings.steps[step.name].timeout
+            agents = {
+                skill: Agent(executable, model, described["extra"], timeout, python, copied_skill(step.stage), subagents=step.subagents)
+                for skill, model in agent_models(step, described).items()
+            }
+            judged.reports[step.name], judged.signal = judge_step(step, part, environment, agents, options.concurrency or settings.concurrency)
             if judged.signal is not None or judged.reports[step.name]["ended"] != FINISHED:
                 break
         return sum_up(flow, judged, steps, environment, expected)
@@ -245,7 +284,7 @@ def expectations(flow: Flow, steps: Sequence[Step], options: argparse.Namespace,
     return read_expectations(environment.directory / options.expect, papers, steps[-1].expected, flow.expected)
 
 
-def judge_step(step: Step, part: Run, environment: Environment, agent: Agent, concurrency: int) -> tuple[dict[str, Any], int | None]:
+def judge_step(step: Step, part: Run, environment: Environment, agents: Mapping[str, Agent], concurrency: int) -> tuple[dict[str, Any], int | None]:
     chunks = chunk_folders(part)
     passed_before = passed_chunks(part)
     invocations = read_invocations(part.result)
@@ -255,7 +294,7 @@ def judge_step(step: Step, part: Run, environment: Environment, agent: Agent, co
         environment.stderr.write(f"{step.title}: passed the check before, so not judged again: {', '.join(passed_before)}\n")
     waiting = [chunk for chunk in chunks if chunk.name not in passed_before]
     label = f"{step.title}: judging {counted(len(waiting), 'chunk')} of run {part.name}"
-    judge = Judge(agent, part, lambda: now(environment), len(invocations))
+    judge = Judge(agents, part, lambda: now(environment), len(invocations))
     with signals_to(judge.interrupt):
         with task_board(environment.stderr, label, len(waiting)) as board:
             judge.judge(waiting, concurrency, board)
@@ -274,7 +313,7 @@ def step_summary(step: Step, judge: Judge, invocations: list[dict[str, Any]], en
     invocations[-1] |= {"finished_at": now(environment).isoformat(timespec="seconds"), "ended": ended}
     write_invocations(part.result, invocations)
     summary |= {"ended": ended, "invocations": invocations, "resumed": len(invocations) - 1, **attempts}
-    if cannot := cannot_run_part(judge.history, len(invocations), part.name, judge.agent.model):
+    if cannot := cannot_run_part(judge.history, len(invocations), part.name, {skill: agent.model for skill, agent in judge.agents.items()}):
         summary["cannot_run"] = cannot
     judgments = judgments_of(part, passed)
     (part.result / JUDGMENTS).write_text(jsonl_text(judgments), encoding="utf-8")
@@ -342,8 +381,13 @@ def choices_of(steps: Sequence[Step], options: argparse.Namespace, settings: Set
     for step in steps:
         configured = settings.steps[step.name]
         instructions = {key: given_path(environment, getattr(options, option(step, key))) or path for key, path in configured.instructions.items()}
+        models = {skill.model_key: getattr(options, option(step, skill.model_key)) or configured.models[skill.name] for skill in step.own_models}
+        files = {each.name: given_path(environment, getattr(options, option(step, each.name))) or configured.files[each.name] for each in step.files}
+        if unnamed := [name for name, path in files.items() if path is None]:
+            names = listed([f"--{name} or {name} in [{step.section}] of the config" for name in unnamed], "and")
+            raise RunCommandError(f"{step.title} needs {listed(unnamed, 'and')}; name it with {names}")
         sizes = {name: getattr(options, option(step, name)) or default for name, default in configured.sizes.items()}
-        choices[step.name] = {**{key: str(path) for key, path in instructions.items()}, **sizes}
+        choices[step.name] = {**{key: str(path) for key, path in {**instructions, **files}.items() if path is not None}, **models, **sizes}
     return choices
 
 
@@ -357,9 +401,11 @@ def started(request: Request) -> Generator[tuple[Run, Expectations | None]]:
     first = steps[0]
     taste = given_path(environment, options.taste) or settings.steps[first.name].taste
     choices = choices_of(steps, options, settings, environment)
-    chosen_instructions = [Path(choices[step.name][skill.key]) for step in steps for skill in step.skills]
-    if missing := [str(path) for path in (taste, *chosen_instructions) if not path.is_file()]:
+    chosen_files = [Path(choices[step.name][name]) for step in steps for name in (*(skill.key for skill in step.skills), *(each.name for each in step.files))]
+    if missing := [str(path) for path in (taste, *chosen_files) if not path.is_file()]:
         raise RunCommandError(f"no such file: {', '.join(missing)}")
+    for step in steps:
+        choices[step.name] |= {f"{each.name}_sha256": sha256_of(Path(choices[step.name][each.name])) for each in step.files}
     origin = source_origin(request, first)
     given = Given(asked, options.config, environment, origin)
     taken: Taken = first.take(given)
@@ -378,7 +424,7 @@ def started(request: Request) -> Generator[tuple[Run, Expectations | None]]:
             described: dict[str, Any] = {
                 **asked.source,
                 "steps": [step.name for step in steps],
-                "model": options.model or settings.steps[first.name].model,
+                **({"model": options.model or settings.steps[first.name].model} if one_model(steps) else {}),
                 "extra": options.extra,
                 "taste": str(taste),
                 "taste_sha256": sha256_of(taste),
@@ -474,7 +520,7 @@ def resumed_run(request: Request) -> Run:
     if source_text(described) != source_text(asked.source):
         raise RunCommandError(f"{run.name} judged {source_text(described)}, not {source_text(asked.source)}")
     kept: dict[str, tuple[Any, Any]] = {
-        "model": (options.model, described["model"]),
+        "model": (options.model, described.get("model")),
         "extra": (options.extra, described["extra"]),
         "taste": (str(taste) if (taste := given_path(environment, options.taste)) else None, described["taste"]),
     }
@@ -482,8 +528,9 @@ def resumed_run(request: Request) -> Run:
         origin = source_run(steps[0].source, options, settings, environment) if steps[0].source is not None else None
         kept["from"] = (str(origin) if origin else None, described["from"])
     for step in steps:
-        given = {key: str(path) if (path := given_path(environment, getattr(options, option(step, key)))) else None for key in (s.key for s in step.skills)}
-        given |= {size.name: getattr(options, option(step, size.name)) for size in step.sizes}
+        paths = (*(each.key for each in step.skills), *(each.name for each in step.files))
+        given = {key: str(path) if (path := given_path(environment, getattr(options, option(step, key)))) else None for key in paths}
+        given |= {name: getattr(options, option(step, name)) for name in (*(each.model_key for each in step.own_models), *(size.name for size in step.sizes))}
         kept |= {option(step, name): (value, described[step.name][name]) for name, value in given.items()}
     for name, (given_value, recorded) in kept.items():
         if given_value is not None and given_value != recorded:
@@ -492,6 +539,8 @@ def resumed_run(request: Request) -> Run:
 
 
 def source_text(source: Mapping[str, Any]) -> str:
+    if "date" in source and "ids" in source:
+        return f"papers {', '.join(sorted(source['ids']))} of the batch of {source['date']}"
     if "date" in source:
         return f"the batch of {source['date']}"
     return f"papers {', '.join(sorted(source['ids']))}"

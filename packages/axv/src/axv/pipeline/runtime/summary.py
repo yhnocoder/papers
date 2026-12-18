@@ -69,11 +69,12 @@ def attempts_part(chunks: Sequence[str], passed: Sequence[str], history: Mapping
     }
 
 
-def cannot_run_part(history: Mapping[str, Sequence[Attempt]], invocation: int, run: str, model: str) -> dict[str, str]:
+def cannot_run_part(history: Mapping[str, Sequence[Attempt]], invocation: int, run: str, models: Mapping[str, str]) -> dict[str, str]:
     blocked = [each for tried in history.values() for each in tried if each.invocation == invocation and each.blocker]
     if not blocked:
         return {}
     first = min(blocked, key=lambda each: each.started_at)
+    model = " or ".join(dict.fromkeys(models.values()))
     return {"blocker": first.blocker, "detail": first.detail, "fix": FIXES[first.blocker].format(run=run, model=model)}
 
 

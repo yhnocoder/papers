@@ -1,0 +1,65 @@
+{
+  "status": "ok",
+  "warnings": [],
+  "message": "",
+  "environments": {
+    "abstract": {
+      "classification": "text",
+      "category": null,
+      "decided_by": "table",
+      "occurrences": 1,
+      "blocks": 0
+    },
+    "aligned": {
+      "classification": "non_translatable",
+      "category": "math",
+      "decided_by": "table",
+      "occurrences": 5,
+      "blocks": 0
+    },
+    "equation": {
+      "classification": "non_translatable",
+      "category": "math",
+      "decided_by": "table",
+      "occurrences": 12,
+      "blocks": 12
+    },
+    "figure*": {
+      "classification": "non_translatable",
+      "category": "figure",
+      "decided_by": "table",
+      "occurrences": 2,
+      "blocks": 2
+    },
+    "itemize": {
+      "classification": "text",
+      "category": null,
+      "decided_by": "table",
+      "occurrences": 1,
+      "blocks": 0
+    },
+    "table": {
+      "classification": "non_translatable",
+      "category": "table",
+      "decided_by": "table",
+      "occurrences": 5,
+      "blocks": 5
+    },
+    "table*": {
+      "classification": "non_translatable",
+      "category": "table",
+      "decided_by": "table",
+      "occurrences": 3,
+      "blocks": 3
+    },
+    "tabular*": {
+      "classification": "non_translatable",
+      "category": "table",
+      "decided_by": "table",
+      "occurrences": 8,
+      "blocks": 0
+    }
+  },
+  "blocks_total": 32,
+  "captions_total": 10
+}

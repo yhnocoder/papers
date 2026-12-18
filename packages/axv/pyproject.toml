@@ -19,6 +19,9 @@ papers = [
     "lxml>=6.2,<6.3",
     "markdownify>=1.2.4,<1.3",
     "pymupdf>=2.2,<2.3",
+    "mini-racer>=0.14.1,<0.15",
+    "resvg-py>=0.5,<0.6",
+    "pylatexenc>=2.10,<2.11",
 ]
 
 [dependency-groups]
@@ -48,7 +51,11 @@ executionEnvironments = [
     { root = "src/axv/skills/recall/main-text", extraPaths = ["src/axv/skills/recall/main-text", "src/axv/skills/recall", "src/axv/skills"] },
     { root = "src/axv/skills/curate/review", extraPaths = ["src/axv/skills/curate/review", "src/axv/skills"] },
     { root = "src/axv/skills/curate/pick", extraPaths = ["src/axv/skills/curate/pick", "src/axv/skills"] },
-    { root = "src/axv/skills", extraPaths = ["src/axv/skills"] },
+    { root = "src/axv/skills/reading", extraPaths = ["src/axv/skills/reading", "src/axv/skills"] },
+    { root = "src/axv/skills/compose/editing", extraPaths = ["src/axv/skills/compose/editing", "src/axv/skills/compose", "src/axv/skills/reading", "src/axv/skills"] },
+    { root = "src/axv/skills/compose/related", extraPaths = ["src/axv/skills/compose/related", "src/axv/skills/compose", "src/axv/skills/reading", "src/axv/skills"] },
+    { root = "src/axv/skills/compose/abstracts", extraPaths = ["src/axv/skills/compose/abstracts", "src/axv/skills"] },
+    { root = "src/axv/skills/compose", extraPaths = ["src/axv/skills/compose", "src/axv/skills/reading", "src/axv/skills"] },
 ]
 
 [tool.ruff]

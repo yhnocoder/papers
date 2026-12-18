@@ -1,0 +1,76 @@
+{
+ "terms": [
+  {
+   "id": "expert-parallelism",
+   "term": "专家并行（EP）",
+   "en": "Expert Parallelism",
+   "def": "把 MoE 模型同一层的不同专家放到不同 GPU（rank）上，token 通过 all-to-all 通信发给持有目标专家的 GPU 计算后再收回。每层的发送和收回都是同步点，所以整层的耗时由最忙的那张卡决定。"
+  },
+  {
+   "id": "nvfp4",
+   "term": "NVFP4",
+   "en": "NVIDIA FP4 (NVFP4)",
+   "def": "NVIDIA Blackwell 显卡原生支持的 4 比特浮点格式：每 16 个数共用一个 FP8 缩放系数，再加一个整张量的 FP32 系数。矩阵乘法吞吐比 FP8 再翻倍，但能表示的数值很少，误差比 8 比特大得多，通常要靠训练来补。"
+  },
+  {
+   "id": "train-inference-mismatch",
+   "term": "训推不一致",
+   "en": "training–inference mismatch",
+   "def": "RL 训练里生成回答的推理引擎（如 vLLM）和计算梯度的训练框架，对同一个 token 算出的概率不完全相同，原因是精度、算子实现或并行方式不同。训练端以为数据是自己生成的，实际上掺了别的策略的样本，差距积累起来可能让训练崩溃。常用两边概率的 KL 散度（mismatch KL）来监控。"
+  },
+  {
+   "id": "llm-as-judge",
+   "term": "LLM 裁判",
+   "en": "LLM-as-a-Judge",
+   "def": "让一个强 LLM 读题目和候选回答，按给定标准打分或二选一，代替人工评测。便宜、可以大规模跑，但会偏向某个位置、更长或更像自己风格的回答，常用交换顺序、多个裁判投票来减轻。"
+  },
+  {
+   "id": "persistent-kernel",
+   "term": "persistent kernel",
+   "en": "persistent kernel",
+   "def": "整个任务只启动一次、在 GPU 上一直循环处理数据的 kernel，省去反复启动 kernel 的开销。NCCL 的一次集合通信就是这样一个 kernel：各线程块独立地把数据切成小片循环收发、求和，中间不做全局同步，所以要在里面插入别的计算，只能按小片、不依赖全局状态地做。"
+  },
+  {
+   "id": "grouped-gemm",
+   "term": "GroupGEMM（分组矩阵乘）",
+   "en": "Grouped GEMM",
+   "def": "一次 kernel 调用里完成多个形状不同的矩阵乘。MoE 里每个专家分到的 token 数各不相同，用它把所有专家的计算合在一起做，省掉逐个专家启动 kernel 和按最大形状补零的浪费。"
+  },
+  {
+   "id": "bitwise-reproducibility",
+   "term": "逐位一致（bitwise reproducibility）",
+   "en": "bitwise reproducibility",
+   "def": "两次计算的结果在二进制上完全相同，而不只是误差很小。浮点加法不满足结合律，只要累加顺序变了（比如把 batch 切开流水、换了归约顺序），BF16 结果就会出现微小差异；要求逐位一致，就是要求系统优化不改变任何求和顺序，方便复现和排查训练问题。"
+  },
+  {
+   "id": "terminal-bench",
+   "term": "Terminal-Bench",
+   "en": "Terminal-Bench",
+   "def": "评测 Agent 在命令行里完成任务的基准，约 100 个任务，例如编译项目、配置服务、处理数据，由脚本检查终端环境的最终状态判分。常被用来衡量编程类 Agent 的实际动手能力。"
+  },
+  {
+   "id": "mxfp8",
+   "term": "MXFP8",
+   "en": "Microscaling FP8",
+   "def": "OCP 定义的 8 bit 浮点格式：每 32 个数共用一个 8 bit 的 2 的幂缩放因子，每个数本身是 FP8（E4M3 或 E5M2）。Blackwell 的张量核心原生支持，矩阵乘吞吐是 BF16 的两倍，粒度细，训练中也能用。"
+  },
+  {
+   "id": "rubric-reward",
+   "term": "评分细则奖励",
+   "en": "rubric reward",
+   "def": "给每道题预先列出一组可以逐条核对的要求（rubric），模型回答满足了几条就按比例给分，用来代替只看最终对错的 0/1 奖励。常用于没有唯一标准答案、或需要检查过程是否完整的 RL 训练。"
+  },
+  {
+   "id": "lora",
+   "term": "LoRA",
+   "en": "Low-Rank Adaptation",
+   "def": "一种参数高效微调方法：冻结原模型权重，只在部分矩阵旁边加一对低秩小矩阵来训练。训练量和显存开销小，常用来做小规模的行为纠正实验。"
+  },
+  {
+   "id": "residual-stream",
+   "term": "残差流",
+   "en": "residual stream",
+   "def": "Transformer 中每个 block 的输出与输入相加后传给下一层的那条隐状态。每层的注意力和 MLP 都往里读写，可解释性研究通常在它上面做探针或干预。"
+  }
+ ]
+}

@@ -21,6 +21,10 @@ def no_problems(_paper: object, _row: object) -> list[str]:
     return []
 
 
+def no_folder_problems(_folder: Path, _papers: list[object], _judged: list[object]) -> list[str]:
+    return []
+
+
 @dataclass(frozen=True, slots=True)
 class Step:
     row_problems: Callable[[object], list[str]]
@@ -28,13 +32,15 @@ class Step:
     own_text: str
     papers_sharing_a_text: int
     paper_problems: Callable[[object, object], list[str]] = field(default=no_problems)
+    folder_problems: Callable[[Path, list[object], list[object]], list[str]] = field(default=no_folder_problems)
 
 
-def problems_against[T](judgment: TypeAdapter[T], row: object) -> list[str]:
+def problems_against[T](judgment: TypeAdapter[T], row: object, *, tagged: bool = True) -> list[str]:
     try:
         judgment.validate_python(row)
     except ValidationError as error:
-        return [f"{'.'.join(str(part) for part in problem['loc'][1:]) or '整行'}：{problem['msg']}" for problem in error.errors()]
+        skipped = 1 if tagged else 0
+        return [f"{'.'.join(str(part) for part in problem['loc'][skipped:]) or '整行'}：{problem['msg']}" for problem in error.errors()]
     return []
 
 
@@ -87,7 +93,7 @@ def chunk_problems(step: Step, folder: Path) -> list[str]:
     for number, row in enumerate(judged, 1):
         found = step.row_problems(row) + step.paper_problems(by_id.get(identity_of(row)), row)
         problems += [f"第 {number} 行（{identity_of(row)}）{problem}" for problem in found]
-    return problems + shared_text_problems(step, judged)
+    return problems + shared_text_problems(step, judged) + step.folder_problems(folder, papers, judged)
 
 
 def guideline_problems(step: Step, files: Sequence[Path]) -> list[str]:

@@ -2,6 +2,7 @@ import fcntl
 import io
 import json
 import re
+import shutil
 
 import pytest
 from support.recalling import (
@@ -81,6 +82,16 @@ def test_a_resumed_run_judges_only_the_chunks_that_have_not_passed_and_keeps_eve
     assert summary["statistics"]["counts"]["judged"] == 12
 
 
+def test_a_finder_file_among_the_chunks_is_not_taken_for_a_chunk_when_the_run_is_resumed(tmp_path):
+    code, _stdout, _stderr, _calls = recall(tmp_path, {"01": [GOOD_FIRST], "02": [BROKEN_FIRST, BROKEN_FIRST]})
+    assert code == 3
+    chunks = tmp_path / "recall" / "work" / RUN / "abstract" / "chunks"
+    shutil.copyfile(FIXTURES.parent / "runtime" / "status" / "finder.DS_Store", chunks / ".DS_Store")
+    code, stdout, _stderr, calls = recall(tmp_path, {"02": [GOOD_SECOND]}, "--resume", "20261214T093000Z")
+    assert (code, [call["chunk"] for call in calls]) == (0, ["02"])
+    assert json.loads(stdout)["abstract"]["judged_by_attempt"] == {"01": 1, "02": 3}
+
+
 def test_a_run_is_resumed_by_the_full_name_it_was_started_under(tmp_path):
     _code, _stdout, stderr, _calls = recall(tmp_path, {"01": [GOOD_FIRST], "02": [BROKEN_FIRST, BROKEN_FIRST]})
     started = stderr.split("Started run ", 1)[1].split(";", 1)[0]
@@ -119,6 +130,7 @@ def test_each_agent_works_in_its_own_folder_with_the_skill_and_without_the_expec
     assert argv[argv.index("--cwd") + 1] == str(work / "abstract" / "chunks" / "01")
     assert "只看标题" in argv[argv.index("--prompt") + 1]
     assert "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1" in argv
+    assert "--no-subagents" in argv
     skill = {f".skills/recall/{name}" for name in ("SKILL.md", "taste.md", "instructions.md", "schema.py", "taste.py", "checking.py", "check.py")}
     assert skill | {"papers.jsonl", "pages/01.md"} <= set(calls[0]["files"])
     assert "优化理论" not in "".join(path.read_text() for path in work.rglob("*") if path.is_file() and path.suffix in {".md", ".jsonl", ".json"})

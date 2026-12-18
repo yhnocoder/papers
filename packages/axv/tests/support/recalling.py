@@ -7,6 +7,7 @@ from pathlib import Path
 from support import offline
 from support.served import Arxiv
 
+from axv.catalog.lookup import named_papers
 from axv.cli import main
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "pipeline" / "recall"
@@ -30,6 +31,9 @@ answer = plan[f"{{step}}/{{chunk.name}}"].pop(0)
 (here / "plan.json").write_text(json.dumps(plan))
 if isinstance(answer, str):
     answer = {{"judged": answer}}
+for name, content in answer.get("files", {{}}).items():
+    (chunk / name).parent.mkdir(parents=True, exist_ok=True)
+    (chunk / name).write_text(content)
 if "judged" in answer:
     (chunk / "judged.jsonl").write_text(answer["judged"])
 sys.stderr.write(answer.get("stderr", ""))
@@ -91,7 +95,7 @@ def recall(tmp_path, plan, *arguments, asked=IDS, command="abstract", arxiv=None
     if not (tmp_path / "axv.toml").exists():
         (tmp_path / "axv.toml").write_text(CONFIG)
     stdout, stderr = io.StringIO(), io.StringIO()
-    words = [command] if command == "curate" else ["recall", command]
+    words = [command] if command in ("curate", "reading") else ["recall", command]
     code = main([*words, *asked, "--concurrency", "1", *arguments], environment(tmp_path, stdout, stderr, arxiv))
     calls = [json.loads(line) for line in (bin_folder / "calls.jsonl").read_text().splitlines()]
     return code, stdout.getvalue(), stderr.getvalue(), calls
@@ -110,4 +114,14 @@ def cached(tmp_path, *names):
         kept = tmp_path / "home" / ".cache" / "axv" / "papers" / name
         kept.mkdir(parents=True, exist_ok=True)
         for original in (FIXTURES / "texts" / name).iterdir():
+            (kept / original.name).write_bytes(original.read_bytes())
+
+
+def cached_at_catalog_version(tmp_path, *ids):
+    listed = named_papers(sorted(CATALOG.rglob("*.parquet")), ids)
+    for paper in ids:
+        [saved] = (FIXTURES / "texts").glob(f"{paper}v*")
+        kept = tmp_path / "home" / ".cache" / "axv" / "papers" / f"{paper}v{listed[paper]['version']}"
+        kept.mkdir(parents=True, exist_ok=True)
+        for original in saved.iterdir():
             (kept / original.name).write_bytes(original.read_bytes())
