@@ -140,20 +140,7 @@ def unfinished_while(store, name, meanwhile):
         meanwhile(partial)
 
 
-def test_a_finished_file_is_never_replaced_by_another_writer(tmp_path):
-    store = Store(tmp_path)
-
-    def another_finishes(later):
-        later.write_bytes(b"the later writer")
-        store.add(BASE, [NEW])
-
-    with pytest.raises(StoreError, match="already exists; a data file is never written twice"):
-        unfinished_while(store, BASE, another_finishes)
-    assert pq.read_table(tmp_path / BASE).to_pylist()[0]["id"] == NEW.id
-    assert [path.name for path in (tmp_path / "data").iterdir()] == [BASE.removeprefix("data/")]
-
-
-def test_two_writers_of_the_same_file_do_not_share_their_unfinished_file(tmp_path):
+def test_of_two_writers_of_the_same_file_the_first_to_finish_keeps_it_and_the_other_neither_shares_nor_replaces_it(tmp_path):
     store = Store(tmp_path / "catalog")
     name = "data/daily/2026-12-14-1.parquet"
 
