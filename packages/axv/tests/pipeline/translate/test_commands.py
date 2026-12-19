@@ -98,6 +98,20 @@ def test_only_the_featured_papers_are_translated_from_their_source_and_the_pdf_a
     assert pdf.read_bytes() == PDF_BYTES
     assert (row["usage"]["cost_usd"], summary["usage"]["cost_usd"]) == (SESSIONS_COST, SESSIONS_COST)
     assert summary["translate"]["statistics"]["counts"] == {"judged": 1, "translated": 1, "not_translated": 0}
+    shown = run(["status", f"translate/date-{DAY}/{summary['run']}"], tmp_path, tmp_path / "home", stdout=Terminal())
+    assert str(pdf) in "".join(shown.stdout.split())
+
+
+def test_a_resumed_run_keeps_the_run_it_went_on_from_however_that_run_is_named(tmp_path):
+    origin = curated(tmp_path)
+    ran = translate(tmp_path, {WANTED: [fetched_pdf_only()]}, DAY, "--from", str(origin))
+    name = json.loads(ran.stdout)["run"]
+    ran = translate(tmp_path, {}, DAY, "--resume", name, "--from", f"{origin.parent.name}/{origin.name}")
+    assert (ran.code, ran.calls) == (0, [])
+    other = judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
+    ran = translate(tmp_path, {}, DAY, "--resume", name, "--from", str(other))
+    assert (ran.code, ran.calls) == (1, [])
+    assert f"{name} was started with from {origin}; a resumed run keeps it" in ran.stderr
 
 
 def test_a_paper_that_arxiv_holds_only_as_a_pdf_is_not_translated_and_a_resumed_run_does_not_try_it_again(tmp_path):
