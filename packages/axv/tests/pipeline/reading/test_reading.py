@@ -3,9 +3,10 @@ import re
 from pathlib import Path
 
 from pipeline.curate.test_curate import UNSURE, WANTED, curated
-from support.recalling import FIXTURES, recall, text
+from support.recalling import FIXTURES, Terminal, environment, fake_agentrun, plain_lines, recall, still_at_work, text
 from support.served import Arxiv
 
+from axv.cli import main
 from axv.pipeline.runtime.agents.skills import SKILLS
 
 READING_FIXTURES = FIXTURES.parent / "reading"
@@ -111,3 +112,31 @@ def test_a_note_that_fails_the_check_is_written_again_and_its_attempts_stay_numb
     assert [(each["number"], each["passed"]) for each in summary["attempts"][UNSURE]] == [(1, False), (2, False), (3, True)]
     described = json.loads((Path(first["result"]) / "run.json").read_text())
     assert (described["reading"]["interested_model"], described["reading"]["featured_model"], "model" in described) == ("haiku", "opus", False)
+
+
+def test_on_a_terminal_reading_sums_up_the_notes_of_each_tier_with_their_figures_terms_and_titles(tmp_path, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "300")
+    curated_with_a_glossary(tmp_path)
+    answered = {WANTED: featured_answer(), UNSURE: interested_answer()}
+    fake_agentrun(tmp_path, {f"reading/{paper}": [answer] for paper, answer in answered.items()})
+    stdout = Terminal()
+    code = main(["reading", UNSURE, WANTED, "--concurrency", "1"], environment(tmp_path, stdout=stdout, arxiv=Arxiv(**SERVED)))
+    lines = plain_lines(stdout.getvalue())
+    notes = {paper: answer["files"]["note.md"] for paper, answer in answered.items()}
+    figures = {paper: re.findall(r"^!\[[^\]]*\]\(([^)]+)\)", note, re.MULTILINE) for paper, note in notes.items()}
+    drawn = sum(not src.startswith("https://") for srcs in figures.values() for src in srcs)
+    terms = sum(len(json.loads(answer["judged"])["terms"]) for answer in answered.values())
+    assert code == 0
+    assert not stdout.getvalue().lstrip().startswith("{")
+    assert {"Featured 1", "Interested 1"} <= set(lines)
+    assert any(line.startswith(f"{sum(map(len, figures.values()))} figures, {drawn} drawn;") and line.endswith(f"; {terms} new terms") for line in lines)
+    for paper, label in ((WANTED, "Featured"), (UNSURE, "Interested")):
+        title = notes[paper].splitlines()[0].removeprefix("# ")
+        [row] = [line for line in lines if line.startswith(f"{paper} ")]
+        assert row.startswith(f"{paper} {title} {label}, length ")
+        assert row.endswith(f", {len(figures[paper])} figures")
+    [work] = (tmp_path / "reading" / "work").glob("*/*")
+    shown = Terminal()
+    with still_at_work(work):
+        main(["status", f"reading/{work.parent.name}/{work.name}"], environment(tmp_path, stdout=shown))
+    assert "1 Featured, 1 Interested notes" in plain_lines(shown.getvalue())

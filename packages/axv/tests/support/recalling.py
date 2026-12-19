@@ -1,9 +1,12 @@
+import fcntl
 import hashlib
 import io
 import json
+import re
 import shutil
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from support import offline
@@ -47,6 +50,17 @@ sys.exit(answer.get("exit", 0))
 class Terminal(io.StringIO):
     def isatty(self):
         return True
+
+
+def plain_lines(shown):
+    return [" ".join(line.split()) for line in re.sub(r"\x1b\[[0-9;]*m", "", shown).splitlines()]
+
+
+@contextmanager
+def still_at_work(work):
+    with (work / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def rows():
