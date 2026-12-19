@@ -7,7 +7,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from axv.catalog.record import Record
-from axv.catalog.store import SCHEMA, Holding, Store, StoreError, base_name, publish
+from axv.catalog.store import SCHEMA, Holding, Store, StoreError, base_name
 
 BASE = base_name(date(2026, 9, 15))
 FIRST = datetime(2026, 6, 2, 17, 30, tzinfo=UTC)
@@ -151,29 +151,37 @@ def test_a_damaged_data_file_is_named(tmp_path):
         store.held()
 
 
+def unfinished_while(store, name, meanwhile):
+    with store.writing(name) as partial:
+        meanwhile(partial)
+
+
 def test_a_finished_file_is_never_replaced_by_another_writer(tmp_path):
-    (tmp_path / "first").write_text("the first writer")
-    (tmp_path / "second.partial").write_text("the second writer")
+    store = Store(tmp_path)
+
+    def another_finishes(later):
+        later.write_bytes(b"the later writer")
+        store.add(BASE, [NEW])
+
     with pytest.raises(StoreError, match="already exists; a data file is never written twice"):
-        publish(tmp_path / "second.partial", tmp_path / "first")
-    assert (tmp_path / "first").read_text() == "the first writer"
+        unfinished_while(store, BASE, another_finishes)
+    assert pq.read_table(tmp_path / BASE).to_pylist()[0]["id"] == NEW.id
+    assert [path.name for path in (tmp_path / "data").iterdir()] == [BASE.removeprefix("data/")]
 
 
-def test_two_writers_of_the_same_file_do_not_share_their_unfinished_file(tmp_path, monkeypatch):
+def test_two_writers_of_the_same_file_do_not_share_their_unfinished_file(tmp_path):
     store = Store(tmp_path / "catalog")
-    names = []
-    real = pq.ParquetWriter
+    name = "data/daily/2026-12-14-1.parquet"
 
-    def watched(path, *arguments, **options):
-        names.append(path.name)
-        return real(path, *arguments, **options)
+    def another_finishes(second):
+        with store.writing(name) as first:
+            first.write_bytes(b"the first writer")
+            second.write_bytes(b"the second writer")
 
-    monkeypatch.setattr(pq, "ParquetWriter", watched)
-    store.add("data/daily/2026-12-14-1.parquet", [NEW])
-    store.add("data/daily/2026-12-15-1.parquet", [NEW])
-    assert len(set(names)) == 2
-    assert all(name.endswith(".partial") for name in names)
-    assert sorted(path.name for path in (tmp_path / "catalog" / "data" / "daily").iterdir()) == ["2026-12-14-1.parquet", "2026-12-15-1.parquet"]
+    with pytest.raises(StoreError, match="a data file is never written twice"):
+        unfinished_while(store, name, another_finishes)
+    assert (tmp_path / "catalog" / name).read_bytes() == b"the first writer"
+    assert [path.name for path in (tmp_path / "catalog" / "data" / "daily").iterdir()] == ["2026-12-14-1.parquet"]
 
 
 @pytest.mark.parametrize(
