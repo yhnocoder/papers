@@ -6,28 +6,20 @@ import pyarrow.parquet as pq
 import pytest
 from support import oai_pages, running
 from support.configs import merged, written_config
-from support.edits import files_in
+from support.edits import edited_by_pattern, files_in
+from support.kaggle_samples import sampled, samples, snapshot_line
 from support.running import NOW, without_optional_packages
 
 from axv.cli import main
 
-SETTINGS = {"catalog": {"categories": ["cs.LG"], "start": date(2026, 1, 1)}}
+SETTINGS = {"catalog": {"categories": ["cs.LG", "cs.CL"], "start": date(2025, 11, 1)}}
+KEPT = "2601.00007"
+ALSO_ON_ITS_DAY = "2601.00003"
+REVISED_LATER = "2601.00005"
 
 
-def record(**changes):
-    return {
-        "id": "2606.01234",
-        "authors": "Ada Lovelace",
-        "title": "A Title",
-        "comments": None,
-        "journal-ref": None,
-        "doi": None,
-        "categories": "cs.LG",
-        "license": None,
-        "abstract": "An abstract.",
-        "versions": [{"version": "v1", "created": "Tue, 02 Jun 2026 17:30:00 GMT"}],
-        "update_date": "2026-06-04",
-    } | changes
+def item(paper=KEPT, **changes):
+    return sampled(paper, **changes)
 
 
 IMPORT = ["catalog", "import", "kaggle", "snapshot.json", "--dir", "built"]
@@ -38,33 +30,38 @@ def run(tmp_path, arguments, records=(), config: dict | None = SETTINGS, respons
     folder.mkdir(parents=True, exist_ok=True)
     if config is not None:
         written_config(tmp_path / "repo" / "axv.toml", config)
-    (folder / "snapshot.json").write_text("".join(json.dumps(each, separators=(",", ":")) + "\n" for each in records))
+    (folder / "snapshot.json").write_text("".join(map(snapshot_line, records)))
     return running.run(arguments, folder, tmp_path / "home", site=oai_pages.Oai(responses), variables=variables)
 
 
 def test_import_kaggle_builds_a_catalog_and_reports_it(tmp_path):
-    ran = run(tmp_path, IMPORT, [record(id="2606.01236", update_date="2026-06-09"), record(id="2606.01235", categories="math.OC"), record()])
+    ran = run(tmp_path, IMPORT, samples())
     built = ran.folder / "built"
     summary = {
-        "scanned": 3,
-        "records": 2,
-        "latest_datestamp": "2026-06-09",
+        "scanned": 10,
+        "records": 4,
+        "latest_datestamp": "2026-02-16",
         "invalid": {"count": 0},
         "dry_run": False,
-        "files": [str(built / "data" / "base-2026-06-09.parquet"), str(built / "state.json")],
+        "files": [str(built / "data" / "base-2026-02-16.parquet"), str(built / "state.json")],
     }
     assert (ran.code, ran.stderr) == (0, "")
     assert json.loads(ran.stdout) == summary
     assert ran.stdout.count("\n") == 1
     assert sorted(path.name for path in (ran.folder / "built").iterdir()) == ["data", "state.json"]
-    assert [row["id"] for row in pq.read_table(ran.folder / "built" / "data" / "base-2026-06-09.parquet").to_pylist()] == ["2606.01234", "2606.01236"]
+    assert [row["id"] for row in pq.read_table(ran.folder / "built" / "data" / "base-2026-02-16.parquet").to_pylist()] == [
+        "2601.00003",
+        "2601.00004",
+        "2601.00005",
+        "2601.00007",
+    ]
     assert json.loads((ran.folder / "built" / "state.json").read_text()) == {
         "last_run": {"command": "import kaggle", "result": "ok", "at": "2026-12-14T09:30:00+00:00", "detail": summary},
     }
 
 
 def test_a_dry_run_names_the_files_without_reading_the_data_or_writing_anything(tmp_path):
-    ran = run(tmp_path, [*IMPORT, "--dry-run"], [record(id="2606.01235", abstract="")])
+    ran = run(tmp_path, [*IMPORT, "--dry-run"], [item(abstract="")])
     built = ran.folder / "built"
     assert (ran.code, ran.stderr) == (0, "")
     assert json.loads(ran.stdout) == {"dry_run": True, "files": [str(built / "data" / "base-<date>.parquet"), str(built / "state.json")]}
@@ -72,27 +69,27 @@ def test_a_dry_run_names_the_files_without_reading_the_data_or_writing_anything(
 
 
 def test_a_dry_run_is_refused_where_the_real_run_would_be_before_reading(tmp_path):
-    run(tmp_path, IMPORT, [record()])
-    failed(run(tmp_path, [*IMPORT, "--dry-run"], [record()]), "already holds a catalog")
-    failed(run(tmp_path / "config", [*IMPORT, "--dry-run"], [record()], config=None), "no axv.toml in ")
-    failed(run(tmp_path / "file", ["catalog", "import", "kaggle", "absent.json", "--dir", "built", "--dry-run"], [record()]), "absent.json")
+    run(tmp_path, IMPORT, [item()])
+    failed(run(tmp_path, [*IMPORT, "--dry-run"], [item()]), "already holds a catalog")
+    failed(run(tmp_path / "config", [*IMPORT, "--dry-run"], [item()], config=None), "no axv.toml in ")
+    failed(run(tmp_path / "file", ["catalog", "import", "kaggle", "absent.json", "--dir", "built", "--dry-run"], [item()]), "absent.json")
 
 
 def test_invalid_records_are_left_out_and_summed_up_and_the_exit_code_is_3(tmp_path):
-    broken = [record(id=f"2606.{number:05}", abstract="", title="" if number % 2 else "A Title") for number in range(1, 14)]
-    ran = run(tmp_path, IMPORT, [record(), *broken])
+    broken = [item(id=f"2612.{number:05}", abstract="", **({"title": ""} if number % 2 else {})) for number in range(1, 14)]
+    ran = run(tmp_path, IMPORT, [item(), *broken])
     reported = json.loads(ran.stdout)
     assert ran.code == 3
     assert (reported["records"], reported["invalid"]["count"]) == (1, 13)
     assert reported["invalid"]["problems"] == {"abstract is empty": 13, "title is empty": 7}
-    assert reported["invalid"]["examples"][:2] == ["2606.00001v1: title is empty; abstract is empty", "2606.00002v1: abstract is empty"]
+    assert reported["invalid"]["examples"][:2] == ["2612.00001v1: title is empty; abstract is empty", "2612.00002v1: abstract is empty"]
     assert len(reported["invalid"]["examples"]) == 10
-    assert pq.read_table(ran.folder / "built" / "data" / "base-2026-06-04.parquet").num_rows == 1
+    assert pq.read_table(ran.folder / "built" / "data" / "base-2026-01-05.parquet").num_rows == 1
 
 
 def test_config_can_be_named_on_the_command_line(tmp_path):
-    written_config(tmp_path / "other.toml", merged(SETTINGS, {"catalog": {"categories": ["math.OC"]}}))
-    ran = run(tmp_path, [*IMPORT, "--config", str(tmp_path / "other.toml")], [record(categories="math.OC")], config=None)
+    written_config(tmp_path / "other.toml", merged(SETTINGS, {"catalog": {"categories": ["math.RA"]}}))
+    ran = run(tmp_path, [*IMPORT, "--config", str(tmp_path / "other.toml")], [item("2601.00006")], config=None)
     assert ran.code == 0
     assert json.loads(ran.stdout)["records"] == 1
 
@@ -115,83 +112,83 @@ def failed(ran, complaint):
     ],
 )
 def test_failures_are_one_line_on_stderr_and_exit_with_1_and_build_nothing(tmp_path, arguments, config, complaint):
-    ran = run(tmp_path, arguments, [record()], config=config)
+    ran = run(tmp_path, arguments, [item()], config=config)
     failed(ran, complaint)
     assert not (ran.folder / "built").exists()
 
 
 def test_a_folder_that_already_holds_a_catalog_is_refused_with_the_way_to_start_over(tmp_path):
-    first = run(tmp_path, IMPORT, [record()])
-    again = run(tmp_path, IMPORT, [record(), record(id="2606.01235")])
+    first = run(tmp_path, IMPORT, [item()])
+    again = run(tmp_path, IMPORT, [item(), item(REVISED_LATER)])
     failed(again, f"built already holds a catalog; import only writes into an empty folder. To start over: rm -r {first.folder / 'built'}\n")
-    assert pq.read_table(first.folder / "built" / "data" / "base-2026-06-04.parquet").num_rows == 1
+    assert pq.read_table(first.folder / "built" / "data" / "base-2026-01-05.parquet").num_rows == 1
 
 
 def test_a_folder_with_anything_else_in_it_is_refused_without_a_command_to_copy(tmp_path):
     (tmp_path / "repo" / "packages" / "axv" / "built").mkdir(parents=True)
     (tmp_path / "repo" / "packages" / "axv" / "built" / "notes.txt").write_text("keep me")
-    ran = run(tmp_path, IMPORT, [record()])
+    ran = run(tmp_path, IMPORT, [item()])
     failed(ran, "built is not empty; import only writes into an empty folder, or one that does not exist yet\n")
     assert "rm" not in ran.stderr
 
 
 def test_an_existing_empty_folder_is_accepted(tmp_path):
     (tmp_path / "repo" / "packages" / "axv" / "built").mkdir(parents=True)
-    assert run(tmp_path, IMPORT, [record()]).code == 0
+    assert run(tmp_path, IMPORT, [item()]).code == 0
 
 
 def test_sql_reads_the_catalog_that_import_built(tmp_path):
-    run(tmp_path, IMPORT, [record(), record(id="2606.01236", update_date="2026-06-09")])
+    run(tmp_path, IMPORT, [item(), item(REVISED_LATER)])
     ran = run(tmp_path, ["catalog", "sql", "--dir", "built", "--format", "jsonl", "select id, kind, oai_datestamp from catalog order by id"], [])
     assert (ran.code, ran.stderr) == (0, "")
     assert [json.loads(line) for line in ran.stdout.splitlines()] == [
-        {"id": "2606.01234", "kind": "new", "oai_datestamp": "2026-06-04"},
-        {"id": "2606.01236", "kind": "new", "oai_datestamp": "2026-06-09"},
+        {"id": REVISED_LATER, "kind": "new", "oai_datestamp": "2026-01-15"},
+        {"id": KEPT, "kind": "new", "oai_datestamp": "2026-01-05"},
     ]
 
 
 def test_without_a_named_folder_every_command_uses_the_same_default_one(tmp_path):
     default = tmp_path / "home" / ".cache" / "axv" / "catalog" / "v2026-12-14"
-    built = run(tmp_path, ["catalog", "import", "kaggle", "snapshot.json"], [record()])
-    assert json.loads(built.stdout)["files"] == [str(default / "data" / "base-2026-06-04.parquet"), str(default / "state.json")]
+    built = run(tmp_path, ["catalog", "import", "kaggle", "snapshot.json"], [item()])
+    assert json.loads(built.stdout)["files"] == [str(default / "data" / "base-2026-01-05.parquet"), str(default / "state.json")]
     harvested = run(tmp_path, ["catalog", "harvest"], responses=[oai_pages.page(UNSEEN)])
     assert json.loads(harvested.stdout)["files"] == [str(default / "data" / "daily" / "2026-12-14-1.parquet"), str(default / "state.json")]
-    assert run(tmp_path, ["catalog", "list", "--date", "2026-12-15"]).stdout.count("\n") == 1
+    assert run(tmp_path, ["catalog", "list", "--date", "2026-12-14"]).stdout.count("\n") == 1
     assert run(tmp_path, ["catalog", "sql", "--format", "csv", "select count(*) as rows from catalog"]).stdout == "rows\n2\n"
 
 
 def test_sql_draws_a_table_unless_told_otherwise(tmp_path):
-    run(tmp_path, IMPORT, [record()])
+    run(tmp_path, IMPORT, [item()])
     ran = run(tmp_path, ["catalog", "sql", "--dir", "built", "select id from catalog"], [])
     assert ran.code == 0
-    assert "2606.01234" in ran.stdout
+    assert KEPT in ran.stdout
     assert "│" in ran.stdout
 
 
 def test_sql_finds_the_folder_in_the_config_and_then_in_the_cache(tmp_path):
     configured = merged(SETTINGS, {"catalog": {"dir": "packages/axv/built"}})
-    run(tmp_path, IMPORT, [record()], config=configured)
+    run(tmp_path, IMPORT, [item()], config=configured)
     assert run(tmp_path, ["catalog", "sql", "--format", "csv", "select count(*) as papers from catalog"], [], config=configured).stdout == "papers\n1\n"
     failed(run(tmp_path, ["catalog", "sql", "select 1"], []), f"{tmp_path / 'home' / '.cache' / 'axv' / 'catalog' / 'v2026-12-14'} holds no catalog")
 
 
 def test_list_gives_the_new_papers_of_a_day_as_jsonl(tmp_path):
-    run(tmp_path, IMPORT, [record(), record(id="2606.01236", update_date="2026-06-09"), record(id="2606.01230")])
-    ran = run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-06-04"], [])
+    run(tmp_path, IMPORT, [item(), item(REVISED_LATER), item(ALSO_ON_ITS_DAY)])
+    ran = run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-01-05"], [])
     assert (ran.code, ran.stderr) == (0, "")
     assert [(row["id"], row["kind"], row["oai_datestamp"]) for row in map(json.loads, ran.stdout.splitlines())] == [
-        ("2606.01230", "new", "2026-06-04"),
-        ("2606.01234", "new", "2026-06-04"),
+        (ALSO_ON_ITS_DAY, "new", "2026-01-05"),
+        (KEPT, "new", "2026-01-05"),
     ]
 
 
 def test_list_of_a_day_without_papers_is_empty_and_succeeds(tmp_path):
-    run(tmp_path, IMPORT, [record()])
-    assert run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-06-05"], []).stdout == ""
-    assert run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-06-04", "--kind", "replacement"], []).stdout == ""
+    run(tmp_path, IMPORT, [item()])
+    assert run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-01-06"], []).stdout == ""
+    assert run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-01-05", "--kind", "replacement"], []).stdout == ""
 
 
-@pytest.mark.parametrize("arguments", [["--date", "June 4"], [], ["--date", "2026-06-04", "--kind", "old"]])
+@pytest.mark.parametrize("arguments", [["--date", "June 4"], [], ["--date", "2026-01-05", "--kind", "old"]])
 def test_list_needs_a_date_and_a_known_kind(tmp_path, arguments, capsys):
     ran = run(tmp_path, ["catalog", "list", "--dir", "built", *arguments], [])
     assert ran.code == 2
@@ -199,13 +196,14 @@ def test_list_needs_a_date_and_a_known_kind(tmp_path, arguments, capsys):
 
 
 HARVEST = ["catalog", "harvest", "--dir", "built"]
-REVISED = oai_pages.record(categories="cs.LG")
-UNSEEN = oai_pages.record("2612.20001", versions=oai_pages.FIRST, categories="cs.LG")
-MORE = '<resumptionToken expirationDate="2026-12-16T00:00:00Z">skip%3D1300</resumptionToken>'
+REVISED = oai_pages.renamed("2612.16323", KEPT)
+UNSEEN = oai_pages.record("2612.18781")
+LATER = oai_pages.record("2612.18768")
+MORE = oai_pages.resumption()
 
 
 def harvested_once(tmp_path):
-    run(tmp_path, IMPORT, [record()])
+    run(tmp_path, IMPORT, [item()])
     return run(tmp_path, HARVEST, responses=[oai_pages.page(REVISED, UNSEEN)])
 
 
@@ -213,33 +211,33 @@ def test_harvest_adds_a_daily_file_with_what_the_catalog_lacks_and_reports_it(tm
     ran = harvested_once(tmp_path)
     built = ran.folder / "built"
     summary = {
-        "requested_from": "2026-06-04",
+        "requested_from": "2026-01-05",
         "dry_run": False,
         "pages": 1,
         "seen": 2,
         "deleted": 0,
-        "written": {"2026-12-15": {"new": 1, "replacement": 1}},
+        "written": {"2026-12-14": {"new": 1, "replacement": 1}},
         "invalid": {"count": 0},
         "files": [str(built / "data" / "daily" / "2026-12-14-1.parquet"), str(built / "state.json")],
     }
     steps = [
         f"Reading what {built} holds",
-        "Requesting the records changed since 2026-06-04 from arXiv",
+        "Requesting the records changed since 2026-01-05 from arXiv",
         "Read page 1 from arXiv, 2 records so far",
         f"Writing {built / 'data' / 'daily' / '2026-12-14-1.parquet'}",
         f"Writing {built / 'state.json'}",
     ]
     assert (ran.code, ran.stderr.splitlines()) == (0, steps)
     assert json.loads(ran.stdout) == summary
-    assert ran.requests == ["https://oaipmh.arxiv.org/oai?verb=ListRecords&metadataPrefix=arXivRaw&set=cs&from=2026-06-04"]
+    assert ran.requests == ["https://oaipmh.arxiv.org/oai?verb=ListRecords&metadataPrefix=arXivRaw&set=cs&from=2026-01-05"]
     assert set(ran.allowed.values()) == {120.0}
     assert json.loads((built / "state.json").read_text()) == {
         "last_run": {"command": "harvest", "result": "ok", "at": "2026-12-14T09:30:00+00:00", "detail": summary}
     }
-    listed = run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-12-15", "--kind", "all"])
+    listed = run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-12-14", "--kind", "all"])
     assert [(row["id"], row["version"], row["kind"], row["source"]) for row in map(json.loads, listed.stdout.splitlines())] == [
-        ("2606.01234", 2, "replacement", "oai"),
-        ("2612.20001", 1, "new", "oai"),
+        (KEPT, 2, "replacement", "oai"),
+        ("2612.18781", 1, "new", "oai"),
     ]
 
 
@@ -247,30 +245,29 @@ def test_harvest_continues_from_the_latest_day_it_holds_and_writes_no_file_when_
     harvested_once(tmp_path)
     again = run(tmp_path, HARVEST, responses=[oai_pages.page(REVISED, UNSEEN)])
     summary = json.loads(again.stdout)
-    assert (again.code, summary["requested_from"], summary["written"]) == (0, "2026-12-15", {})
+    assert (again.code, summary["requested_from"], summary["written"]) == (0, "2026-12-14", {})
     assert summary["files"] == [str(again.folder / "built" / "state.json")]
     assert sorted(path.name for path in (again.folder / "built" / "data" / "daily").iterdir()) == ["2026-12-14-1.parquet"]
 
 
 def test_a_second_harvest_on_the_same_day_writes_a_second_file(tmp_path):
     harvested_once(tmp_path)
-    late = oai_pages.record("2612.20002", versions=oai_pages.FIRST, categories="cs.LG")
-    again = run(tmp_path, HARVEST, responses=[oai_pages.page(REVISED, late, following=MORE), oai_pages.page(UNSEEN)])
-    assert json.loads(again.stdout)["written"] == {"2026-12-15": {"new": 1, "replacement": 0}}
+    again = run(tmp_path, HARVEST, responses=[oai_pages.page(REVISED, LATER, following=MORE), oai_pages.page(UNSEEN)])
+    assert json.loads(again.stdout)["written"] == {"2026-12-14": {"new": 1, "replacement": 0}}
     assert len(again.requests) == 2
     assert sorted(path.name for path in (again.folder / "built" / "data" / "daily").iterdir()) == ["2026-12-14-1.parquet", "2026-12-14-2.parquet"]
-    assert [row["id"] for row in pq.read_table(again.folder / "built" / "data" / "daily" / "2026-12-14-2.parquet").to_pylist()] == ["2612.20002"]
+    assert [row["id"] for row in pq.read_table(again.folder / "built" / "data" / "daily" / "2026-12-14-2.parquet").to_pylist()] == ["2612.18768"]
 
 
 def test_a_dry_run_of_harvest_requests_nothing_keeps_no_record_of_requests_and_names_what_a_run_may_write(tmp_path):
-    run(tmp_path, IMPORT, [record()])
+    run(tmp_path, IMPORT, [item()])
     before = (tmp_path / "repo" / "packages" / "axv" / "built" / "state.json").read_text()
     ran = run(tmp_path, [*HARVEST, "--dry-run"])
     built = ran.folder / "built"
     assert (ran.code, ran.requests, ran.pauses) == (0, [], [])
     assert not (tmp_path / "home").exists()
     assert json.loads(ran.stdout) == {
-        "requested_from": "2026-06-04",
+        "requested_from": "2026-01-05",
         "dry_run": True,
         "files": [str(built / "data" / "daily" / "2026-12-14-1.parquet"), str(built / "state.json")],
     }
@@ -279,7 +276,7 @@ def test_a_dry_run_of_harvest_requests_nothing_keeps_no_record_of_requests_and_n
 
 
 def test_a_harvest_that_fails_on_any_page_writes_nothing(tmp_path):
-    run(tmp_path, IMPORT, [record()])
+    run(tmp_path, IMPORT, [item()])
     built = tmp_path / "repo" / "packages" / "axv" / "built"
     before = (built / "state.json").read_text()
     ran = run(tmp_path, HARVEST, responses=[oai_pages.page(REVISED, following=MORE), b"<html>Rate exceeded</html>"])
@@ -289,12 +286,12 @@ def test_a_harvest_that_fails_on_any_page_writes_nothing(tmp_path):
 
 
 def test_harvest_leaves_out_invalid_records_and_exits_with_3(tmp_path):
-    run(tmp_path, IMPORT, [record()])
-    ran = run(tmp_path, HARVEST, responses=[oai_pages.page(oai_pages.record(categories="cs.LG", title=" "), UNSEEN)])
+    run(tmp_path, IMPORT, [item()])
+    ran = run(tmp_path, HARVEST, responses=[oai_pages.page(edited_by_pattern(LATER, r"<title>[^<]*</title>", "<title> </title>"), UNSEEN)])
     summary = json.loads(ran.stdout)
     assert ran.code == 3
-    assert summary["written"] == {"2026-12-15": {"new": 1, "replacement": 0}}
-    assert summary["invalid"] == {"count": 1, "problems": {"title is empty": 1}, "examples": ["2606.01234v2: title is empty"]}
+    assert summary["written"] == {"2026-12-14": {"new": 1, "replacement": 0}}
+    assert summary["invalid"] == {"count": 1, "problems": {"title is empty": 1}, "examples": ["2612.18768v1: title is empty"]}
 
 
 def test_harvest_needs_a_catalog_to_continue(tmp_path):
@@ -309,16 +306,16 @@ class ClosedReader(io.StringIO):
 
 
 def test_a_reader_that_stops_early_is_not_reported_as_a_failure_of_the_command(tmp_path):
-    built = run(tmp_path, IMPORT, [record()])
+    built = run(tmp_path, IMPORT, [item()])
     stderr = io.StringIO()
     environment = running.environment(built.folder, tmp_path / "home", stdout=ClosedReader(), stderr=stderr)
     with pytest.raises(BrokenPipeError):
-        main(["catalog", "list", "--dir", "built", "--date", "2026-06-04"], environment)
+        main(["catalog", "list", "--dir", "built", "--date", "2026-01-05"], environment)
     assert stderr.getvalue() == ""
 
 
 def test_sql_reports_a_query_that_cannot_run(tmp_path):
-    run(tmp_path, IMPORT, [record()])
+    run(tmp_path, IMPORT, [item()])
     ran = run(tmp_path, ["catalog", "sql", "--dir", "built", "select * from nowhere"], [])
     assert (ran.code, ran.stdout) == (1, "")
     assert ran.stderr.startswith("axv: ")
@@ -326,16 +323,16 @@ def test_sql_reports_a_query_that_cannot_run(tmp_path):
 
 
 def test_a_dry_run_of_sql_runs_nothing_and_names_no_files(tmp_path):
-    run(tmp_path, IMPORT, [record()])
+    run(tmp_path, IMPORT, [item()])
     ran = run(tmp_path, ["catalog", "sql", "--dir", "built", "--dry-run", "select * from nowhere"], [])
     assert (ran.code, json.loads(ran.stdout)) == (0, {"dry_run": True, "files": []})
 
 
 def test_the_catalog_is_read_without_any_optional_package(tmp_path):
-    built = run(tmp_path, IMPORT, [record()])
-    ran = without_optional_packages(built.folder, "catalog", "list", "--dir", "built", "--date", "2026-06-04", "--format", "csv")
+    built = run(tmp_path, IMPORT, [item()])
+    ran = without_optional_packages(built.folder, "catalog", "list", "--dir", "built", "--date", "2026-01-05", "--format", "csv")
     assert (ran.returncode, ran.stderr) == (0, "")
-    assert [line.split(",")[:2] for line in ran.stdout.splitlines()] == [["id", "version"], ["2606.01234", "1"]]
+    assert [line.split(",")[:2] for line in ran.stdout.splitlines()] == [["id", "version"], [KEPT, "1"]]
 
 
 @pytest.mark.parametrize(
@@ -359,7 +356,7 @@ PULL = ["catalog", "pull", "--dir", "copy"]
 
 
 def published(tmp_path):
-    run(tmp_path, IMPORT, [record()])
+    run(tmp_path, IMPORT, [item()])
     run(tmp_path, ["catalog", "harvest", "--dir", "built"], responses=[oai_pages.page(UNSEEN)])
     source = tmp_path / "repo" / "packages" / "axv" / "built"
     target = tmp_path / "remote" / "papers" / "v2026-12-14"
@@ -377,7 +374,7 @@ def test_pull_downloads_the_whole_catalog_into_an_empty_folder(tmp_path):
     remote = tmp_path / "remote" / "papers" / "v2026-12-14"
     ran = pulled(tmp_path, variables)
     copy = ran.folder / "copy"
-    names = ["data/base-2026-06-04.parquet", "data/daily/2026-12-14-1.parquet"]
+    names = ["data/base-2026-01-05.parquet", "data/daily/2026-12-14-1.parquet"]
     assert (ran.code, ran.stderr) == (0, "")
     assert json.loads(ran.stdout) == {
         "remote": "papers/v2026-12-14",
@@ -387,7 +384,7 @@ def test_pull_downloads_the_whole_catalog_into_an_empty_folder(tmp_path):
         "only_local": [],
         "dry_run": False,
         "files": [str(copy / name) for name in [*names, "state.json"]],
-        "latest_datestamp": "2026-12-15",
+        "latest_datestamp": "2026-12-14",
     }
     assert files_in(copy) == [*names, "state.json"]
     assert all((copy / name).read_bytes() == (remote / name).read_bytes() for name in names)
@@ -415,7 +412,7 @@ def test_pull_of_a_remote_without_a_state_downloads_the_data_files_and_writes_no
     (tmp_path / "remote" / "papers" / "v2026-12-14" / "state.json").unlink()
     ran = pulled(tmp_path, variables)
     copy = ran.folder / "copy"
-    names = ["data/base-2026-06-04.parquet", "data/daily/2026-12-14-1.parquet"]
+    names = ["data/base-2026-01-05.parquet", "data/daily/2026-12-14-1.parquet"]
     assert (ran.code, ran.stderr) == (0, "")
     assert json.loads(ran.stdout)["files"] == [str(copy / name) for name in names]
     assert files_in(copy) == names
@@ -446,10 +443,10 @@ def test_pull_stops_before_downloading_when_a_file_differs(tmp_path):
     pulled(tmp_path, variables)
     remote = tmp_path / "remote" / "papers" / "v2026-12-14"
     (remote / "data" / "daily" / "2026-12-15-1.parquet").write_bytes(b"new")
-    with (remote / "data" / "base-2026-06-04.parquet").open("ab") as changed:
+    with (remote / "data" / "base-2026-01-05.parquet").open("ab") as changed:
         changed.write(b"more")
     ran = pulled(tmp_path, variables)
-    failed(ran, "these files differ between papers/v2026-12-14 and the local folder, though a data file never changes: data/base-2026-06-04.parquet")
+    failed(ran, "these files differ between papers/v2026-12-14 and the local folder, though a data file never changes: data/base-2026-01-05.parquet")
     assert not (ran.folder / "copy" / "data" / "daily" / "2026-12-15-1.parquet").exists()
 
 
@@ -470,12 +467,11 @@ def test_pull_needs_a_remote_that_holds_a_catalog(tmp_path):
 def test_pull_needs_the_bucket_and_the_environment_variables_and_other_commands_do_not(tmp_path):
     failed(run(tmp_path, PULL, AXV_CATALOG_S3_ENDPOINT="x"), "[catalog.remote] bucket")
     failed(pulled(tmp_path, {}), "AXV_CATALOG_S3_ENDPOINT")
-    assert run(tmp_path, IMPORT, [record()]).code == 0
-    assert run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-06-04"]).code == 0
+    assert run(tmp_path, IMPORT, [item()]).code == 0
+    assert run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-01-05"]).code == 0
 
 
 REMOTE_HARVEST = ["catalog", "harvest", "--remote"]
-LATER = oai_pages.record("2612.20002", versions=oai_pages.FIRST, categories="cs.LG")
 
 
 def test_harvest_remote_reads_and_writes_the_bucket_and_nothing_local(tmp_path):
@@ -485,15 +481,15 @@ def test_harvest_remote_reads_and_writes_the_bucket_and_nothing_local(tmp_path):
     summary = json.loads(ran.stdout)
     steps = [
         "Reading what papers/v2026-12-14 holds",
-        "Requesting the records changed since 2026-12-15 from arXiv",
+        "Requesting the records changed since 2026-12-14 from arXiv",
         "Read page 1 from arXiv, 2 records so far",
         "Writing papers/v2026-12-14/data/daily/2026-12-14-2.parquet",
         "Writing papers/v2026-12-14/state.json",
     ]
     assert (ran.code, ran.stderr.splitlines()) == (0, steps)
     assert summary["files"] == ["papers/v2026-12-14/data/daily/2026-12-14-2.parquet", "papers/v2026-12-14/state.json"]
-    assert (summary["requested_from"], summary["written"]) == ("2026-12-15", {"2026-12-15": {"new": 1, "replacement": 0}})
-    assert [row["id"] for row in pq.read_table(remote / "data" / "daily" / "2026-12-14-2.parquet").to_pylist()] == ["2612.20002"]
+    assert (summary["requested_from"], summary["written"]) == ("2026-12-14", {"2026-12-14": {"new": 1, "replacement": 0}})
+    assert [row["id"] for row in pq.read_table(remote / "data" / "daily" / "2026-12-14-2.parquet").to_pylist()] == ["2612.18768"]
     assert json.loads((remote / "state.json").read_text())["last_run"]["detail"] == summary
     assert sorted(path.name for path in ran.folder.iterdir()) == ["snapshot.json"]
     assert files_in(tmp_path / "home") == [".cache/axv/pacing.json"]
@@ -514,7 +510,7 @@ def test_harvest_remote_dry_run_asks_arxiv_nothing_and_writes_nothing(tmp_path):
     before = (remote / "state.json").read_text()
     ran = run(tmp_path, [*REMOTE_HARVEST, "--dry-run"], config=REMOTE_SETTINGS, **variables)
     expected = {
-        "requested_from": "2026-12-15",
+        "requested_from": "2026-12-14",
         "dry_run": True,
         "files": ["papers/v2026-12-14/data/daily/2026-12-14-2.parquet", "papers/v2026-12-14/state.json"],
     }
@@ -539,7 +535,7 @@ PUSH = ["catalog", "push", "--dir", "built"]
 
 
 def built_locally(tmp_path):
-    run(tmp_path, IMPORT, [record()])
+    run(tmp_path, IMPORT, [item()])
     run(tmp_path, ["catalog", "harvest", "--dir", "built"], responses=[oai_pages.page(UNSEEN)])
     return {"AXV_CATALOG_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
 
@@ -548,7 +544,7 @@ def test_push_uploads_the_whole_catalog_to_a_bucket_that_holds_none(tmp_path):
     variables = built_locally(tmp_path)
     ran = run(tmp_path, PUSH, config=REMOTE_SETTINGS, **variables)
     built, remote = ran.folder / "built", tmp_path / "remote" / "papers" / "v2026-12-14"
-    names = ["data/base-2026-06-04.parquet", "data/daily/2026-12-14-1.parquet"]
+    names = ["data/base-2026-01-05.parquet", "data/daily/2026-12-14-1.parquet"]
     assert (ran.code, ran.stderr) == (0, "")
     assert json.loads(ran.stdout) == {
         "remote": "papers/v2026-12-14",
@@ -591,7 +587,7 @@ def test_push_stops_when_both_sides_wrote_a_file_of_the_same_name(tmp_path):
     variables = built_locally(tmp_path)
     run(tmp_path, PUSH, config=REMOTE_SETTINGS, **variables)
     assert run(tmp_path, REMOTE_HARVEST, config=REMOTE_SETTINGS, responses=[oai_pages.page(UNSEEN, LATER)], **variables).code == 0
-    later = oai_pages.record("2612.20003", versions=oai_pages.FIRST, categories="cs.LG", title="A much longer title than the other one has " * 20)
+    later = oai_pages.record("2612.18795")
     run(tmp_path, ["catalog", "harvest", "--dir", "built"], responses=[oai_pages.page(UNSEEN, later)])
     remote = tmp_path / "remote" / "papers" / "v2026-12-14"
     before = {path.name: path.read_bytes() for path in (remote / "data" / "daily").iterdir()}
@@ -617,7 +613,7 @@ def test_push_needs_a_local_catalog(tmp_path):
 
 
 def test_harvest_waits_between_pages_and_records_when_arxiv_may_be_asked_again(tmp_path):
-    run(tmp_path, IMPORT, [record()])
+    run(tmp_path, IMPORT, [item()])
     more = oai_pages.page(UNSEEN, following=MORE)
     ran = run(tmp_path, HARVEST, responses=[more, more, oai_pages.page(LATER)])
     assert (ran.code, len(ran.requests), ran.pauses) == (0, 3, [10.0, 20.0])

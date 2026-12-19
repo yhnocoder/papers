@@ -1,42 +1,53 @@
+import re
+from functools import cache
+from pathlib import Path
+
 from support.boundary import unprepared
+from support.edits import edited, edited_by_pattern
 
 from axv.common.web import Reply
 
-FIRST = '<version version="v1"><date>Tue, 02 Jun 2026 17:30:00 GMT</date><size>12kb</size></version>'
-SECOND = '<version version="v2"><date>Mon, 14 Dec 2026 09:00:00 GMT</date><size>13kb</size></version>'
+SERVED = Path(__file__).parent.parent / "fixtures" / "oai" / "page.xml"
+LAST = "<resumptionToken/>"
+LISTED = r"(?s)<ListRecords>.*</ListRecords>"
+RECORD = re.compile(r"<record>.*?</record>", re.DOTALL)
 
 
-DEFAULTS = {"identifier": "2606.01234", "datestamp": "2026-12-15", "versions": FIRST + SECOND, "categories": "math.OC cs.LG", "more": "", "title": "A Title"}
+@cache
+def served() -> str:
+    return SERVED.read_text(encoding="utf-8")
 
 
-def record(identifier=None, **changes):
-    return RECORD.format_map(DEFAULTS | changes | ({"identifier": identifier} if identifier else {}))
+def record(identifier: str) -> str:
+    (found,) = [each for each in RECORD.findall(served()) if f"<identifier>oai:arXiv.org:{identifier}</identifier>" in each]
+    return found
 
 
-RECORD = """
-        <record>
-          <header><identifier>oai:arXiv.org:{identifier}</identifier><datestamp>{datestamp}</datestamp><setSpec>cs:cs:LG</setSpec></header>
-          <metadata>
-            <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/">
-              <id>{identifier}</id><submitter>Ada Lovelace</submitter>{versions}
-              <title>{title}</title><authors>Ada Lovelace, Alan Turing</authors><categories>{categories}</categories>{more}
-              <license>http://creativecommons.org/licenses/by/4.0/</license>
-              <abstract>We don&#39;t assume x &lt; y.
-  Second paragraph
-continues here.</abstract>
-            </arXivRaw>
-          </metadata>
-        </record>"""
+def token_of_the_request() -> str:
+    (token,) = re.findall(r"resumptionToken='([^']+)'", served())
+    return token
 
 
-def page(*records, following="<resumptionToken/>", error=""):
-    listed = f"<ListRecords>{''.join(records)}{following}</ListRecords>" if records or following else ""
-    document = f"""<?xml version="1.0" encoding="UTF-8"?>
-        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
-          <responseDate>2026-12-15T05:00:05Z</responseDate><request verb="ListRecords">http://oaipmh.arxiv.org/oai</request>
-          {error}{listed}
-        </OAI-PMH>"""
-    return document.encode()
+def resumption() -> str:
+    return f"<resumptionToken>{token_of_the_request()}</resumptionToken>"
+
+
+def page(*records: str, following: str = LAST) -> bytes:
+    listed = f"<ListRecords>{''.join(records)}{following}</ListRecords>"
+    return edited_by_pattern(served(), LISTED, lambda _match: listed).encode()
+
+
+def without_records(error: str = "") -> bytes:
+    return edited_by_pattern(served(), LISTED, lambda _match: error).encode()
+
+
+def deleted(identifier: str) -> str:
+    gone = edited(record(identifier), "<header>", '<header status="deleted">')
+    return edited_by_pattern(gone, r"(?s)\s*<metadata>.*</metadata>", "")
+
+
+def renamed(identifier: str, new: str) -> str:
+    return edited(record(identifier), identifier, new)
 
 
 class Oai:
