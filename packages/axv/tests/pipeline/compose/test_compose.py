@@ -2,10 +2,11 @@ import hashlib
 import io
 import json
 import shutil
+from collections import Counter
 from pathlib import Path
 
+from support.recalling import Terminal, fake_agentrun, plain_lines, still_at_work, text
 from support.recalling import environment as recall_environment
-from support.recalling import fake_agentrun, text
 
 from axv.cli import main
 from axv.pipeline.runtime.agents.skills import packaged_instructions
@@ -193,6 +194,37 @@ def test_each_agent_reads_only_its_own_instructions_and_the_guides_are_written_f
     assert all(main_text[paper]["summary"] in listing and " ".join(abstracts[paper].split()) in listing for paper in RELATED)
 
 
+def test_on_a_terminal_compose_sums_up_the_guides_abstracts_terms_and_edition_of_the_day(tmp_path, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "300")
+    laid_out(tmp_path)
+    fake_agentrun(tmp_path, first_plan())
+    stdout = Terminal()
+    code = main(["compose", DAY, "--concurrency", "1"], recall_environment(tmp_path, stdout=stdout))
+    lines = plain_lines(stdout.getvalue())
+    [run] = (tmp_path / "data" / "compose" / "runs" / f"date-{DAY}").iterdir()
+    coined = {
+        term["id"]
+        for reading in READING_RUNS.iterdir()
+        if reading.name != "20261217T135200Z"
+        for row in saved_rows(f"reading/runs/date-{DAY}/{reading.name}/reading/notes.jsonl")
+        for term in row["terms"]
+    }
+    curated = Counter(row["tier"] for row in saved_rows(f"curate/runs/date-{DAY}/20261217T031923Z-2/curate/tiers.jsonl") if row["tier"] != "out")
+    day = saved_rows(f"recall/runs/date-{DAY}/20261217T023543Z/abstract/papers.jsonl")
+    tiers = f"{curated['featured']} Featured, {curated['interested']} Interested, {curated['related']} Related, {len(day) - curated.total()} Out"
+    assert code == 0
+    assert not stdout.getvalue().lstrip().startswith("{")
+    assert f"Guides: Featured from {run.name}, Interested from {run.name}, Related from {run.name}" in lines
+    assert f"{len(RELATED)} abstracts translated; {len(coined)} terms added to the glossary, 0 merged into others" in lines
+    assert f"Edition: {run / 'edition'}, {tiers}; feedback up to 0" in lines
+    assert (run / "edition" / "edition.json").is_file()
+    [work] = (tmp_path / "data" / "compose" / "work").glob("*/*")
+    shown = Terminal()
+    with still_at_work(work):
+        main(["status", f"compose/{work.parent.name}/{work.name}"], recall_environment(tmp_path, stdout=shown))
+    assert f"{len(answers()[0])} guides written, {len(RELATED)} abstracts translated" in plain_lines(shown.getvalue())
+
+
 def test_a_second_run_with_the_same_papers_asks_no_agent_and_keeps_the_guides_and_abstracts_of_the_first(tmp_path):
     laid_out(tmp_path)
     first, _calls = first_run(tmp_path)
@@ -214,6 +246,36 @@ def test_a_second_run_with_the_same_papers_asks_no_agent_and_keeps_the_guides_an
 
 def figure_of(summary, paper, tier, name):
     return papers_of(edition_of(summary))[paper][tier]["note"]["figures"][name]
+
+
+def test_a_resumed_run_asks_again_only_the_agent_that_did_not_finish_and_then_puts_the_edition_together(tmp_path):
+    laid_out(tmp_path)
+    unfinished = abstracts_answer(RELATED[1:])
+    code, stdout, _stderr, _calls = compose(tmp_path, first_plan() | {"compose/abstracts-01": [unfinished, unfinished]})
+    first = json.loads(stdout)
+    assert (code, (Path(first["result"]) / "edition").exists()) == (3, False)
+    code, stdout, _stderr, calls = compose(tmp_path, {"compose/abstracts-01": [abstracts_answer()]}, "--resume", first["run"])
+    resumed = json.loads(stdout)
+    assert (code, [call["chunk"] for call in calls], resumed["result"]) == (0, ["abstracts-01"], first["result"])
+    translated = {row["id"]: row["abstract_zh"] for row in map(json.loads, abstracts_answer().splitlines())}
+    assert {paper: papers_of(edition_of(resumed))[paper]["related"]["abstract_zh"] for paper in RELATED} == translated
+    guides, _abstracts = answers()
+    assert edition_of(resumed)["guides"] == {tier: guides[tier].strip() + "\n" for tier in guides}
+
+
+def test_a_run_is_resumed_only_by_its_own_name_and_with_what_it_was_started_with(tmp_path):
+    laid_out(tmp_path)
+    unfinished = abstracts_answer(RELATED[1:])
+    _code, stdout, _stderr, _calls = compose(tmp_path, first_plan() | {"compose/abstracts-01": [unfinished, unfinished]})
+    name = json.loads(stdout)["run"]
+    code, _stdout, stderr, calls = compose(tmp_path, {}, "--resume", name, "--rewrite", "related", "--feedback", str(tmp_path / "feedback.jsonl"))
+    assert (code, calls) == (1, [])
+    assert "--rewrite" in stderr
+    assert "--feedback" in stderr
+    absent = "20261214T000000Z"
+    code, _stdout, stderr, calls = compose(tmp_path, {}, "--resume", absent)
+    assert (code, calls) == (1, [])
+    assert f"no run named {absent}" in stderr
 
 
 def test_a_figure_that_changed_since_the_last_run_is_drawn_again_and_the_others_stay_as_they_were(tmp_path):
