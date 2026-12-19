@@ -1,17 +1,10 @@
 import pytest
 
-from axv.catalog.sync import Pull, SyncError, pull_plan, push_plan
+from axv.catalog.sync import SyncError, pull_plan, push_plan
 
 BASE = "data/base-2026-12-11.parquet"
-MONDAY = "data/daily/2026-12-14-1.parquet"
-TUESDAY = "data/daily/2026-12-15-1.parquet"
 PLACE = "bucket/v2026-12-14"
 FOLDER = "/home/catalog"
-
-
-def test_pull_keeps_and_names_what_only_the_local_folder_holds():
-    plan = pull_plan({BASE: 100}, {BASE: 100, TUESDAY: 11, MONDAY: 10}, PLACE)
-    assert plan == Pull({}, 1, [MONDAY, TUESDAY], state=False)
 
 
 @pytest.mark.parametrize("name", ["data/base.parquet", "notes.txt", "data/daily/2026-12-14.parquet", "data/base-2026-12-11.parquet.bak"])

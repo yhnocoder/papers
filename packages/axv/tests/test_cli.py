@@ -485,6 +485,17 @@ def test_pull_again_downloads_only_what_was_added_and_the_state(tmp_path):
     assert (again["downloaded"], again["bytes"], again["already_there"]) == (0, 0, 3)
 
 
+def test_pull_of_a_remote_without_a_state_downloads_the_data_files_and_writes_no_state(tmp_path):
+    variables = published(tmp_path)
+    (tmp_path / "remote" / "papers" / "v2026-12-14" / "state.json").unlink()
+    ran = pulled(tmp_path, variables)
+    copy = ran.folder / "copy"
+    names = ["data/base-2026-06-04.parquet", "data/daily/2026-12-14-1.parquet"]
+    assert (ran.code, ran.stderr) == (0, "")
+    assert json.loads(ran.stdout)["files"] == [str(copy / name) for name in names]
+    assert sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*") if path.is_file()) == names
+
+
 def test_pull_dry_run_names_the_files_and_downloads_nothing(tmp_path):
     variables = published(tmp_path)
     ran = pulled(tmp_path, variables, [*PULL, "--dry-run"])
