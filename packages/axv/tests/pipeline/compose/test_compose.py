@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 from support.configs import written_config
+from support.edits import edited, strings_edited
 from support.recalling import agentrun_calls, fake_agentrun, ran_in, still_at_work, text
 from support.running import Terminal, plain_lines
 
@@ -63,8 +64,10 @@ def abstracts_answer(papers=RELATED):
 def laid_out(tmp_path, glossary=None):
     data = tmp_path / "data"
     shutil.copytree(SAVED / "data", data)
-    for run in data.rglob("run.json"):
-        run.write_text(run.read_text().replace(SAVED_DATA, str(data)))
+    runs = sorted(data.rglob("run.json"))
+    moved = strings_edited([json.loads(run.read_text()) for run in runs], SAVED_DATA, str(data))
+    for run, content in zip(runs, moved, strict=True):
+        run.write_text(json.dumps(content, ensure_ascii=False, indent=1))
     papers = tmp_path / "papers"
     shutil.copytree(SAVED / "papers", papers)
     shutil.copytree(OPSD_FIGURES, papers / f"{OTHER_FEATURED}v1" / "figures")
@@ -351,7 +354,7 @@ def test_a_new_term_that_means_a_glossary_term_takes_its_id_in_the_notes_and_the
     cached = laid_out(tmp_path, [known])
     same = [{"terms": ["on-policy-self-distillation", "opsd"], "keep": "on-policy-self-distillation", "better": "opsd"}]
     editing = editing_answer(("featured", "interested"), same)
-    editing["files"]["guides/featured.md"] = editing["files"]["guides/featured.md"].replace("[[opsd|", "[[on-policy-self-distillation|")
+    editing["files"]["guides/featured.md"] = edited(editing["files"]["guides/featured.md"], "[[opsd|", "[[on-policy-self-distillation|")
     plan = first_plan(editing)
     code, stdout, _stderr, _calls = compose(tmp_path, plan)
     summary = json.loads(stdout)

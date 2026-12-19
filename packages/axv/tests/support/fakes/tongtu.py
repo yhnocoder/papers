@@ -5,6 +5,7 @@ import sys
 import time
 from pathlib import Path
 
+from support.edits import strings_edited
 from support.fakes.planned import RECORDS, called, planned_answer, written
 
 argv = sys.argv[1:]
@@ -12,7 +13,8 @@ workdir = Path(argv[argv.index("--workdir") + 1])
 called({"paper": workdir.name, "argv": argv})
 held = workdir / "status.json"
 if argv[0] == "status":
-    sys.stdout.write((held if held.exists() else RECORDS / "untouched.json").read_text().replace("WORKDIR", str(workdir)) + "\n")
+    status = json.loads((held if held.exists() else RECORDS / "untouched.json").read_text())
+    sys.stdout.write(json.dumps(strings_edited(status, "WORKDIR", str(workdir))) + "\n")
     sys.exit(0)
 answer = planned_answer(workdir.name, f"to {' '.join(argv[: argv.index('--workdir') - 1])} {workdir.name}")
 written(workdir, answer["files"])

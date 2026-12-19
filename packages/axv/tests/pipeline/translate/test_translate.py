@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+from support.edits import strings_edited
 from support.programs import calls_of, faked
 from support.recalling import FIXTURES, ran_in, recall, text
 from support.running import Terminal, run
@@ -8,7 +9,7 @@ from support.upstream import CANDIDATE, CHOSEN, INTERESTED, PROMOTED, UNSURE, WA
 
 SAVED = FIXTURES.parent / "translate" / "2611.34366v1"
 SAVED_WORKDIR = "/Users/zach/.tongtu/papers/2611.34366v1"
-STATUS = json.loads((SAVED / "status.json").read_text().replace(SAVED_WORKDIR, "WORKDIR"))
+STATUS = strings_edited(json.loads((SAVED / "status.json").read_text()), SAVED_WORKDIR, "WORKDIR")
 MANIFESTS = {path.name: json.loads(path.read_text()) for path in (SAVED / "build" / "manifests").glob("*.json")}
 PDF_BYTES = b"%PDF-1.7 the Chinese translation"
 SESSIONS_COST = round(MANIFESTS["translate.json"]["session"]["usage"]["cost_usd"] + MANIFESTS["precompile.json"]["fix_session"]["usage"]["cost_usd"], 6)

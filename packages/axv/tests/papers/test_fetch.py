@@ -6,6 +6,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from support.configs import written_config
+from support.edits import edited
 from support.running import NOW, run
 from support.served import CATALOG, CATALOG_SETTINGS, HTML, PAGE, PDF, PDFS, WATERMARK, Arxiv
 
@@ -89,7 +90,7 @@ def test_a_second_run_takes_everything_from_the_cache_without_a_request(tmp_path
 
 def test_a_target_without_a_version_is_requested_at_the_latest_version_the_catalog_lists_though_the_cache_holds_an_earlier_one(tmp_path):
     fetch(tmp_path, "2606.06038v1")
-    second = PAGE.replace(WATERMARK, b"arXiv:2606.06038v2 [cs.CL] 20 Jun 2026")
+    second = edited(PAGE, WATERMARK, b"arXiv:2606.06038v2 [cs.CL] 20 Jun 2026")
     arxiv = Arxiv(**{HTML + "2606.06038v2": (200, second, "")})
     ran = fetch(tmp_path, "2606.06038", arxiv=arxiv, config={"catalog": {"dir": listing_later_version(tmp_path)}})
     assert (ran.code, ran.requests) == (0, [HTML + "2606.06038v2"])

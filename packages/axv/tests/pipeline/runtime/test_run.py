@@ -4,6 +4,7 @@ import shutil
 
 import pytest
 from support.configs import merged, written_config
+from support.edits import edited
 from support.programs import FAKES
 from support.recalling import (
     AGENT_LOGS,
@@ -347,7 +348,7 @@ def test_the_taste_and_instructions_named_on_the_command_line_are_the_ones_the_a
 
 def test_instructions_whose_example_breaks_the_schema_are_refused_before_any_agent_starts(tmp_path):
     instructions = (FIXTURES.parents[3] / "src" / "axv" / "skills" / "recall" / "abstract" / "instructions.md").read_text()
-    (tmp_path / "abstract.md").write_text(instructions.replace('"interest": "want"', '"interest": "maybe"', 1))
+    (tmp_path / "abstract.md").write_text(edited(instructions, '"interest": "want"', '"interest": "maybe"', 1))
     code, _stdout, stderr, calls = recall(tmp_path, {}, "--instructions", "abstract.md")
     assert (code, calls) == (1, [])
     assert "abstract.md 的示例 0000.00001 不合格" in stderr

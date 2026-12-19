@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from support.checking import checked
+from support.edits import edited, edited_by_pattern
 
 from axv.pipeline.runtime.agents.skills import keep_skill, packaged_instructions, packaged_taste
 
@@ -63,17 +64,17 @@ def first_figure_line(note):
     ("paper", "change", "complaint"),
     [
         (INTERESTED, lambda note: note + "\n" + first_figure_line(note) + "\n", "Interested 配图 最多 1 张，note.md 现在有 2 张"),
-        (INTERESTED, lambda note: note.replace("快 1.4 倍。", "快 $1.4\\times$。"), "Interested 不用公式，note.md 里有 1 处"),
-        (INTERESTED, lambda note: note.replace("[[nvfp4|NVFP4]]", "[[fp4-format|NVFP4]]"), "[[fp4-format]] 既不在术语表里，也不在 judged.jsonl 的 terms 里"),
-        (INTERESTED, lambda note: note.replace("layouts.svg)", "layouts_v2.svg)"), "不是 papers.md 列出的图"),
-        (INTERESTED, lambda note: note.replace("](https://arxiv.org/html/2612.16928v1/layouts.svg)", "](figures/layouts.svg)"), "Interested 只用论文自己的图"),
+        (INTERESTED, lambda note: edited(note, "快 1.4 倍。", "快 $1.4\\times$。"), "Interested 不用公式，note.md 里有 1 处"),
+        (INTERESTED, lambda note: edited(note, "[[nvfp4|NVFP4]]", "[[fp4-format|NVFP4]]"), "[[fp4-format]] 既不在术语表里，也不在 judged.jsonl 的 terms 里"),
+        (INTERESTED, lambda note: edited(note, "layouts.svg)", "layouts_v2.svg)"), "不是 papers.md 列出的图"),
+        (INTERESTED, lambda note: edited(note, "](https://arxiv.org/html/2612.16928v1/layouts.svg)", "](figures/layouts.svg)"), "Interested 只用论文自己的图"),
         (INTERESTED, lambda note: note.split("\n", 1)[1], "note.md 的第一行要是「# 标题」"),
         (
             FEATURED,
             lambda note: "\n".join(line for line in note.splitlines() if not line.startswith("![")) + "\n",
             "Featured 配图 2 到 4 张，note.md 现在有 0 张",
         ),
-        (FEATURED, lambda note: re.sub(r"!\[[^\]]*\]", "![]", note, count=1), "没有图注"),
+        (FEATURED, lambda note: edited_by_pattern(note, r"!\[[^\]]*\]", "![]", count=1), "没有图注"),
     ],
 )
 def test_each_kind_of_broken_note_is_named(tmp_path, paper, change, complaint):
@@ -95,16 +96,16 @@ def test_an_arxiv_svg_in_the_note_must_have_been_rendered_to_be_seen(tmp_path):
 def test_a_drawn_svg_must_exist_have_no_chinese_and_be_rendered_again_after_each_change(tmp_path):
     chunk = chunk_of(tmp_path, FEATURED)
     figure = first_figure_line(note_of(chunk))
-    changed_note(chunk, lambda note: note.replace(figure, figure.split("](")[0] + "](figures/scheme.svg)"))
+    changed_note(chunk, lambda note: edited(note, figure, figure.split("](")[0] + "](figures/scheme.svg)"))
     skill = kept(tmp_path, FEATURED)
     assert "自己画的图要是 figures/ 下的 SVG 文件，这个文件不存在" in checked(skill, chunk)[1]
     (chunk / "figures").mkdir()
     shutil.copy(SAVED_SVG, chunk / "figures" / "scheme.svg")
     subprocess.run([sys.executable, str(skill / "render.py"), "figures/scheme.svg"], cwd=chunk, check=True)  # noqa: S603
-    changed_note(chunk, lambda note: note.replace("\n\n奖励的形式", "\n\n## 奖励只看测试是否通过\n\n奖励的形式"))
+    changed_note(chunk, lambda note: edited(note, "\n\n奖励的形式", "\n\n## 奖励只看测试是否通过\n\n奖励的形式"))
     assert checked(skill, chunk) == (0, "合格\n")
     svg = (chunk / "figures" / "scheme.svg").read_text()
-    (chunk / "figures" / "scheme.svg").write_text(svg.replace("</svg>", "<text>注意力</text></svg>"))
+    (chunk / "figures" / "scheme.svg").write_text(edited(svg, "</svg>", "<text>注意力</text></svg>"))
     subprocess.run([sys.executable, str(skill / "render.py"), "figures/scheme.svg"], cwd=chunk, check=True)  # noqa: S603
     assert "的 SVG 里有中文；图里的文字一律用英文" in checked(skill, chunk)[1]
     later = (chunk / "figures" / "scheme.svg.png").stat().st_mtime + 10
@@ -120,7 +121,7 @@ def test_new_terms_must_be_new_to_the_glossary_and_marked_in_the_note(tmp_path):
     code, output = checked(kept(tmp_path, INTERESTED), chunk)
     assert code == 1
     assert "terms 里的 nvfp4 术语表已经有了" in output
-    changed_note(chunk, lambda note: note.replace("[[contraction-dimension|累加维]]", "累加维"))
+    changed_note(chunk, lambda note: edited(note, "[[contraction-dimension|累加维]]", "累加维"))
     (chunk / "judged.jsonl").write_text(json.dumps(row, ensure_ascii=False) + "\n")
     assert "terms 里的 contraction-dimension 在正文里没有标出" in checked(kept(tmp_path / "again", INTERESTED), chunk)[1]
 
@@ -164,9 +165,9 @@ def test_with_an_empty_glossary_every_marked_term_is_a_new_term(tmp_path):
 def test_a_formula_that_katex_cannot_render_is_named_until_rewritten(tmp_path):
     chunk = chunk_of(tmp_path, FEATURED)
     skill = kept(tmp_path, FEATURED)
-    changed_note(chunk, lambda note: note.replace("\n\n奖励的形式", f"\n\n{PVI_IN_2612_17319}\n\n奖励的形式"))
+    changed_note(chunk, lambda note: edited(note, "\n\n奖励的形式", f"\n\n{PVI_IN_2612_17319}\n\n奖励的形式"))
     code, output = checked(skill, chunk)
     assert code == 1
     assert "KaTeX 渲染不出来（KaTeX parse error: Undefined control sequence: \\textsc" in output
-    changed_note(chunk, lambda note: note.replace(r"\textsc", r"\mathrm"))
+    changed_note(chunk, lambda note: edited(note, r"\textsc", r"\mathrm"))
     assert checked(skill, chunk) == (0, "合格\n")

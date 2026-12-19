@@ -3,6 +3,7 @@ import re
 import shutil
 from pathlib import Path
 
+from support.edits import rows_changed
 from support.recalling import FIXTURES, cached_at_catalog_version, ran_in, recall, text
 from support.running import Terminal, plain
 from support.served import Arxiv
@@ -136,7 +137,14 @@ def test_a_main_text_step_whose_texts_are_gone_or_that_gave_no_tiers_is_refused_
     origin = judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
     judgments = origin / "main-text" / "judgments.jsonl"
     tiered = judgments.read_text()
-    judgments.write_text(tiered.replace('"tier": "interested"', '"verdict": "keep"'))
+    rows_changed(
+        judgments,
+        lambda row: (
+            {("verdict" if name == "tier" else name): ("keep" if name == "tier" else value) for name, value in row.items()}
+            if row.get("tier") == "interested"
+            else row
+        ),
+    )
     code, _stdout, stderr, calls = curate(tmp_path, {})
     assert (code, calls) == (1, [])
     assert "judged before it gave tiers" in stderr
@@ -183,8 +191,8 @@ def test_many_candidates_are_reviewed_in_several_chunks_at_once_and_each_keeps_t
 def test_only_interested_papers_enter_curate_even_when_an_earlier_main_text_marked_a_related_paper_a_candidate(tmp_path):
     origin = judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
     judgments = origin / "main-text" / "judgments.jsonl"
-    marked = '"tier": "interested", "reason": "interesting", "featured_candidate": true'
-    judgments.write_text(judgments.read_text().replace(marked, '"tier": "related", "reason": null, "featured_candidate": true'))
+    marked = {"tier": "interested", "reason": "interesting", "featured_candidate": True}
+    rows_changed(judgments, lambda row: row | {"tier": "related", "reason": None} if marked.items() <= row.items() else row)
     code, stdout, _stderr, calls = curate(tmp_path, {"pick": [text([KEPT])]})
     summary = json.loads(stdout)
     assert (code, [call["chunk"] for call in calls]) == (0, ["pick"])

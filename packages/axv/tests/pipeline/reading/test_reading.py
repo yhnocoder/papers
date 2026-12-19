@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 
 from support.configs import merged, written_config
+from support.edits import edited, edited_by_pattern, rows_changed
 from support.recalling import FIXTURES, SETTINGS, fake_agentrun, ran_in, recall, still_at_work, text
 from support.running import Terminal, plain_lines
 from support.served import Arxiv
@@ -30,7 +31,7 @@ def written(paper):
 def featured_answer():
     files = written(FEATURED_NOTE)
     cited = iter(CITED)
-    files["note.md"] = re.sub(r"\]\(https://arxiv\.org/html/[^)]+\)", lambda _match: f"]({next(cited)})", files["note.md"])
+    files["note.md"] = edited_by_pattern(files["note.md"], r"\]\(https://arxiv\.org/html/[^)]+\)", lambda _match: f"]({next(cited)})")
     files |= {f"papers/{WANTED}/figures/{name}.png": "seen" for name in FIGURE_FILES}
     row = json.loads((READING_FIXTURES / FEATURED_NOTE / "judged.jsonl").read_text()) | {"id": WANTED}
     return {"files": files, "judged": text([row])}
@@ -92,7 +93,7 @@ def test_ids_narrow_a_day_to_the_papers_named_and_a_paper_curate_put_lower_is_re
     assert (code, [call["chunk"] for call in calls]) == (0, [WANTED])
     assert (summary["date"], summary["ids"], summary["result"].split("/runs/")[1].split("/")[0]) == ("2026-06-04", [WANTED], "date-2026-06-04")
     tiers = origin / "curate" / "tiers.jsonl"
-    tiers.write_text(tiers.read_text().replace('"tier": "interested"', '"tier": "related"'))
+    rows_changed(tiers, lambda row: row | {"tier": "related"} if row["tier"] == "interested" else row)
     code, _stdout, stderr, calls = reading(tmp_path, {}, "--from", str(origin), "--ids", UNSURE, asked=narrowed)
     assert (code, calls) == (1, [])
     assert f"put these lower: {UNSURE} (Related)" in stderr
@@ -101,7 +102,7 @@ def test_ids_narrow_a_day_to_the_papers_named_and_a_paper_curate_put_lower_is_re
 def test_a_note_that_fails_the_check_is_written_again_and_its_attempts_stay_numbered_when_the_run_goes_on(tmp_path):
     curated_with_a_glossary(tmp_path)
     broken = interested_answer()
-    broken["files"] = {**broken["files"], "note.md": broken["files"]["note.md"].replace("[[nvfp4|NVFP4]]", "[[fp4-format|NVFP4]]")}
+    broken["files"] = {**broken["files"], "note.md": edited(broken["files"]["note.md"], "[[nvfp4|NVFP4]]", "[[fp4-format|NVFP4]]")}
     plan = {WANTED: [featured_answer()], UNSURE: [broken, broken]}
     code, stdout, _stderr, _calls = reading(tmp_path, plan, "--interested-model", "haiku", arxiv=served())
     first = json.loads(stdout)

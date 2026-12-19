@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
+from support.edits import edited
 from support.oai_pages import FIRST, SECOND, page, record
 
 from axv.catalog.config import Scope
@@ -38,13 +39,13 @@ def test_a_record_becomes_the_row_of_its_highest_version():
 
 
 def test_versions_are_ordered_by_number_whatever_order_they_come_in():
-    tenth = SECOND.replace("v2", "v10").replace("14 Dec", "15 Dec").replace("Mon", "Tue")
+    tenth = edited(edited(edited(SECOND, "v2", "v10"), "14 Dec", "15 Dec"), "Mon", "Tue")
     (kept,) = read_page(page(record(versions=tenth + SECOND + FIRST)), SCOPE).records
     assert (kept.version, kept.submitted, kept.first_submitted) == (10, datetime(2026, 12, 15, 9, 0, tzinfo=UTC), datetime(2026, 6, 2, 17, 30, tzinfo=UTC))
 
 
 def test_records_out_of_scope_are_counted_but_not_kept():
-    early = FIRST.replace("02 Jun 2026", "30 Dec 2025").replace("Tue", "Tue")
+    early = edited(edited(FIRST, "02 Jun 2026", "30 Dec 2025"), "Tue", "Tue")
     read = read_page(page(record(), record("2606.01235", categories="math.OC"), record("2512.00001", versions=early), record("2606.01236", versions="")), SCOPE)
     assert (read.seen, [kept.id for kept in read.records], read.invalid) == (4, ["2606.01234"], {})
 
@@ -100,10 +101,10 @@ def test_a_response_that_is_not_a_page_is_an_error(content, complaint):
     "broken",
     [
         record(datestamp="yesterday"),
-        record(versions=FIRST.replace("Tue, 02 Jun 2026 17:30:00 GMT", "soon")),
-        record(versions=FIRST.replace("v1", "first")),
-        record().replace("<id>2606.01234</id>", ""),
-        record().replace("<id>2606.01234</id>", "<id> </id>"),
+        record(versions=edited(FIRST, "Tue, 02 Jun 2026 17:30:00 GMT", "soon")),
+        record(versions=edited(FIRST, "v1", "first")),
+        edited(record(), "<id>2606.01234</id>", ""),
+        edited(record(), "<id>2606.01234</id>", "<id> </id>"),
         "<record><header><identifier>oai:arXiv.org:2606.01234</identifier><datestamp>2026-12-15</datestamp></header></record>",
     ],
 )
@@ -114,7 +115,7 @@ def test_a_record_that_cannot_be_read_is_reported_and_the_rest_of_the_page_is_ke
 
 
 def test_a_record_outside_the_categories_is_skipped_before_anything_else_of_it_is_read():
-    broken = record(categories="math.OC", versions=FIRST.replace("Tue, 02 Jun 2026 17:30:00 GMT", "soon"))
+    broken = record(categories="math.OC", versions=edited(FIRST, "Tue, 02 Jun 2026 17:30:00 GMT", "soon"))
     read = read_page(page(broken, record("2606.01239")), SCOPE)
     assert (read.seen, read.invalid, [kept.id for kept in read.records]) == (2, {}, ["2606.01239"])
 

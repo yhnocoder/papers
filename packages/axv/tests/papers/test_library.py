@@ -1,6 +1,7 @@
 import re
 
 import pytest
+from support.edits import edited
 from support.served import BROKEN_OFF_PAGE, BROKEN_OFF_PDF, HTML, NO_PAGE, PAGE, PDF, PDFS, WATERMARK, Arxiv
 
 from axv.papers.cache import Cache
@@ -49,7 +50,7 @@ def test_a_page_that_breaks_off_is_absent_when_the_pdf_may_not_be_used(tmp_path)
 
 
 def test_an_earlier_version_than_the_one_kept_is_requested_rather_than_answered_with_the_later(tmp_path):
-    second = PAGE.replace(WATERMARK, b"arXiv:2606.06038v2 [cs.CL] 20 Jun 2026")
+    second = edited(PAGE, WATERMARK, b"arXiv:2606.06038v2 [cs.CL] 20 Jun 2026")
     library(tmp_path, Arxiv(**{HTML + "2606.06038v2": (200, second, "")})).obtain(Versioned("2606.06038", 2), refresh=False)
     arxiv = Arxiv()
     got = library(tmp_path, arxiv).obtain(WITH_PAGE, refresh=False)
@@ -86,7 +87,7 @@ def test_a_refusal_ends_the_attempt_without_asking_the_next_source(tmp_path, sta
 
 def test_a_refusal_tells_how_long_arxiv_asked_to_wait(tmp_path):
     _status, body, headers = NO_PAGE
-    throttled = Arxiv(**{HTML + "2606.02755v1": (503, body, headers.replace("retry-after: 0", "retry-after: 60"))})
+    throttled = Arxiv(**{HTML + "2606.02755v1": (503, body, edited(headers, "retry-after: 0", "retry-after: 60"))})
     with pytest.raises(RefusedError, match=r"answered 503 for https://export\.arxiv\.org/html/2606\.02755v1, asking to wait 60 seconds;"):
         library(tmp_path, throttled).obtain(WITHOUT_PAGE, refresh=False)
 

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from support.checking import checked
+from support.edits import edited
 
 from axv.pipeline.runtime.agents.skills import keep_skill, packaged_instructions, packaged_taste
 
@@ -77,7 +78,7 @@ def test_the_packaged_taste_and_instructions_pass_and_a_broken_example_or_a_reas
     text = instructions.read_text()
     example = next(line for line in text.splitlines() if line.startswith('{"id":'))
     broken = json.dumps(json.loads(example) | {"interest": "maybe"}, ensure_ascii=False)
-    (tmp_path / "instructions.md").write_text(text.replace(example, broken))
+    (tmp_path / "instructions.md").write_text(edited(text, example, broken))
     code, output = checked(skill, "--guideline", taste, tmp_path / "instructions.md")
     assert code == 1
     assert "的示例" in output

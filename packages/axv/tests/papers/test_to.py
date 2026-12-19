@@ -3,6 +3,7 @@ import os
 from datetime import UTC, datetime
 
 from support.configs import written_config
+from support.edits import edited
 from support.running import run
 from support.served import CATALOG_SETTINGS, FOLDER, HTML, PAGE, PDF, PDFS, Arxiv
 
@@ -126,7 +127,7 @@ def test_a_target_that_is_neither_a_paper_nor_a_file_ends_the_run_before_any_req
 
 
 def test_a_page_that_cannot_be_converted_is_told_as_failed_and_the_rest_is_still_converted(tmp_path):
-    broken = PAGE.replace(b'class="ltx_document', b'class="other_document')
+    broken = edited(PAGE, b'class="ltx_document', b'class="other_document')
     arxiv = Arxiv(**{HTML + "2606.06038v1": (200, broken, "")})
     ran = to_md(tmp_path, "2606.06038v1", "2606.02755", "-o", "out", arxiv=arxiv)
     assert ran.code == 3
