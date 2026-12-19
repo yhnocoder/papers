@@ -55,7 +55,7 @@ description: 调优论文筛选的判断标准：找出判错的论文，并行�
 - taste：两步共用的偏好，读者要看什么论文；随 axv 打包的在 `packages/axv/src/axv/skills/recall/taste.md`，配置里 `[recall]` 的 `taste` 可以换成别的文件（Curate 有自己的 taste，在 `skills/curate/taste.md`，不归这里调）；
 - Abstract 和 Main text 各自的说明（instructions）：这一步怎么判、怎么输出。
 
-一次运行实际用的文件，写在它 `summary.json` 的 `taste`、`abstract.instructions`、`main-text.instructions` 里。试改时复制这几份，采纳时也改这几份。
+一次运行实际用的文件，写在它 `summary.json` 的 `taste`、`abstract.instructions`、`main-text.instructions` 里。路径如果在数据目录（配置里的 `dir`）之内，记的是相对于数据目录的路径，否则是绝对路径。试改时复制这几份，采纳时也改这几份。
 
 ### 命令
 
