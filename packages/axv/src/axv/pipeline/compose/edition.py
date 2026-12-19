@@ -1,10 +1,12 @@
 import hashlib
 import json
+import os
 import re
 import shutil
 import struct
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
@@ -25,6 +27,7 @@ from axv.skills.reading.render import DPI_FOR_POINT_SIZES, WIDEST, ZOOM, png_of
 SCHEMA = 1
 DRAWN = "drawn"
 PNG = ".png"
+RENDERINGS_KEPT_UNUSED = timedelta(days=30)
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 ARXIV_FIGURE = re.compile(r"https://arxiv\.org/html/(?P<name>[^/\s]+)/(?P<file>[^\s)]+)")
 MENTION = re.compile(r"\[\[@(?P<id>[^\]|]*)(?:\|(?P<shown>[^\]]*))?\]\]")
@@ -39,6 +42,7 @@ class EditionError(AxvError):
 class Pictures:
     folder: Path
     caches: Caches
+    used_at: datetime
     problems: list[str] = field(default_factory=list[str])
 
     def source_of(self, noted: Noted, src: str) -> tuple[Path, str, bool] | None:
@@ -73,10 +77,18 @@ class Pictures:
             rendering = self.caches.renderings / rendering_name(content)
             if not rendering.is_file():
                 replace_with(rendering, png_of(source))
+            os.utime(rendering, (self.used_at.timestamp(), self.used_at.timestamp()))
             return rendering.read_bytes()
         if content.startswith(PNG_SIGNATURE):
             return content
         return cast("bytes", pymupdf.Pixmap(content).tobytes("png"))  # pyright: ignore[reportUnknownMemberType]
+
+
+def forget_unused(renderings: Path, now: datetime) -> None:
+    oldest_kept = (now - RENDERINGS_KEPT_UNUSED).timestamp()
+    for rendering in renderings.glob(f"*{PNG}"):
+        if rendering.stat().st_mtime < oldest_kept:
+            rendering.unlink(missing_ok=True)
 
 
 def rendering_name(svg: bytes) -> str:
@@ -206,7 +218,7 @@ def used_terms(texts: Sequence[Marked], glossary: Mapping[str, Mapping[str, str]
 def assemble(day: Day, composed: Composed, folder: Path, caches: Caches) -> dict[str, Any]:
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    pictures = Pictures(folder, caches)
+    pictures = Pictures(folder, caches, composed.built_at)
     edition: dict[str, Any] = {
         "schema": SCHEMA,
         "date": day.date,
@@ -217,6 +229,7 @@ def assemble(day: Day, composed: Composed, folder: Path, caches: Caches) -> dict
         "terms": {},
         "papers": [paper_of(day, basic, composed, pictures) for basic in day.papers],
     }
+    forget_unused(caches.renderings, composed.built_at)
     edition["terms"] = used_terms(marked_texts(edition), composed.glossary)
     if problems := pictures.problems + edition_problems(day, edition):
         raise EditionError(f"the edition of {day.date} cannot be put together:\n" + "\n".join(f"  {problem}" for problem in problems))
