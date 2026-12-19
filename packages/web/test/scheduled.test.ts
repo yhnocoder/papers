@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
-import worker from "../src/index.ts";
+import worker from "../worker/index.ts";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -68,7 +68,7 @@ test("the cron fails when GitHub refuses the dispatch", async () => {
 
 test("the dispatched workflow exists and can be started by hand", async () => {
   const workflow = await readFile(
-    join(import.meta.dirname, "../../.github/workflows/catalog-harvest.yml"),
+    join(import.meta.dirname, "../../../.github/workflows/catalog-harvest.yml"),
     "utf8",
   );
   assert.match(workflow, /^\s+workflow_dispatch:/m);
