@@ -35,7 +35,7 @@ def to_md(tmp_path, *arguments, arxiv=None, stdin=""):
     arxiv = arxiv or Arxiv()
     stdout, stderr = io.StringIO(), io.StringIO()
 
-    environment = offline.environment(folder, tmp_path / "home", stdin=io.StringIO(stdin), stdout=stdout, stderr=stderr, get=arxiv.get)
+    environment = offline.environment(folder, tmp_path / "home", stdin=io.StringIO(stdin), stdout=stdout, stderr=stderr, fetch=arxiv.fetch)
     code = main(["to", "md", *arguments], environment)
     for kept in (tmp_path / "home").rglob("arxiv.*"):
         os.utime(kept, (KEPT_AT.timestamp(), KEPT_AT.timestamp()))

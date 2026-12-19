@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from axv.catalog.oai import OAI_SITE
-from axv.common.pacing import HELD, Pacing, Site
+from axv.common.pacing import HORIZON, Pacing, Site, Turn
 from axv.common.web import Reply
 from axv.papers.sources import EXPORT
 
@@ -51,7 +51,7 @@ def booked(pacing):
 def requests_taking(clock, seconds):
     asked = []
 
-    def get(url):
+    def get(url, _seconds):
         began = clock.now().timestamp()
         clock.moment += timedelta(seconds=seconds)
         asked.append((url, began - clock.after(0), clock.now().timestamp() - clock.after(0)))
@@ -95,7 +95,7 @@ def test_one_site_does_not_delay_another(pacing, clock):
 
 
 def test_a_request_that_fails_still_counts_and_releases_the_site(pacing, clock):
-    def broken(_url):
+    def broken(_url, _seconds):
         clock.moment += timedelta(seconds=0.5)
         raise OSError("reset")
 
@@ -118,13 +118,32 @@ def test_a_site_another_process_is_asking_is_waited_for_until_its_answer_and_no_
 
     clock.on_pause = answer_arrives
     turn = waiting.wait_for(EXPORT)
-    assert turn.start == pytest.approx(clock.after(0.4))
+    assert turn.start - clock.after(0) == pytest.approx(0.4)
     assert sum(clock.pauses) == pytest.approx(0.4)
 
 
-def test_a_site_left_held_by_a_process_that_died_is_free_again_after_the_hold(pacing, clock):
-    pacing.wait_for(EXPORT)
-    assert pacing.wait_for(EXPORT).start == pytest.approx(clock.after(HELD))
+@pytest.mark.parametrize(("site", "hold"), [(OAI_SITE, 120.0), (EXPORT, 600.0)])
+def test_a_site_left_held_by_a_process_that_died_is_free_again_after_the_time_a_request_may_take(tmp_path, clock, site, hold):
+    path = tmp_path / "pacing.json"
+    died, waiting = Pacing(path, clock.now, clock.pause), Pacing(path, clock.now, clock.pause)
+    for _ in range(site.burst):
+        died.finish(died.wait_for(site))
+    turn = died.take(site)
+    assert isinstance(turn, Turn)
+    assert turn.start > clock.after(0)
+    assert waiting.wait_for(site).start - turn.start == pytest.approx(hold)
+
+
+def test_each_site_is_paced_with_the_time_a_request_to_it_may_take(pacing):
+    allowed = []
+
+    def fetch(url, seconds):
+        allowed.append(seconds)
+        return Reply(url, 200)
+
+    pacing.paced(fetch, OAI_SITE)("page")
+    pacing.paced(fetch, EXPORT)("paper")
+    assert allowed == [120.0, 600.0]
 
 
 @pytest.mark.parametrize(
@@ -147,8 +166,9 @@ def test_a_record_that_cannot_be_believed_means_every_site_is_free(pacing, clock
 def test_a_time_far_in_the_future_is_not_believed(pacing, clock):
     pacing.path.parent.mkdir(parents=True)
     slot = {"done": 0, "busy": False}
-    pacing.path.write_text(json.dumps({EXPORT.host: {**slot, "free_at": clock.after(601)}, OAI_SITE.host: {**slot, "free_at": clock.after(599)}}))
-    assert (pacing.wait_for(EXPORT).start, pacing.wait_for(OAI_SITE).start) == (clock.after(0), clock.after(599))
+    beyond, within = clock.after(HORIZON + 1), clock.after(HORIZON - 1)
+    pacing.path.write_text(json.dumps({EXPORT.host: {**slot, "free_at": beyond}, OAI_SITE.host: {**slot, "free_at": within}}))
+    assert (pacing.wait_for(EXPORT).start, pacing.wait_for(OAI_SITE).start) == (clock.after(0), within)
 
 
 SHARED = Site("example.org", 0.0, burst=3, rest=0.05)
@@ -158,7 +178,7 @@ def ask_many(path, count, queue):
     pacing = Pacing(path, lambda: datetime.now(UTC), time.sleep)
     asked = []
 
-    def get(url):
+    def get(url, _seconds):
         began = time.time()
         time.sleep(0.01)
         asked.append((began, time.time()))

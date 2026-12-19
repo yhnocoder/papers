@@ -1,8 +1,12 @@
 import base64
+import re
 import socket
 import threading
+import time
 import urllib.request
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -47,8 +51,11 @@ class Storage(BaseHTTPRequestHandler):
         return
 
 
+WAIT = 10.0
+
+
 def get(url):
-    return Connections().get(url)
+    return Connections().get(url, WAIT)
 
 
 @pytest.fixture
@@ -94,7 +101,7 @@ def test_get_returns_a_refusal_as_an_answer_with_its_content(storage):
     address, _received = storage
     reply = get(f"{address}/absent")
     assert (reply.status, reply.body) == (404, b"no such page")
-    with pytest.raises(WebError, match=r"^127\.0\.0\.1 answered 404; nothing more is requested in this run$"):
+    with pytest.raises(WebError, match=r"^127\.0\.0\.1 answered 404 Not Found after \d+\.\d seconds; nothing more is requested in this run$"):
         content_of(reply)
 
 
@@ -140,7 +147,7 @@ def test_requests_in_a_row_share_one_connection_and_one_the_server_closed_quietl
     connections = Connections()
     address = f"http://127.0.0.1:{server.server_port}"
     try:
-        replies = [connections.get(f"{address}/html/{number}") for number in range(3)]
+        replies = [connections.get(f"{address}/html/{number}", WAIT) for number in range(3)]
     finally:
         server.shutdown()
         server.server_close()
@@ -231,3 +238,53 @@ def test_a_host_named_in_no_proxy_is_reached_directly(proxy, storage):
     assert by_urllib(f"{address}/page") == b"the page"
     assert get(f"{address}/page").body == b"the page"
     assert ([path for _method, path, _headers, _content in received], seen) == (["/page", "/page"], [])
+
+
+OAI_FIXTURES = Path(__file__).parent.parent / "fixtures" / "oai"
+FIRST_BYTE_TIMEOUT = (OAI_FIXTURES / "first-byte-timeout.headers").read_bytes() + (OAI_FIXTURES / "first-byte-timeout.html").read_bytes()
+PATIENCE = 0.5
+
+
+def answering(behave):
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        with server, server.accept()[0] as connection, suppress(BrokenPipeError):
+            connection.recv(65536)
+            behave(connection)
+
+    threading.Thread(target=serve, daemon=True).start()
+    return f"http://127.0.0.1:{server.getsockname()[1]}/oai?verb=ListRecords"
+
+
+def timed(url):
+    started = time.monotonic()
+    with pytest.raises(WebError) as raised:
+        content_of(Connections().get(url, PATIENCE))
+    return str(raised.value), time.monotonic() - started
+
+
+def test_the_answer_a_cache_in_front_of_arxiv_gives_up_with_is_reported_with_its_reason_and_retry_after():
+    url = answering(lambda connection: (time.sleep(0.2), connection.sendall(FIRST_BYTE_TIMEOUT)))
+    message, _took = timed(url)
+    assert re.fullmatch(
+        r"127\.0\.0\.1 answered 503 first byte timeout after 0\.[2-4] seconds, with Retry-After: 0; nothing more is requested in this run", message
+    )
+
+
+def test_a_server_that_never_answers_is_given_up_on_when_the_time_for_a_request_is_over():
+    message, took = timed(answering(lambda _connection: time.sleep(3)))
+    assert message == "127.0.0.1 sent no answer in the 0.5 seconds after being asked; a request may take at most 0.5 seconds"
+    assert took < 1
+
+
+def test_an_answer_that_keeps_trickling_in_is_given_up_on_when_the_time_for_a_request_is_over():
+    def trickle(connection):
+        connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 40\r\n\r\n")
+        for _ in range(40):
+            time.sleep(0.1)
+            connection.sendall(b"x")
+
+    message, took = timed(answering(trickle))
+    assert re.fullmatch(r"127\.0\.0\.1 had not finished answering 0\.5 seconds after being asked; a request may take at most 0\.5 seconds", message)
+    assert took < 1

@@ -126,7 +126,7 @@ def run_harvest(options: argparse.Namespace, environment: Environment) -> int:
         write_result(environment.stdout, {**summary, "files": [store.shown(name), store.shown(STATE)]})
         return 0
     with status_line(environment.stderr, f"Requesting the records changed since {held.latest_datestamp.isoformat()} from arXiv") as say:
-        read = pages(held.latest_datestamp, scope, pacing_of(environment).paced(environment.get, OAI_SITE))
+        read = pages(held.latest_datestamp, scope, pacing_of(environment).paced(environment.fetch, OAI_SITE))
         result = harvested(told(read, say), held.versions)
         files = [store.shown(name)] if result.records else []
         summary |= {"pages": result.pages, "seen": result.seen, "deleted": result.deleted, "written": result.written}

@@ -69,7 +69,7 @@ UNKNOWN_MODEL = {
 def environment(tmp_path, stdout=None, stderr=None, arxiv=None):
     variables = {"PATH": str(tmp_path / "bin")}
     streams = {"stdout": stdout or io.StringIO(), "stderr": stderr or io.StringIO()}
-    return offline.environment(tmp_path, tmp_path / "home", variables=variables, get=(arxiv or Arxiv()).get, **streams)
+    return offline.environment(tmp_path, tmp_path / "home", variables=variables, fetch=(arxiv or Arxiv()).fetch, **streams)
 
 
 def planned(plan):

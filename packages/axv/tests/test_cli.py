@@ -43,6 +43,7 @@ class Run:
     folder: Path
     requests: list[str]
     pauses: list[float]
+    allowed: set[float]
 
 
 def run(tmp_path, arguments, records=(), config: str | None = CONFIG, responses=(), **variables: str):
@@ -53,16 +54,17 @@ def run(tmp_path, arguments, records=(), config: str | None = CONFIG, responses=
     (folder / "snapshot.json").write_text("".join(json.dumps(each, separators=(",", ":")) + "\n" for each in records))
     stdout, stderr = io.StringIO(), io.StringIO()
     waiting = list(responses)
-    requests, pauses = [], []
+    requests, pauses, allowed = [], [], set()
 
-    def get(url):
+    def fetch(url, seconds):
         requests.append(url)
+        allowed.add(seconds)
         answer = waiting.pop(0)
         return answer if isinstance(answer, Reply) else Reply(url, 200, answer)
 
-    environment = offline.environment(folder, tmp_path / "home", variables=variables, stdout=stdout, stderr=stderr, get=get, pause=pauses.append)
+    environment = offline.environment(folder, tmp_path / "home", variables=variables, stdout=stdout, stderr=stderr, fetch=fetch, pause=pauses.append)
     code = main(arguments, environment)
-    return Run(code, stdout.getvalue(), stderr.getvalue(), folder, requests, pauses)
+    return Run(code, stdout.getvalue(), stderr.getvalue(), folder, requests, pauses, allowed)
 
 
 def test_import_kaggle_builds_a_catalog_and_reports_it(tmp_path):
@@ -256,7 +258,8 @@ def test_harvest_adds_a_daily_file_with_what_the_catalog_lacks_and_reports_it(tm
     ]
     assert (ran.code, ran.stderr.splitlines()) == (0, steps)
     assert json.loads(ran.stdout) == summary
-    assert ran.requests == ["https://oaipmh.arxiv.org/oai?verb=ListRecords&metadataPrefix=arXivRaw&from=2026-06-04&set=cs"]
+    assert ran.requests == ["https://oaipmh.arxiv.org/oai?verb=ListRecords&metadataPrefix=arXivRaw&set=cs&from=2026-06-04"]
+    assert ran.allowed == {120.0}
     assert json.loads((built / "state.json").read_text()) == {
         "last_run": {"command": "harvest", "result": "ok", "at": "2026-12-14T09:30:00+00:00", "detail": summary}
     }

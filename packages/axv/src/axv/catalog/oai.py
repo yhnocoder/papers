@@ -23,6 +23,7 @@ REST = 3.0
 OAI_SITE = Site("oaipmh.arxiv.org", PAGE_TAKES + REST)
 ENDPOINT = f"https://{OAI_SITE.host}/oai"
 FORMAT = "arXivRaw"
+LIST = "ListRecords"
 COMPUTER_SCIENCE = "cs"
 
 
@@ -40,15 +41,26 @@ class Page:
 
 
 def pages(start: date, scope: Scope, get: Get) -> Iterator[Page]:
-    query = {"verb": "ListRecords", "metadataPrefix": FORMAT, "from": start.isoformat()}
-    if narrowed := requested_set(scope):
-        query["set"] = narrowed
+    url = listing(start, scope)
     while True:
-        page = read_page(content_of(get(f"{ENDPOINT}?{urlencode(query)}")), scope)
+        page = read_page(content_of(get(url)), scope)
         yield page
         if page.token is None:
             return
-        query = {"verb": "ListRecords", "resumptionToken": page.token}
+        url = resumed(page.token)
+
+
+def listing(start: date, scope: Scope) -> str:
+    narrowed = requested_set(scope)
+    return address(("verb", LIST), ("metadataPrefix", FORMAT), *([("set", narrowed)] if narrowed else []), ("from", start.isoformat()))
+
+
+def resumed(token: str) -> str:
+    return address(("verb", LIST), ("resumptionToken", token))
+
+
+def address(*query: tuple[str, str]) -> str:
+    return f"{ENDPOINT}?{urlencode(query)}"
 
 
 def requested_set(scope: Scope) -> str | None:
