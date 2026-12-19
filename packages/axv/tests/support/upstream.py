@@ -21,6 +21,7 @@ PROMOTED = next(row for row in REVIEWED if row["tier"] == "featured") | {"id": W
 KEPT = next(row for row in PICKED if row["tier"] == "interested") | {"id": UNSURE}
 CHOSEN = next(row for row in PICKED if row["tier"] == "featured") | {"id": UNSURE}
 MADE_ONCE: dict[str, tuple[tempfile.TemporaryDirectory[str], str]] = {}
+PROGRAMS = "bin"
 
 
 def made_once(tmp_path, make, *inputs):
@@ -29,12 +30,11 @@ def made_once(tmp_path, make, *inputs):
         kept = tempfile.TemporaryDirectory()
         MADE_ONCE[key] = (kept, json.dumps(make(Path(kept.name).resolve(), *inputs)))
     kept, result = MADE_ONCE[key]
-    origin, copy = str(Path(kept.name).resolve()), str(tmp_path)
-    shutil.copytree(origin, copy, dirs_exist_ok=True)
-    for path in tmp_path.rglob("*"):
-        if path.is_file() and origin.encode() in (content := path.read_bytes()):
-            path.write_bytes(content.replace(origin.encode(), copy.encode()))
-    return json.loads(result.replace(origin, copy))
+    origin = Path(kept.name).resolve()
+    shutil.copytree(origin, tmp_path, ignore=lambda folder, _names: [PROGRAMS] if Path(folder) == origin else [], dirs_exist_ok=True)
+    holding = [path.relative_to(tmp_path) for path in tmp_path.rglob("*") if path.is_file() and str(origin).encode() in path.read_bytes()]
+    assert not holding, f"{', '.join(map(str, holding))} still name the folder they were made in"
+    return json.loads(result)
 
 
 def judge_through_main_text(folder, abstract_rows, main_text_rows):
