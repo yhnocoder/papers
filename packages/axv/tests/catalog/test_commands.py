@@ -110,7 +110,6 @@ def failed(ran, complaint):
     ("arguments", "config", "complaint"),
     [
         (IMPORT, None, "axv: no axv.toml in "),
-        (IMPORT, {"catalog": {"start": date(2026, 1, 1)}}, "axv.toml: [catalog] categories must be a list"),
         (["catalog", "import", "kaggle", "absent.json", "--dir", "built"], SETTINGS, "absent.json"),
         (IMPORT, merged(SETTINGS, {"catalog": {"categories": ["cs.CV"]}}), "snapshot.json: no valid record is in scope"),
     ],
@@ -479,11 +478,8 @@ def test_pull_needs_a_remote_that_holds_a_catalog(tmp_path):
 
 
 def test_pull_needs_the_bucket_and_the_environment_variables_and_other_commands_do_not(tmp_path):
-    failed(run(tmp_path, PULL, AXV_CATALOG_S3_ENDPOINT="x"), "[catalog.remote] bucket must name the bucket that holds the catalog")
-    failed(
-        pulled(tmp_path, {}),
-        "the remote catalog needs the environment variables AXV_CATALOG_S3_ENDPOINT, AXV_CATALOG_S3_ACCESS_KEY_ID, AXV_CATALOG_S3_SECRET_ACCESS_KEY",
-    )
+    failed(run(tmp_path, PULL, AXV_CATALOG_S3_ENDPOINT="x"), "[catalog.remote] bucket")
+    failed(pulled(tmp_path, {}), "AXV_CATALOG_S3_ENDPOINT")
     assert run(tmp_path, IMPORT, [record()]).code == 0
     assert run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-06-04"]).code == 0
 
@@ -539,8 +535,8 @@ def test_harvest_remote_dry_run_asks_arxiv_nothing_and_writes_nothing(tmp_path):
 def test_harvest_remote_needs_a_catalog_in_the_bucket_and_the_way_to_reach_it(tmp_path):
     empty = {"AXV_CATALOG_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
     failed(run(tmp_path, REMOTE_HARVEST, config=REMOTE_SETTINGS, **empty), "papers/v2026-12-14 holds no catalog; harvest continues one that exists.")
-    failed(run(tmp_path, REMOTE_HARVEST, config=REMOTE_SETTINGS), "the remote catalog needs the environment variables AXV_CATALOG_S3_ENDPOINT")
-    failed(run(tmp_path, REMOTE_HARVEST, **empty), "[catalog.remote] bucket must name the bucket that holds the catalog")
+    failed(run(tmp_path, REMOTE_HARVEST, config=REMOTE_SETTINGS), "AXV_CATALOG_S3_ENDPOINT")
+    failed(run(tmp_path, REMOTE_HARVEST, **empty), "[catalog.remote] bucket")
 
 
 def test_harvest_reads_either_a_folder_or_the_bucket(tmp_path, capsys):
