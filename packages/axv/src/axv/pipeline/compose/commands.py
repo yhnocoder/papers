@@ -13,7 +13,7 @@ from axv.common.environment import Environment
 from axv.papers.config import cache_folder
 from axv.papers.target import TargetError
 from axv.pipeline.compose import STAGE
-from axv.pipeline.compose.assembly import EDITION, Composed, assembler, described
+from axv.pipeline.compose.assembly import EDITION, Caches, Composed, assembler, described
 from axv.pipeline.compose.day import Day, day_of
 from axv.pipeline.compose.feedback import current_tiers, last_seq, source_of
 from axv.pipeline.compose.plan import ABSTRACTS_FILE, GUIDED, GUIDES_FILE, PLAN_FILE, TERMS_FILE, glossary_terms, plan_of, previous_of, work_of
@@ -141,11 +141,14 @@ def keep_skills(part: Run, step: Step, chosen: dict[str, Any]) -> None:
         chosen[f"{skill.key}_sha256"] = sha256_of(instructions)
 
 
+RENDERINGS = "renderings"
+
+
 @dataclass(frozen=True, slots=True)
 class Assembling:
     tiers: Mapping[str, str]
     feedback_seq: int
-    papers_cache: Path
+    caches: Caches
 
 
 def put_together(day: Day, part: Run, run: Run, assembling: Assembling, built_at: datetime) -> dict[str, Any]:
@@ -161,7 +164,7 @@ def put_together(day: Day, part: Run, run: Run, assembling: Assembling, built_at
         built_at=built_at,
     )
     folder = run.result / EDITION
-    return described(assembler()(day, composed, folder, assembling.papers_cache), folder)
+    return described(assembler()(day, composed, folder, assembling.caches), folder)
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,7 +229,8 @@ def run_compose(flow: Flow, step: Step, options: argparse.Namespace, environment
     opened = resumed(request, step, asked) if options.resume else started(request, step, asked)
     run, day, part = opened.run, opened.day, opened.run.part(step.name)
     chosen = opened.described[step.name]
-    assembling = Assembling(opened.tiers, opened.feedback_seq, cache_folder(None, options.config, environment))
+    caches = Caches(cache_folder(None, options.config, environment), environment.cache / RENDERINGS)
+    assembling = Assembling(opened.tiers, opened.feedback_seq, caches)
     with locked(run, now(environment)):
         judged = Judged(run, opened.described)
         with tempfile.TemporaryDirectory(prefix="axv-compose-") as scratch:

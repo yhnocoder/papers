@@ -212,6 +212,25 @@ def test_a_second_run_with_the_same_papers_asks_no_agent_and_keeps_the_guides_an
     assert list(asked["guides"]) == ["interested"]
 
 
+def figure_of(summary, paper, tier, name):
+    return papers_of(edition_of(summary))[paper][tier]["note"]["figures"][name]
+
+
+def test_a_figure_that_changed_since_the_last_run_is_drawn_again_and_the_others_stay_as_they_were(tmp_path):
+    laid_out(tmp_path)
+    first, _calls = first_run(tmp_path)
+    figures = tmp_path / "papers"
+    shutil.copyfile(figures / "2612.16928v1" / "figures" / "latency.svg", figures / f"{FEATURED}v1" / "figures" / "terminal_bench_heuristics.svg")
+    code, stdout, _stderr, _calls = compose(tmp_path, {})
+    second = json.loads(stdout)
+    replaced = figure_of(second, FEATURED, "featured", f"{FEATURED}-terminal_bench_heuristics.png")
+    assert code == 0
+    assert replaced == figure_of(first, "2612.16928", "interested", "2612.16928-latency.png")
+    assert (Path(second["result"]) / "edition" / f"{FEATURED}-terminal_bench_heuristics.png").read_bytes().startswith(b"\x89PNG")
+    kept = f"{FEATURED}-drawn-mechanism.png"
+    assert figure_of(second, FEATURED, "featured", kept) == figure_of(first, FEATURED, "featured", kept)
+
+
 def feedback_line(seq, paper, tier, created_at, kind="tier"):
     return json.dumps({"seq": seq, "paper": paper, "kind": kind, "tier": tier, "comment": None, "created_at": created_at}) + "\n"
 
