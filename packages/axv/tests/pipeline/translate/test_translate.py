@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pipeline.curate.test_curate import CANDIDATE, CHOSEN, INTERESTED, PROMOTED, UNSURE, WANTED, curated, judged_through_main_text
 from support import offline
+from support.boundary import watch
 from support.recalling import FIXTURES, Terminal, environment, recall, text
 
 from axv.cli import main
@@ -29,7 +30,12 @@ if argv[0] == "status":
     print((held if held.exists() else here / "untouched.json").read_text().replace("WORKDIR", str(workdir)))
     sys.exit(0)
 plan = json.loads((here / "tongtu-plan.json").read_text())
-answer = plan[workdir.name].pop(0)
+answers = plan.get(workdir.name)
+if not answers:
+    with (here / "unprepared").open("a") as problems:
+        problems.write(f"tongtu {{argv[0]}} was started for {{workdir.name}}, for which the plan holds no answer\\n")
+    sys.exit(97)
+answer = answers.pop(0)
 (here / "tongtu-plan.json").write_text(json.dumps(plan))
 for name, content in answer["files"].items():
     (workdir / name).parent.mkdir(parents=True, exist_ok=True)
@@ -97,6 +103,7 @@ def fake_tongtu(tmp_path, plan):
     (bin_folder / "untouched.json").write_text(json.dumps(UNTOUCHED))
     (bin_folder / "tongtu-plan.json").write_text(json.dumps(plan))
     (bin_folder / "tongtu-calls.jsonl").write_text("")
+    watch(bin_folder / "unprepared")
 
 
 def tongtu_calls(tmp_path):

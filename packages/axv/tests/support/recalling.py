@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from support import offline
+from support.boundary import watch
 from support.served import Arxiv
 
 from axv.catalog.lookup import named_papers
@@ -32,7 +33,12 @@ with (here / "calls.jsonl").open("a") as calls:
     files = sorted(str(p.relative_to(chunk)) for p in chunk.rglob("*") if p.is_file())
     calls.write(json.dumps({{"step": step, "chunk": chunk.name, "argv": sys.argv[1:], "files": files}}) + "\\n")
 plan = json.loads((here / "plan.json").read_text())
-answer = plan[f"{{step}}/{{chunk.name}}"].pop(0)
+answers = plan.get(f"{{step}}/{{chunk.name}}")
+if not answers:
+    with (here / "unprepared").open("a") as problems:
+        problems.write(f"agentrun was started for {{step}}/{{chunk.name}}, for which the plan holds no answer\\n")
+    sys.exit(97)
+answer = answers.pop(0)
 (here / "plan.json").write_text(json.dumps(plan))
 if isinstance(answer, str):
     answer = {{"judged": answer}}
@@ -101,6 +107,7 @@ def fake_agentrun(tmp_path, plan):
     fake.write_text(FAKE_AGENTRUN.format(python=sys.executable))
     fake.chmod(0o755)
     (bin_folder / "plan.json").write_text(json.dumps(planned(plan)))
+    watch(bin_folder / "unprepared")
     return fake
 
 

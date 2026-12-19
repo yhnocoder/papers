@@ -245,6 +245,7 @@ def test_a_run_that_another_axv_is_judging_is_not_judged_twice(tmp_path):
 def test_on_a_terminal_the_result_is_a_summary_for_people_that_names_what_is_missing(tmp_path):
     unclear = rows()[6] | {"interest": "cannot_judge", "reason": "unclear", "question": None, "why": "摘要没说清贡献。"}
     recall(tmp_path, {"01": [BROKEN_FIRST, BROKEN_FIRST], "02": [text([unclear, *rows()[7:]])]})
+    fake_agentrun(tmp_path, {"01": [BROKEN_FIRST, BROKEN_FIRST]})
     stdout = Terminal()
     main(["recall", "abstract", *IDS, "--resume", "20261214T093000Z"], environment(tmp_path, stdout=stdout))
     shown = stdout.getvalue()
@@ -285,6 +286,7 @@ def test_the_judgments_are_compared_with_the_expectations_and_the_ones_that_diff
 def test_on_a_terminal_the_papers_not_as_expected_are_listed_with_the_reason_of_the_agent(tmp_path):
     (tmp_path / "cases.txt").write_text("2606.04031 out\n2606.03770 out\n")
     recall(tmp_path, {"01": [GOOD_FIRST], "02": [BROKEN_FIRST, BROKEN_FIRST]})
+    fake_agentrun(tmp_path, {"02": [BROKEN_FIRST, BROKEN_FIRST]})
     stdout = Terminal()
     main(["recall", "abstract", *IDS, "--resume", "20261214T093000Z", "--expect", "cases.txt"], environment(tmp_path, stdout=stdout))
     shown = "".join(re.sub(r"\x1b\[[0-9;]*m", "", stdout.getvalue()).split())
