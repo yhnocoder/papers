@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 from support.configs import merged, written_config
-from support.edits import edited, edited_by_pattern, rows_changed
+from support.edits import edited, edited_by_pattern, rows_changed, rows_in
 from support.recalling import FIXTURES, SETTINGS, fake_agentrun, ran_in, recall, still_at_work, text
 from support.running import Terminal, plain_lines
 from support.served import Arxiv
@@ -71,7 +71,7 @@ def test_each_paper_gets_an_agent_of_its_tier_with_the_figures_axv_obtained_and_
     assert all(f"`{url}`" in listing for url in CITED)
     assert sorted(path.name for path in (work / WANTED / "papers" / WANTED / "figures").glob("*.svg")) == sorted(FIGURE_FILES)
     assert "Left out 15 figures that could not be obtained" in stderr
-    notes = {row["id"]: row for row in map(json.loads, Path(summary["reading"]["notes"]).read_text().splitlines())}
+    notes = {row["id"]: row for row in rows_in(Path(summary["reading"]["notes"]))}
     assert {paper: row["tier"] for paper, row in notes.items()} == {UNSURE: "interested", WANTED: "featured"}
     assert [figure["src"] for figure in notes[WANTED]["figures"]] == CITED
     assert notes[UNSURE]["terms"][0]["id"] == "contraction-dimension"
@@ -91,7 +91,7 @@ def test_ids_narrow_a_day_to_the_papers_named_and_a_paper_curate_put_lower_is_re
     code, stdout, _stderr, calls = reading(tmp_path, {WANTED: [featured_answer()]}, "--from", str(origin), "--ids", WANTED, asked=narrowed, arxiv=served())
     summary = json.loads(stdout)
     assert (code, [call["chunk"] for call in calls]) == (0, [WANTED])
-    assert (summary["date"], summary["ids"], summary["result"].split("/runs/")[1].split("/")[0]) == ("2026-06-04", [WANTED], "date-2026-06-04")
+    assert (summary["date"], summary["ids"], Path(summary["result"]).parent.name) == ("2026-06-04", [WANTED], "date-2026-06-04")
     tiers = origin / "curate" / "tiers.jsonl"
     rows_changed(tiers, lambda row: row | {"tier": "related"} if row["tier"] == "interested" else row)
     code, _stdout, stderr, calls = reading(tmp_path, {}, "--from", str(origin), "--ids", UNSURE, asked=narrowed)

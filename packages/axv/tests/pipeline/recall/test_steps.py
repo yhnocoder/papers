@@ -3,17 +3,15 @@ import re
 import shutil
 from pathlib import Path
 
+from support.edits import rows_in
 from support.recalling import FIXTURES, REJECTED, cached, cached_at_catalog_version, ran_in, recall, text
 from support.running import Terminal, plain
-from support.served import Arxiv
+from support.served import HTML, PDFS, Arxiv
+from support.upstream import FIRST_STEP, SECOND_STEP, UNSURE, WANTED
 
-TWO_STEPS = FIXTURES / "two-steps"
-FIRST_STEP = {row["id"]: row for row in map(json.loads, (TWO_STEPS / "abstract.judged.jsonl").read_text().splitlines())}
-SECOND_STEP = {row["id"]: row for row in map(json.loads, (TWO_STEPS / "main-text.judged.jsonl").read_text().splitlines())}
 PDF_ROW = json.loads((FIXTURES / "main-text-chunk" / "judged.jsonl").read_text().splitlines()[0])
-DAY = [json.loads(line) for line in (FIXTURES / "batch-2026-06-04.judged.jsonl").read_text().splitlines()]
-UNSURE, WANTED, UNCACHED = "2606.05769", "2606.06477", "2606.05489"
-HTML, PDFS = "https://export.arxiv.org/html/", "https://export.arxiv.org/pdf/"
+DAY = rows_in(FIXTURES / "batch-2026-06-04.judged.jsonl")
+UNCACHED = "2606.05489"
 LETTING_IN = ("2606.05489v1", "2606.05769v2", "2606.06477v1", "2606.05817v1", "2606.06492v2", "2606.05342v2")
 FIRST = {"abstract/01": [text([FIRST_STEP[UNSURE], FIRST_STEP[WANTED]])]}
 SECOND = text([SECOND_STEP[UNSURE], SECOND_STEP[WANTED]])
@@ -30,10 +28,6 @@ def folders(stdout, step):
     return Path(summary["result"]) / step, Path(summary["work"]) / step
 
 
-def read_rows(path):
-    return [json.loads(line) for line in path.read_text().splitlines()]
-
-
 def test_a_run_reads_the_main_text_of_the_papers_let_in_with_the_question_left_but_not_the_judgment(tmp_path):
     arxiv = Arxiv()
     code, stdout, _stderr, calls = two_steps(tmp_path, FIRST | {"main-text/01": [SECOND]}, arxiv=arxiv)
@@ -43,7 +37,7 @@ def test_a_run_reads_the_main_text_of_the_papers_let_in_with_the_question_left_b
     reading = set(calls[1]["files"])
     assert {f"papers/{UNSURE}/paper.md", f"papers/{UNSURE}/appendix.md", f"papers/{WANTED}/paper.md", "papers.md", "papers.jsonl"} <= reading
     assert not [name for name in reading if "references" in name]
-    given = read_rows(work / "chunks" / "01" / "papers.jsonl")
+    given = rows_in(work / "chunks" / "01" / "papers.jsonl")
     assert [(paper["id"], paper["question"]) for paper in given] == [(UNSURE, FIRST_STEP[UNSURE]["question"]), (WANTED, None)]
     given_files = [
         path for path in work.rglob("*") if path.is_file() and ".skills" not in path.parts and path.name != "judged.jsonl" and "logs" not in path.parts
@@ -79,7 +73,7 @@ def test_a_paper_whose_main_text_cannot_be_obtained_is_named_and_left_unjudged(t
     statistics = json.loads(stdout)["main-text"]["statistics"]
     assert (code, len(calls)) == (0, 1)
     assert arxiv.requests == [HTML + f"{UNCACHED}v1", PDFS + f"{UNCACHED}v1"]
-    assert [paper["id"] for paper in read_rows(work / "chunks" / "01" / "papers.jsonl")] == [WANTED]
+    assert [paper["id"] for paper in rows_in(work / "chunks" / "01" / "papers.jsonl")] == [WANTED]
     assert [paper["id"] for paper in statistics["without_text"]] == [UNCACHED]
     assert f"No main text, so not judged: {UNCACHED}" in stderr
 
@@ -183,7 +177,7 @@ def test_main_text_of_a_day_reads_the_papers_let_in_by_the_latest_run_that_judge
     result, _work = folders(stdout, "main-text")
     assert (code, calls, summary["from"]) == (0, [], finished)
     letting_in = [row["id"] for row in DAY if row["interest"] != "no"]
-    assert [paper["id"] for paper in read_rows(result / "papers.jsonl")] == letting_in
+    assert [paper["id"] for paper in rows_in(result / "papers.jsonl")] == letting_in
     assert [paper["id"] for paper in summary["main-text"]["statistics"]["without_text"]] == letting_in
 
 
@@ -222,15 +216,15 @@ def test_main_text_reads_the_version_abstract_judged_even_when_the_cache_holds_a
     code, stdout, _stderr, _calls = recall(tmp_path, FIRST | {"main-text/01": [SECOND]}, asked=[UNSURE, WANTED], command="run", arxiv=arxiv)
     result = Path(json.loads(stdout)["result"])
     assert (code, arxiv.requests) == (0, [])
-    assert {row["id"]: row["version"] for row in read_rows(result / "abstract" / "papers.jsonl")} == {UNSURE: 2, WANTED: 1}
-    assert {row["id"]: row["version"] for row in read_rows(result / "main-text" / "papers.jsonl")} == {UNSURE: 2, WANTED: 1}
+    assert {row["id"]: row["version"] for row in rows_in(result / "abstract" / "papers.jsonl")} == {UNSURE: 2, WANTED: 1}
+    assert {row["id"]: row["version"] for row in rows_in(result / "main-text" / "papers.jsonl")} == {UNSURE: 2, WANTED: 1}
 
 
 def test_main_text_refuses_an_abstract_run_that_did_not_record_the_version_it_judged(tmp_path):
     plan = {f"abstract/{number:02d}": [text(DAY[start : start + 6])] for number, start in enumerate(range(0, len(DAY), 6), 1)}
     _code, stdout, _stderr, _calls = recall(tmp_path, plan, asked=["2026-06-04"])
     papers = Path(json.loads(stdout)["result"]) / "abstract" / "papers.jsonl"
-    papers.write_text(text({name: value for name, value in row.items() if name != "version"} for row in read_rows(papers)))
+    papers.write_text(text({name: value for name, value in row.items() if name != "version"} for row in rows_in(papers)))
     code, _stdout, stderr, calls = recall(tmp_path, {}, asked=["2026-06-04"], command="main-text")
     assert (code, calls) == (1, [])
     assert f"the Abstract step of {papers.parent.parent} does not record which version of each paper it read" in stderr

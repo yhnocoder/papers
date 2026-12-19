@@ -6,7 +6,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from support.configs import written_config
-from support.edits import edited
+from support.edits import edited, files_in
 from support.running import NOW, run
 from support.served import CATALOG, CATALOG_SETTINGS, HTML, PAGE, PDF, PDFS, WATERMARK, Arxiv
 
@@ -21,8 +21,7 @@ def fetch(tmp_path, *arguments, arxiv=None, stdin="", config=None):
 
 
 def kept(run):
-    papers = run.home / ".cache" / "axv" / "papers"
-    return sorted(path.relative_to(papers).as_posix() for path in papers.rglob("*") if path.is_file())
+    return files_in(run.home / ".cache" / "axv" / "papers")
 
 
 def test_each_target_is_downloaded_into_the_cache_and_told_on_its_own_line(tmp_path):
@@ -151,9 +150,8 @@ def test_only_the_named_sources_are_asked(tmp_path):
 
 @pytest.mark.parametrize("names", ["html", "arxiv,ar5iv", ","])
 def test_a_source_that_does_not_exist_is_a_mistake_in_the_command(tmp_path, names, capsys):
-    with pytest.raises(SystemExit) as raised:
-        fetch(tmp_path, "2606.02755", "--source", names)
-    assert raised.value.code == 2
+    ran = fetch(tmp_path, "2606.02755", "--source", names)
+    assert ran.code == 2
     assert "names sources out of arxiv, pdf, separated by commas" in capsys.readouterr().err
 
 

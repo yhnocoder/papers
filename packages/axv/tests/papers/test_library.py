@@ -1,7 +1,7 @@
 import re
 
 import pytest
-from support.edits import edited
+from support.edits import edited, files_in
 from support.served import BROKEN_OFF_PAGE, BROKEN_OFF_PDF, HTML, NO_PAGE, PAGE, PDF, PDFS, WATERMARK, Arxiv
 
 from axv.papers.cache import Cache
@@ -20,17 +20,13 @@ def library(tmp_path, arxiv, sources=SOURCES):
     return Library(Cache(tmp_path), arxiv.get, sources)
 
 
-def kept_files(tmp_path):
-    return sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file())
-
-
 def test_a_page_that_breaks_off_is_kept_but_the_pdf_is_obtained(tmp_path):
     arxiv = Arxiv()
     got = library(tmp_path, arxiv).obtain(BROKEN_OFF, refresh=False)
     assert (got.copy.paper, got.source, got.cached) == (BROKEN_OFF, PDF_SOURCE, False)
     assert got.copy.path.read_bytes() == BROKEN_OFF_PDF
     assert arxiv.requests == [HTML + "2612.17333v1", PDFS + "2612.17333v1"]
-    assert kept_files(tmp_path) == ["2612.17333v1/arxiv.html", "2612.17333v1/arxiv.pdf"]
+    assert files_in(tmp_path) == ["2612.17333v1/arxiv.html", "2612.17333v1/arxiv.pdf"]
 
 
 def test_a_page_in_the_cache_that_breaks_off_is_not_requested_again_and_the_pdf_is_obtained_once(tmp_path):
@@ -73,7 +69,7 @@ def test_a_paper_that_arxiv_has_in_no_form_is_absent_and_nothing_is_kept(tmp_pat
     with pytest.raises(AbsentError, match=r"^arXiv does not offer 2606\.09999v3: it has no html of it and it has no pdf of it$"):
         library(tmp_path, arxiv).obtain(NOWHERE, refresh=False)
     assert arxiv.requests == [HTML + "2606.09999v3", PDFS + "2606.09999v3"]
-    assert kept_files(tmp_path) == []
+    assert files_in(tmp_path) == []
 
 
 @pytest.mark.parametrize("status", [403, 429, 503])
@@ -107,11 +103,11 @@ def test_no_answer_about_the_paper_is_a_trouble_and_the_next_source_is_not_asked
     ):
         library(tmp_path, arxiv).obtain(WITHOUT_PAGE, refresh=False)
     assert arxiv.requests == [HTML + "2606.02755v1"]
-    assert kept_files(tmp_path) == []
+    assert files_in(tmp_path) == []
 
 
 def test_a_trouble_with_the_pdf_after_a_missing_page_keeps_nothing(tmp_path):
     arxiv = Arxiv(**{PDFS + "2606.02755v1": 500})
     with pytest.raises(TroubleError):
         library(tmp_path, arxiv).obtain(WITHOUT_PAGE, refresh=False)
-    assert kept_files(tmp_path) == []
+    assert files_in(tmp_path) == []

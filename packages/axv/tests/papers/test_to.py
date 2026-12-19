@@ -3,7 +3,7 @@ import os
 from datetime import UTC, datetime
 
 from support.configs import written_config
-from support.edits import edited
+from support.edits import edited, files_in
 from support.running import run
 from support.served import CATALOG_SETTINGS, FOLDER, HTML, PAGE, PDF, PDFS, Arxiv
 
@@ -20,10 +20,6 @@ def to_md(tmp_path, *arguments, arxiv=None, stdin=""):
     for kept in (tmp_path / "home").rglob("arxiv.*"):
         os.utime(kept, (KEPT_AT.timestamp(), KEPT_AT.timestamp()))
     return ran
-
-
-def files_in(folder):
-    return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file())
 
 
 def test_each_paper_is_written_into_a_folder_named_by_its_version_with_what_was_done(tmp_path):

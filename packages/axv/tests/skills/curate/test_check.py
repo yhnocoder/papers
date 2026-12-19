@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from support.checking import checked
+from support.edits import rows_in
 
 from axv.pipeline.runtime.agents.skills import keep_skill, packaged_instructions, packaged_taste
 
@@ -46,7 +47,7 @@ def test_each_kind_of_broken_curate_output_is_named(tmp_path, role, change, comp
     chunk = tmp_path / "chunk"
     chunk.mkdir()
     shutil.copy(CURATE_CHUNKS / role / "papers.jsonl", chunk)
-    rows = [json.loads(line) for line in (CURATE_CHUNKS / role / "judged.jsonl").read_text().splitlines()]
+    rows = rows_in(CURATE_CHUNKS / role / "judged.jsonl")
     (chunk / "judged.jsonl").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in change(rows)))
     code, output = checked(kept, chunk)
     assert code == 1

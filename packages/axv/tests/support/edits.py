@@ -52,3 +52,7 @@ def strings_edited(value: Any, old: str, new: str, count: int = -1) -> Any:
     changed = editing(value)
     assert changed != value, f"{old!r} is in no string of the data it should change"
     return changed
+
+
+def files_in(folder: Path) -> list[str]:
+    return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file())

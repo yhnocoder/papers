@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from support.edits import strings_edited
+from support.edits import rows_in, strings_edited
 from support.programs import calls_of, faked
 from support.recalling import FIXTURES, ran_in, recall, text
 from support.running import Terminal, run
@@ -73,7 +73,7 @@ def translate(tmp_path, plan, *arguments):
 
 
 def rows_of(summary):
-    return {row["id"]: row for row in map(json.loads, Path(summary["translate"]["translations"]).read_text().splitlines())}
+    return {row["id"]: row for row in rows_in(Path(summary["translate"]["translations"]))}
 
 
 def commands_of(calls):
@@ -170,7 +170,7 @@ def test_axv_status_shows_a_translate_run_and_its_summary_names_each_pdf_and_eac
 
 def recorded_by_curate(origin, change):
     papers = origin / "curate" / "papers.jsonl"
-    papers.write_text(text(change(row) for row in map(json.loads, papers.read_text().splitlines())))
+    papers.write_text(text(change(row) for row in rows_in(papers)))
 
 
 def test_a_paper_is_translated_at_the_version_main_text_read_even_when_the_catalog_lists_a_later_one(tmp_path):

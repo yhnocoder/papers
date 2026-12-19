@@ -5,7 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 from support.configs import written_config
-from support.edits import edited, strings_edited
+from support.edits import edited, rows_in, strings_edited
 from support.recalling import agentrun_calls, fake_agentrun, ran_in, still_at_work, text
 from support.running import Terminal, plain_lines
 
@@ -35,10 +35,6 @@ LATEST_NOTES = {
     OTHER_FEATURED: READING_RUNS / "20261218T112856Z" / "reading" / "notes" / OTHER_FEATURED,
     "2612.17241": READING_RUNS / "20261217T143030Z" / "reading" / "notes" / "2612.17241",
 }
-
-
-def saved_rows(relative):
-    return [json.loads(line) for line in (SAVED / "data" / relative).read_text().splitlines()]
 
 
 def answers():
@@ -110,7 +106,7 @@ def test_an_edition_holds_every_paper_of_the_day_with_the_latest_note_of_each_an
     models = {call["chunk"]: call["argv"][call["argv"].index("--model") + 1] for call in calls}
     assert models == {"editing": "opus", "related": "sonnet", "abstracts-01": "haiku"}
     edition = edition_of(summary)
-    abstract_rows = saved_rows(f"recall/runs/date-{DAY}/20261217T023543Z/abstract/papers.jsonl")
+    abstract_rows = rows_in(SAVED / "data" / f"recall/runs/date-{DAY}/20261217T023543Z/abstract/papers.jsonl")
     assert [paper["basic"]["id"] for paper in edition["papers"]] == sorted(row["id"] for row in abstract_rows)
     assert (edition["schema"], edition["date"], edition["feedback_seq"]) == (1, DAY, 0)
     assert edition["sources"]["curate"] == ["20261217T031923Z-2"]
@@ -143,7 +139,7 @@ def test_an_edition_holds_every_paper_of_the_day_with_the_latest_note_of_each_an
     by_main_text, by_abstract = papers[OUT_BY_MAIN_TEXT], papers[OUT_BY_ABSTRACT]
     assert (by_main_text["tier"], by_main_text["related"], by_main_text["pipeline"]["main_text"]["tier"]) == ("out", None, "out")
     assert (by_abstract["tier"], by_abstract["pipeline"]["main_text"], by_abstract["pipeline"]["abstract"]["interest"]) == ("out", None, "no")
-    abstract_judged = {row["id"]: row for row in saved_rows(f"recall/runs/date-{DAY}/20261217T023543Z/abstract/judgments.jsonl")}
+    abstract_judged = {row["id"]: row for row in rows_in(SAVED / "data" / f"recall/runs/date-{DAY}/20261217T023543Z/abstract/judgments.jsonl")}
     assert by_abstract["out"]["summary"] == abstract_judged[OUT_BY_ABSTRACT]["summary"]
     assert by_abstract["basic"]["authors"] == next(row["authors"] for row in abstract_rows if row["id"] == OUT_BY_ABSTRACT)
     assert featured["basic"]["authors"] == "Daniel Scalena, Leon Engländer, Sarra Habchi, Patrick Lewis, Ahmet Üstün, Sophia Althammer"
@@ -154,7 +150,7 @@ def test_an_edition_holds_every_paper_of_the_day_with_the_latest_note_of_each_an
         term["id"]
         for run in READING_RUNS.iterdir()
         if run.name != "20261217T135200Z"
-        for row in saved_rows(f"reading/runs/date-{DAY}/{run.name}/reading/notes.jsonl")
+        for row in rows_in(SAVED / "data" / f"reading/runs/date-{DAY}/{run.name}/reading/notes.jsonl")
         for term in row["terms"]
     }
     assert set(edition["terms"]) == coined
@@ -183,11 +179,11 @@ def test_each_agent_reads_only_its_own_instructions_and_the_guides_are_written_f
         "featured": [FEATURED, OTHER_FEATURED],
         "interested": sorted(NOTED),
     }
-    main_text = {row["id"]: row for row in saved_rows(f"recall/runs/date-{DAY}/20261217T031336Z/main-text/judgments.jsonl")}
+    main_text = {row["id"]: row for row in rows_in(SAVED / "data" / f"recall/runs/date-{DAY}/20261217T031336Z/main-text/judgments.jsonl")}
     listing = (chunks / "editing" / "papers.md").read_text()
     assert all(main_text[paper]["summary"] not in listing for paper in noted)
     related = json.loads((chunks / "related" / "papers.jsonl").read_text())
-    abstracts = {row["id"]: row["abstract"] for row in saved_rows(f"recall/runs/date-{DAY}/20261217T023543Z/abstract/papers.jsonl")}
+    abstracts = {row["id"]: row["abstract"] for row in rows_in(SAVED / "data" / f"recall/runs/date-{DAY}/20261217T023543Z/abstract/papers.jsonl")}
     assert [paper["id"] for paper in related["papers"]] == list(RELATED)
     listing = (chunks / "related" / "papers.md").read_text()
     assert all(main_text[paper]["summary"] in listing and " ".join(abstracts[paper].split()) in listing for paper in RELATED)
@@ -204,11 +200,11 @@ def test_on_a_terminal_compose_sums_up_the_guides_abstracts_terms_and_edition_of
         term["id"]
         for reading in READING_RUNS.iterdir()
         if reading.name != "20261217T135200Z"
-        for row in saved_rows(f"reading/runs/date-{DAY}/{reading.name}/reading/notes.jsonl")
+        for row in rows_in(SAVED / "data" / f"reading/runs/date-{DAY}/{reading.name}/reading/notes.jsonl")
         for term in row["terms"]
     }
-    curated = Counter(row["tier"] for row in saved_rows(f"curate/runs/date-{DAY}/20261217T031923Z-2/curate/tiers.jsonl") if row["tier"] != "out")
-    day = saved_rows(f"recall/runs/date-{DAY}/20261217T023543Z/abstract/papers.jsonl")
+    curated = Counter(row["tier"] for row in rows_in(SAVED / "data" / f"curate/runs/date-{DAY}/20261217T031923Z-2/curate/tiers.jsonl") if row["tier"] != "out")
+    day = rows_in(SAVED / "data" / f"recall/runs/date-{DAY}/20261217T023543Z/abstract/papers.jsonl")
     tiers = f"{curated['featured']} Featured, {curated['interested']} Interested, {curated['related']} Related, {len(day) - curated.total()} Out"
     assert ran.code == 0
     assert not ran.stdout.lstrip().startswith("{")
@@ -342,14 +338,14 @@ def test_feedback_that_moves_only_a_related_paper_asks_only_the_agent_of_the_rel
 def test_an_edition_is_refused_when_the_translation_is_of_another_version_than_the_edition_shows(tmp_path):
     laid_out(tmp_path)
     kept = tmp_path / "data" / "translate" / "runs" / f"date-{DAY}" / "20261218T114304Z" / "translate" / "translations.jsonl"
-    kept.write_text(text(row | {"version": 2} for row in map(json.loads, kept.read_text().splitlines())))
+    kept.write_text(text(row | {"version": 2} for row in rows_in(kept)))
     code, _stdout, stderr, _calls = compose(tmp_path, first_plan())
     assert code == 1
     assert f"{FEATURED} is marked as translated, but translate translated v2 and the edition has v1" in stderr
 
 
 def test_a_new_term_that_means_a_glossary_term_takes_its_id_in_the_notes_and_the_glossary_keeps_its_definition(tmp_path):
-    earlier = saved_rows(f"reading/runs/date-{DAY}/20261218T112856Z/reading/notes.jsonl")[0]["terms"]
+    earlier = rows_in(SAVED / "data" / f"reading/runs/date-{DAY}/20261218T112856Z/reading/notes.jsonl")[0]["terms"]
     known = {"id": "on-policy-self-distillation", **KNOWN_OPSD}
     cached = laid_out(tmp_path, [known])
     same = [{"terms": ["on-policy-self-distillation", "opsd"], "keep": "on-policy-self-distillation", "better": "opsd"}]
@@ -376,7 +372,7 @@ def test_a_new_term_that_means_a_glossary_term_takes_its_id_in_the_notes_and_the
 def test_an_edition_is_refused_when_a_note_marks_a_term_the_glossary_does_not_hold(tmp_path):
     laid_out(tmp_path)
     older = tmp_path / "data" / "reading" / "runs" / f"date-{DAY}" / "20261217T143030Z"
-    rows = [row for row in map(json.loads, (older / "reading" / "notes.jsonl").read_text().splitlines()) if row["id"] != "2612.17241"]
+    rows = [row for row in rows_in(older / "reading" / "notes.jsonl") if row["id"] != "2612.17241"]
     (older / "reading" / "notes.jsonl").write_text(text(rows))
     code, _stdout, stderr, _calls = compose(tmp_path, first_plan())
     assert code == 1
@@ -388,7 +384,7 @@ def test_a_day_whose_recall_steps_did_not_record_the_version_they_read_is_refuse
     recall = tmp_path / "data" / "recall" / "runs" / f"date-{DAY}"
     for step, run, command in (("main-text", "20261217T031336Z", "axv recall main-text"), ("abstract", "20261217T023543Z", "axv recall run")):
         papers = recall / run / step / "papers.jsonl"
-        papers.write_text(text({name: value for name, value in row.items() if name != "version"} for row in map(json.loads, papers.read_text().splitlines())))
+        papers.write_text(text({name: value for name, value in row.items() if name != "version"} for row in rows_in(papers)))
         code, _stdout, stderr, calls = compose(tmp_path, {})
         assert (code, calls) == (1, [])
         assert f"step of {recall / run} does not record which version of each paper it read" in stderr

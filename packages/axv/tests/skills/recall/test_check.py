@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from support.checking import checked
-from support.edits import edited
+from support.edits import edited, rows_in
 
 from axv.pipeline.runtime.agents.skills import keep_skill, packaged_instructions, packaged_taste
 
@@ -18,10 +18,6 @@ def skill(tmp_path_factory):
     kept = tmp_path_factory.mktemp("kept") / "skill"
     keep_skill(RECALL, ABSTRACT, kept, packaged_taste(RECALL), packaged_instructions(RECALL, ABSTRACT))
     return kept
-
-
-def judged_rows():
-    return [json.loads(line) for line in (CHUNK / "judged.jsonl").read_text().splitlines()]
 
 
 def chunk_with(tmp_path, rows):
@@ -62,7 +58,7 @@ def sharing_a_draft(rows):
     ],
 )
 def test_each_kind_of_broken_output_is_named(skill, tmp_path, broken, complaint):
-    code, output = checked(skill, chunk_with(tmp_path, broken(judged_rows())))
+    code, output = checked(skill, chunk_with(tmp_path, broken(rows_in(CHUNK / "judged.jsonl"))))
     assert code == 1
     assert complaint in output
 
@@ -100,7 +96,7 @@ def main_text_skill(tmp_path_factory):
 
 def main_text_chunk_with(tmp_path, change, chunk=MAIN_TEXT_CHUNK):
     shutil.copy(chunk / "papers.jsonl", tmp_path)
-    rows = [json.loads(line) for line in (chunk / "judged.jsonl").read_text().splitlines()]
+    rows = rows_in(chunk / "judged.jsonl")
     (tmp_path / "judged.jsonl").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in change(rows)))
     return tmp_path
 

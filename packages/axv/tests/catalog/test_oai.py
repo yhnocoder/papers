@@ -45,7 +45,7 @@ def test_versions_are_ordered_by_number_whatever_order_they_come_in():
 
 
 def test_records_out_of_scope_are_counted_but_not_kept():
-    early = edited(edited(FIRST, "02 Jun 2026", "30 Dec 2025"), "Tue", "Tue")
+    early = edited(FIRST, "02 Jun 2026", "30 Dec 2025")
     read = read_page(page(record(), record("2606.01235", categories="math.OC"), record("2512.00001", versions=early), record("2606.01236", versions="")), SCOPE)
     assert (read.seen, [kept.id for kept in read.records], read.invalid) == (4, ["2606.01234"], {})
 

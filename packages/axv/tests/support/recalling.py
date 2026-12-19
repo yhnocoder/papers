@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from support.configs import written_config
+from support.edits import rows_in
 from support.programs import calls_of, faked
 from support.running import run
 from support.served import Arxiv
@@ -28,7 +29,7 @@ def still_at_work(work):
 
 
 def rows():
-    return [json.loads(line) for line in (FIXTURES / "chunk" / "judged.jsonl").read_text().splitlines()]
+    return rows_in(FIXTURES / "chunk" / "judged.jsonl")
 
 
 def text(judged):
@@ -77,7 +78,7 @@ def result_of(tmp_path, name=RUN):
 
 
 def judged_ids(run, step="abstract"):
-    return [row["id"] for row in map(json.loads, (run / step / "judgments.jsonl").read_text().splitlines())]
+    return [row["id"] for row in rows_in(run / step / "judgments.jsonl")]
 
 
 def cached(tmp_path, *names):

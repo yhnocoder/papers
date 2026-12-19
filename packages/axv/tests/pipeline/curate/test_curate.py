@@ -3,7 +3,7 @@ import re
 import shutil
 from pathlib import Path
 
-from support.edits import rows_changed
+from support.edits import rows_changed, rows_in
 from support.recalling import FIXTURES, cached_at_catalog_version, ran_in, recall, text
 from support.running import Terminal, plain
 from support.served import Arxiv
@@ -18,6 +18,7 @@ from support.upstream import (
     SECOND_STEP,
     UNSURE,
     WANTED,
+    judged_run_through_main_text,
     judged_through_main_text,
 )
 
@@ -31,12 +32,9 @@ def curate(tmp_path, plan, *arguments, arxiv=None):
     return recall(tmp_path, {f"curate/{role}": answers for role, answers in plan.items()}, *arguments, asked=[UNSURE, WANTED], command="curate", arxiv=arxiv)
 
 
-def rows_of(path):
-    return [json.loads(line) for line in path.read_text().splitlines()]
-
-
 def test_the_candidates_and_the_other_interested_papers_go_to_two_agents_at_once_with_the_main_texts_that_main_text_read(tmp_path):
-    origin = judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
+    main_text = judged_run_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
+    origin = main_text.result
     shutil.rmtree(tmp_path / "home" / ".cache" / "axv" / "papers")
     arxiv = Arxiv()
     code, stdout, _stderr, calls = curate(tmp_path, {"review": [text([PROMOTED])], "pick": [text([KEPT])]}, arxiv=arxiv)
@@ -49,7 +47,7 @@ def test_the_candidates_and_the_other_interested_papers_go_to_two_agents_at_once
     assert not [name for name in files["review"] if UNSURE in name]
     assert f"papers/{UNSURE}/paper.md" in files["pick"]
     assert not [name for name in files["pick"] if WANTED in name]
-    read_before = Path(str(origin).replace("/runs/", "/work/")) / "main-text" / "chunks" / "01" / "papers" / WANTED / "paper.md"
+    read_before = main_text.work / "main-text" / "chunks" / "01" / "papers" / WANTED / "paper.md"
     assert (work / "review" / "papers" / WANTED / "paper.md").read_bytes() == read_before.read_bytes()
     for call in calls:
         argv = call["argv"]
@@ -88,7 +86,7 @@ def test_a_paper_that_curate_does_not_make_featured_keeps_the_tier_and_reason_of
     (tmp_path / "cases.txt").write_text(f"{WANTED} interested\n{UNSURE} interested+\n")
     code, stdout, _stderr, _calls = curate(tmp_path, {"review": [text([KEPT_BY_REVIEW])], "pick": [text([KEPT])]}, "--expect", "cases.txt")
     summary = json.loads(stdout)
-    tiers = {row["id"]: (row["tier"], row["reason"], row["decided_by"], row["why"]) for row in rows_of(Path(summary["curate"]["tiers"]))}
+    tiers = {row["id"]: (row["tier"], row["reason"], row["decided_by"], row["why"]) for row in rows_in(Path(summary["curate"]["tiers"]))}
     assert code == 0
     assert tiers == {
         WANTED: ("interested", CANDIDATE["reason"], "review", KEPT_BY_REVIEW["why"]),
@@ -125,17 +123,17 @@ def test_papers_whose_agent_failed_get_no_final_tier_until_the_run_goes_on(tmp_p
     code, stdout, stderr, _calls = curate(tmp_path, {"review": [broken, broken], "pick": [text([KEPT])]})
     summary = json.loads(stdout)
     assert code == 3
-    assert [row["id"] for row in rows_of(Path(summary["curate"]["tiers"]))] == [UNSURE]
+    assert [row["id"] for row in rows_in(Path(summary["curate"]["tiers"]))] == [UNSURE]
     assert summary["curate"]["unjudged_papers"] == [WANTED]
     assert f"--resume {summary['run']}" in stderr
     code, stdout, _stderr, calls = curate(tmp_path, {"review": [text([PROMOTED])]}, "--resume", summary["run"])
     assert (code, [call["chunk"] for call in calls]) == (0, ["review"])
-    assert {row["id"]: row["tier"] for row in rows_of(Path(json.loads(stdout)["curate"]["tiers"]))} == {UNSURE: "interested", WANTED: "featured"}
+    assert {row["id"]: row["tier"] for row in rows_in(Path(json.loads(stdout)["curate"]["tiers"]))} == {UNSURE: "interested", WANTED: "featured"}
 
 
 def test_a_main_text_step_whose_texts_are_gone_or_that_gave_no_tiers_is_refused_before_any_agent(tmp_path):
-    origin = judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
-    judgments = origin / "main-text" / "judgments.jsonl"
+    main_text = judged_run_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
+    judgments = main_text.result / "main-text" / "judgments.jsonl"
     tiered = judgments.read_text()
     rows_changed(
         judgments,
@@ -149,7 +147,7 @@ def test_a_main_text_step_whose_texts_are_gone_or_that_gave_no_tiers_is_refused_
     assert (code, calls) == (1, [])
     assert "judged before it gave tiers" in stderr
     judgments.write_text(tiered)
-    shutil.rmtree(Path(str(origin).replace("/runs/", "/work/")) / "main-text" / "chunks")
+    shutil.rmtree(main_text.work / "main-text" / "chunks")
     code, _stdout, stderr, calls = curate(tmp_path, {})
     assert (code, calls) == (1, [])
     assert "the main texts that Main text read are gone" in stderr
@@ -167,7 +165,7 @@ def test_a_day_with_nothing_interested_starts_no_agent_and_every_paper_keeps_the
     code, stdout, _stderr, calls = curate(tmp_path, {})
     summary = json.loads(stdout)
     assert (code, calls, summary["complete"]) == (0, [], True)
-    assert {row["id"]: row["tier"] for row in rows_of(Path(summary["curate"]["tiers"]))} == {UNSURE: "out", WANTED: "related"}
+    assert {row["id"]: row["tier"] for row in rows_in(Path(summary["curate"]["tiers"]))} == {UNSURE: "out", WANTED: "related"}
 
 
 def test_many_candidates_are_reviewed_in_several_chunks_at_once_and_each_keeps_the_review_rules(tmp_path):
@@ -182,7 +180,7 @@ def test_many_candidates_are_reviewed_in_several_chunks_at_once_and_each_keeps_t
     assert rules[0].startswith("# Curate · 复判")
     shared = [(work / chunk / ".skills" / "curate" / "taste.md").read_text() for chunk in ("review-1", "review-2")]
     assert shared == [CURATE_TASTE.read_text()] * 2
-    tiers = {row["id"]: (row["tier"], row["decided_by"]) for row in rows_of(Path(summary["result"]) / "curate" / "tiers.jsonl")}
+    tiers = {row["id"]: (row["tier"], row["decided_by"]) for row in rows_in(Path(summary["result"]) / "curate" / "tiers.jsonl")}
     assert tiers == {UNSURE: ("interested", "review"), WANTED: ("featured", "review")}
     counts = summary["curate"]["statistics"]["counts"]
     assert (counts["candidates"], counts["featured_by_review"]) == (2, 1)
@@ -196,12 +194,12 @@ def test_only_interested_papers_enter_curate_even_when_an_earlier_main_text_mark
     code, stdout, _stderr, calls = curate(tmp_path, {"pick": [text([KEPT])]})
     summary = json.loads(stdout)
     assert (code, [call["chunk"] for call in calls]) == (0, ["pick"])
-    assert {row["id"]: row["tier"] for row in rows_of(Path(summary["curate"]["tiers"]))} == {UNSURE: "interested", WANTED: "related"}
+    assert {row["id"]: row["tier"] for row in rows_in(Path(summary["curate"]["tiers"]))} == {UNSURE: "interested", WANTED: "related"}
     assert summary["curate"]["statistics"]["counts"]["candidates"] == 0
 
 
 def test_papers_that_abstract_filtered_out_are_skipped_with_a_word_and_a_paper_without_a_main_text_is_refused_by_name(tmp_path):
-    day = {row["id"]: row for row in map(json.loads, (FIXTURES / "batch-2026-06-04.judged.jsonl").read_text().splitlines())}
+    day = {row["id"]: row for row in rows_in(FIXTURES / "batch-2026-06-04.judged.jsonl")}
     without_text, filtered = "2606.05489", "2606.06201"
     asked = [UNSURE, WANTED, without_text, filtered]
     cached_at_catalog_version(tmp_path, UNSURE, WANTED)
@@ -216,7 +214,7 @@ def test_papers_that_abstract_filtered_out_are_skipped_with_a_word_and_a_paper_w
     code, stdout, stderr, calls = recall(tmp_path, plan, "--from", origin, asked=[UNSURE, WANTED, filtered], command="curate")
     assert (code, sorted(call["chunk"] for call in calls)) == (0, ["pick", "review"])
     assert f"Skipped, because Abstract filtered them out and so they are not in scope: {filtered} (field)" in stderr
-    assert [row["id"] for row in rows_of(Path(json.loads(stdout)["curate"]["tiers"]))] == [UNSURE, WANTED]
+    assert [row["id"] for row in rows_in(Path(json.loads(stdout)["curate"]["tiers"]))] == [UNSURE, WANTED]
     code, _stdout, stderr, calls = recall(tmp_path, {}, "--from", origin, asked=asked, command="curate")
     assert (code, calls) == (1, [])
     assert f"did not judge 1 of the papers asked: {without_text} had no main text (" in stderr

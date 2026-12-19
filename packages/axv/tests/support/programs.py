@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from support.boundary import watch
+from support.edits import rows_in
 
 FAKES = Path(__file__).parent / "fakes"
 TESTS = Path(__file__).parents[1]
@@ -24,4 +25,4 @@ def faked(programs: Path, name: str, plan: dict[str, list[Any]]) -> Path:
 
 
 def calls_of(programs: Path, name: str) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in (programs / f"{name}.calls.jsonl").read_text().splitlines()]
+    return rows_in(programs / f"{name}.calls.jsonl")

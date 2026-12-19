@@ -61,7 +61,7 @@ def environment(folder: Path, home: Path, *, site: Site | None = None, programs:
 
 @dataclass(frozen=True)
 class Ran:
-    code: int
+    code: int | str | None
     stdout: str
     stderr: str
     folder: Path
@@ -78,6 +78,9 @@ class Ran:
 def run(arguments: Sequence[str], folder: Path, home: Path, *, site: Site | None = None, stdout: io.StringIO | None = None, **given) -> Ran:
     shown, said, pauses = stdout or io.StringIO(), io.StringIO(), []
     given.setdefault("pause", pauses.append)
-    code = main(list(arguments), environment(folder, home, site=site, stdout=shown, stderr=said, **given))
+    try:
+        code = main(list(arguments), environment(folder, home, site=site, stdout=shown, stderr=said, **given))
+    except SystemExit as stopped:
+        code = stopped.code
     requests, allowed = (site.requests, site.allowed) if site is not None else ([], {})
     return Ran(code, shown.getvalue(), said.getvalue(), folder, home, requests, allowed, pauses)

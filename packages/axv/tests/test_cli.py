@@ -8,6 +8,7 @@ import pyarrow.parquet as pq
 import pytest
 from support import oai_pages, running
 from support.configs import merged, written_config
+from support.edits import files_in
 from support.running import NOW
 
 from axv.cli import main, parser
@@ -195,9 +196,8 @@ def test_list_of_a_day_without_papers_is_empty_and_succeeds(tmp_path):
 
 @pytest.mark.parametrize("arguments", [["--date", "June 4"], [], ["--date", "2026-06-04", "--kind", "old"]])
 def test_list_needs_a_date_and_a_known_kind(tmp_path, arguments, capsys):
-    with pytest.raises(SystemExit) as raised:
-        run(tmp_path, ["catalog", "list", "--dir", "built", *arguments], [])
-    assert raised.value.code == 2
+    ran = run(tmp_path, ["catalog", "list", "--dir", "built", *arguments], [])
+    assert ran.code == 2
     assert "usage: axv catalog list" in capsys.readouterr().err
 
 
@@ -375,9 +375,8 @@ def commands_under(command_parser, words=()):
 
 @pytest.mark.parametrize("words", list(commands_under(parser())), ids=lambda words: " ".join(["axv", *words]))
 def test_the_help_of_every_command_is_shown(tmp_path, words, capsys):
-    with pytest.raises(SystemExit) as raised:
-        main([*words, "--help"], running.environment(tmp_path, tmp_path / "home"))
-    assert raised.value.code == 0
+    ran = running.run([*words, "--help"], tmp_path, tmp_path / "home")
+    assert ran.code == 0
     assert capsys.readouterr().out.startswith(f"usage: {' '.join(['axv', *words])} ")
 
 
@@ -399,9 +398,8 @@ def test_the_catalog_is_read_without_any_optional_package(tmp_path):
     ],
 )
 def test_incomplete_commands_are_usage_errors(tmp_path, arguments, capsys):
-    with pytest.raises(SystemExit) as raised:
-        run(tmp_path, arguments, [])
-    assert raised.value.code == 2
+    ran = run(tmp_path, arguments, [])
+    assert ran.code == 2
     assert "usage: axv" in capsys.readouterr().err
 
 
@@ -440,7 +438,7 @@ def test_pull_downloads_the_whole_catalog_into_an_empty_folder(tmp_path):
         "files": [str(copy / name) for name in [*names, "state.json"]],
         "latest_datestamp": "2026-12-15",
     }
-    assert sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*") if path.is_file()) == [*names, "state.json"]
+    assert files_in(copy) == [*names, "state.json"]
     assert all((copy / name).read_bytes() == (remote / name).read_bytes() for name in names)
     assert json.loads((copy / "state.json").read_text()) == json.loads((remote / "state.json").read_text())
     assert run(tmp_path, ["catalog", "sql", "--dir", "copy", "--format", "csv", "select count(*) as rows from catalog"]).stdout == "rows\n2\n"
@@ -469,7 +467,7 @@ def test_pull_of_a_remote_without_a_state_downloads_the_data_files_and_writes_no
     names = ["data/base-2026-06-04.parquet", "data/daily/2026-12-14-1.parquet"]
     assert (ran.code, ran.stderr) == (0, "")
     assert json.loads(ran.stdout)["files"] == [str(copy / name) for name in names]
-    assert sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*") if path.is_file()) == names
+    assert files_in(copy) == names
 
 
 def test_pull_dry_run_names_the_files_and_downloads_nothing(tmp_path):
@@ -550,7 +548,7 @@ def test_harvest_remote_reads_and_writes_the_bucket_and_nothing_local(tmp_path):
     assert [row["id"] for row in pq.read_table(remote / "data" / "daily" / "2026-12-14-2.parquet").to_pylist()] == ["2612.20002"]
     assert json.loads((remote / "state.json").read_text())["last_run"]["detail"] == summary
     assert sorted(path.name for path in ran.folder.iterdir()) == ["snapshot.json"]
-    assert [path.relative_to(tmp_path / "home").as_posix() for path in (tmp_path / "home").rglob("*") if path.is_file()] == [".cache/axv/pacing.json"]
+    assert files_in(tmp_path / "home") == [".cache/axv/pacing.json"]
 
 
 def test_harvest_remote_without_anything_new_writes_only_the_state(tmp_path):
@@ -584,9 +582,8 @@ def test_harvest_remote_needs_a_catalog_in_the_bucket_and_the_way_to_reach_it(tm
 
 
 def test_harvest_reads_either_a_folder_or_the_bucket(tmp_path, capsys):
-    with pytest.raises(SystemExit) as raised:
-        run(tmp_path, ["catalog", "harvest", "--remote", "--dir", "built"])
-    assert raised.value.code == 2
+    ran = run(tmp_path, ["catalog", "harvest", "--remote", "--dir", "built"])
+    assert ran.code == 2
     assert "not allowed with argument" in capsys.readouterr().err
 
 
@@ -613,7 +610,7 @@ def test_push_uploads_the_whole_catalog_to_a_bucket_that_holds_none(tmp_path):
         "dry_run": False,
         "files": [f"papers/v2026-12-14/{name}" for name in [*names, "state.json"]],
     }
-    assert sorted(path.relative_to(remote).as_posix() for path in remote.rglob("*") if path.is_file()) == [*names, "state.json"]
+    assert files_in(remote) == [*names, "state.json"]
     assert all((remote / name).read_bytes() == (built / name).read_bytes() for name in [*names, "state.json"])
 
 

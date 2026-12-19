@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 from support.configs import merged, written_config
-from support.edits import edited
+from support.edits import edited, rows_in
 from support.programs import FAKES
 from support.recalling import (
     AGENT_LOGS,
@@ -203,7 +203,7 @@ def test_an_agentrun_that_cannot_be_started_stops_the_run_at_once_and_a_resume_g
 
 
 def test_the_tokens_and_cost_of_each_session_are_summed(tmp_path):
-    first, second = (json.loads(line) for line in (AGENT_LOGS / "end-events.jsonl").read_text().splitlines())
+    first, second = rows_in(AGENT_LOGS / "end-events.jsonl")
     _code, stdout, _stderr, _calls = recall(tmp_path, {"01": [{"judged": GOOD_FIRST, "end": first}], "02": [{"judged": GOOD_SECOND, "end": second}]})
     summary = json.loads(stdout)
     assert summary["abstract"]["usage_by_chunk"]["01"]["output_tokens"] == first["usage"]["output_tokens"]
