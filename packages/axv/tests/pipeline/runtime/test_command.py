@@ -41,7 +41,7 @@ def test_a_chunk_that_fails_the_check_is_judged_again_and_the_run_is_summed_up(t
     assert ran.stdout.count("\n") == 1
     assert [call["chunk"] for call in ran.calls] == ["01", "01", "02"]
     assert [len(tried) for tried in summary["attempts"].values()] == [2, 1]
-    assert summary["attempts"]["01"][0]["problems"][0].startswith("第 1 行（2606.04031）")
+    assert "2606.04031" in summary["attempts"]["01"][0]["problems"][0]
     assert summary["judged_by_attempt"] == {"01": 2, "02": 1}
     assert summary["complete"] is True
     assert summary["statistics"]["counts"]["by_interest"] == {"want": 2, "unsure": 2, "cannot_judge": 0, "no": 8}

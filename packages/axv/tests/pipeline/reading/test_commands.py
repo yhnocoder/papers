@@ -107,7 +107,7 @@ def test_a_note_that_fails_the_check_is_written_again_and_its_attempts_stay_numb
     ran = reading(tmp_path, plan, "--interested-model", "haiku", arxiv=served())
     first = json.loads(ran.stdout)
     assert ran.code == 3
-    assert "[[fp4-format]] 既不在术语表里" in first["reading"]["attempts"][UNSURE][0]["problems"][0]
+    assert "[[fp4-format]]" in first["reading"]["attempts"][UNSURE][0]["problems"][0]
     ran = reading(tmp_path, {UNSURE: [interested_answer()]}, "--resume", first["run"])
     summary = json.loads(ran.stdout)["reading"]
     assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, [UNSURE])

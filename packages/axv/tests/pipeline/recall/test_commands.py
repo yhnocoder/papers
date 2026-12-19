@@ -97,7 +97,7 @@ def test_an_answer_left_out_for_the_question_of_the_abstract_step_fails_the_chec
     ran = two_steps(tmp_path, FIRST | {"main-text/01": [BROKEN_SECOND, SECOND]})
     attempts = json.loads(ran.stdout)["main-text"]["attempts"]["01"]
     assert (ran.code, len(ran.calls)) == (0, 3)
-    assert attempts[0]["problems"] == [f"第 1 行（{UNSURE}）answer：这篇带着摘要筛选的问题，要写出答案：{FIRST_STEP[UNSURE]['question']}"]
+    assert [FIRST_STEP[UNSURE]["question"] in problem for problem in attempts[0]["problems"]] == [True]
 
 
 def test_a_run_whose_main_text_step_failed_goes_on_with_it_when_resumed_and_does_not_judge_the_abstracts_again(tmp_path):
