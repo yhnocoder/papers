@@ -41,9 +41,9 @@ def judge_through_main_text(folder, abstract_rows, main_text_rows):
     asked = [row["id"] for row in abstract_rows]
     cached_at_catalog_version(folder, *asked)
     plan = {"abstract/01": [text(abstract_rows)], "main-text/01": [text(main_text_rows)]}
-    code, stdout, _stderr, _calls = recall(folder, plan, asked=asked, command="run")
-    assert code == 0
-    summary = json.loads(stdout)
+    ran = recall(folder, plan, asked=asked, command="run")
+    assert ran.code == 0
+    summary = json.loads(ran.stdout)
     return {"result": summary["result"], "work": summary["work"]}
 
 
@@ -65,9 +65,9 @@ def judged_through_main_text(tmp_path, rows):
 def curate_after_main_text(folder, main_text_rows, reviewed, picked):
     judged_through_main_text(folder, main_text_rows)
     answers = {"curate/review": [text(reviewed)], "curate/pick": [text(picked)]}
-    code, stdout, _stderr, _calls = recall(folder, answers, asked=[UNSURE, WANTED], command="curate")
-    assert code == 0
-    return json.loads(stdout)["result"]
+    ran = recall(folder, answers, asked=[UNSURE, WANTED], command="curate")
+    assert ran.code == 0
+    return json.loads(ran.stdout)["result"]
 
 
 def curated(tmp_path):

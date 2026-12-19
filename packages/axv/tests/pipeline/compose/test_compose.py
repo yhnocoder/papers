@@ -2,6 +2,7 @@ import hashlib
 import json
 import shutil
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 from support.configs import written_config
@@ -77,7 +78,7 @@ def laid_out(tmp_path, glossary=None):
 def compose(tmp_path, plan, *arguments):
     fake_agentrun(tmp_path, plan)
     ran = ran_in(tmp_path, "compose", DAY, "--concurrency", "1", *arguments)
-    return ran.code, ran.stdout, ran.stderr, agentrun_calls(tmp_path)
+    return replace(ran, calls=agentrun_calls(tmp_path))
 
 
 def edition_of(summary):
@@ -95,9 +96,9 @@ def first_plan(editing=None):
 
 def first_run(tmp_path):
     plan = first_plan()
-    code, stdout, _stderr, calls = compose(tmp_path, plan)
-    assert code == 0
-    return json.loads(stdout), calls
+    ran = compose(tmp_path, plan)
+    assert ran.code == 0
+    return json.loads(ran.stdout), ran.calls
 
 
 def test_an_edition_holds_every_paper_of_the_day_with_the_latest_note_of_each_and_its_figures_as_png(tmp_path):
@@ -221,19 +222,19 @@ def test_on_a_terminal_compose_sums_up_the_guides_abstracts_terms_and_edition_of
 def test_a_second_run_with_the_same_papers_asks_no_agent_and_keeps_the_guides_and_abstracts_of_the_first(tmp_path):
     laid_out(tmp_path)
     first, _calls = first_run(tmp_path)
-    code, stdout, _stderr, calls = compose(tmp_path, {})
-    second = json.loads(stdout)
-    assert (code, calls) == (0, [])
+    ran = compose(tmp_path, {})
+    second = json.loads(ran.stdout)
+    assert (ran.code, ran.calls) == (0, [])
     assert edition_of(second)["guides"] == edition_of(first)["guides"]
     assert papers_of(edition_of(second))[RELATED[0]]["related"]["abstract_zh"] == papers_of(edition_of(first))[RELATED[0]]["related"]["abstract_zh"]
     assert edition_of(second)["sources"]["compose"] == sorted([first["run"], second["run"]])
-    code, _stdout, _stderr, calls = compose(tmp_path, {"compose/related": [related_answer()]}, "--rewrite", "related")
-    assert code == 0
-    assert [call["chunk"] for call in calls] == ["related"]
-    code, _stdout, _stderr, calls = compose(tmp_path, {"compose/editing": [editing_answer(("interested",))]}, "--rewrite", "interested")
-    assert code == 0
-    assert [call["chunk"] for call in calls] == ["editing"]
-    asked = json.loads((Path(json.loads(_stdout)["work"]) / "compose" / "chunks" / "editing" / "papers.jsonl").read_text())
+    ran = compose(tmp_path, {"compose/related": [related_answer()]}, "--rewrite", "related")
+    assert ran.code == 0
+    assert [call["chunk"] for call in ran.calls] == ["related"]
+    ran = compose(tmp_path, {"compose/editing": [editing_answer(("interested",))]}, "--rewrite", "interested")
+    assert ran.code == 0
+    assert [call["chunk"] for call in ran.calls] == ["editing"]
+    asked = json.loads((Path(json.loads(ran.stdout)["work"]) / "compose" / "chunks" / "editing" / "papers.jsonl").read_text())
     assert list(asked["guides"]) == ["interested"]
 
 
@@ -244,12 +245,12 @@ def figure_of(summary, paper, tier, name):
 def test_a_resumed_run_asks_again_only_the_agent_that_did_not_finish_and_then_puts_the_edition_together(tmp_path):
     laid_out(tmp_path)
     unfinished = abstracts_answer(RELATED[1:])
-    code, stdout, _stderr, _calls = compose(tmp_path, first_plan() | {"compose/abstracts-01": [unfinished, unfinished]})
-    first = json.loads(stdout)
-    assert (code, (Path(first["result"]) / "edition").exists()) == (3, False)
-    code, stdout, _stderr, calls = compose(tmp_path, {"compose/abstracts-01": [abstracts_answer()]}, "--resume", first["run"])
-    resumed = json.loads(stdout)
-    assert (code, [call["chunk"] for call in calls], resumed["result"]) == (0, ["abstracts-01"], first["result"])
+    ran = compose(tmp_path, first_plan() | {"compose/abstracts-01": [unfinished, unfinished]})
+    first = json.loads(ran.stdout)
+    assert (ran.code, (Path(first["result"]) / "edition").exists()) == (3, False)
+    ran = compose(tmp_path, {"compose/abstracts-01": [abstracts_answer()]}, "--resume", first["run"])
+    resumed = json.loads(ran.stdout)
+    assert (ran.code, [call["chunk"] for call in ran.calls], resumed["result"]) == (0, ["abstracts-01"], first["result"])
     translated = {row["id"]: row["abstract_zh"] for row in map(json.loads, abstracts_answer().splitlines())}
     assert {paper: papers_of(edition_of(resumed))[paper]["related"]["abstract_zh"] for paper in RELATED} == translated
     guides, _abstracts = answers()
@@ -259,16 +260,16 @@ def test_a_resumed_run_asks_again_only_the_agent_that_did_not_finish_and_then_pu
 def test_a_run_is_resumed_only_by_its_own_name_and_with_what_it_was_started_with(tmp_path):
     laid_out(tmp_path)
     unfinished = abstracts_answer(RELATED[1:])
-    _code, stdout, _stderr, _calls = compose(tmp_path, first_plan() | {"compose/abstracts-01": [unfinished, unfinished]})
-    name = json.loads(stdout)["run"]
-    code, _stdout, stderr, calls = compose(tmp_path, {}, "--resume", name, "--rewrite", "related", "--feedback", str(tmp_path / "feedback.jsonl"))
-    assert (code, calls) == (1, [])
-    assert "--rewrite" in stderr
-    assert "--feedback" in stderr
+    ran = compose(tmp_path, first_plan() | {"compose/abstracts-01": [unfinished, unfinished]})
+    name = json.loads(ran.stdout)["run"]
+    ran = compose(tmp_path, {}, "--resume", name, "--rewrite", "related", "--feedback", str(tmp_path / "feedback.jsonl"))
+    assert (ran.code, ran.calls) == (1, [])
+    assert "--rewrite" in ran.stderr
+    assert "--feedback" in ran.stderr
     absent = "20261214T000000Z"
-    code, _stdout, stderr, calls = compose(tmp_path, {}, "--resume", absent)
-    assert (code, calls) == (1, [])
-    assert f"no run named {absent}" in stderr
+    ran = compose(tmp_path, {}, "--resume", absent)
+    assert (ran.code, ran.calls) == (1, [])
+    assert f"no run named {absent}" in ran.stderr
 
 
 def test_a_figure_that_changed_since_the_last_run_is_drawn_again_and_the_others_stay_as_they_were(tmp_path):
@@ -276,10 +277,10 @@ def test_a_figure_that_changed_since_the_last_run_is_drawn_again_and_the_others_
     first, _calls = first_run(tmp_path)
     figures = tmp_path / "papers"
     shutil.copyfile(figures / "2612.16928v1" / "figures" / "latency.svg", figures / f"{FEATURED}v1" / "figures" / "terminal_bench_heuristics.svg")
-    code, stdout, _stderr, _calls = compose(tmp_path, {})
-    second = json.loads(stdout)
+    ran = compose(tmp_path, {})
+    second = json.loads(ran.stdout)
     replaced = figure_of(second, FEATURED, "featured", f"{FEATURED}-terminal_bench_heuristics.png")
-    assert code == 0
+    assert ran.code == 0
     assert replaced == figure_of(first, "2612.16928", "interested", "2612.16928-latency.png")
     assert (Path(second["result"]) / "edition" / f"{FEATURED}-terminal_bench_heuristics.png").read_bytes().startswith(b"\x89PNG")
     kept = f"{FEATURED}-drawn-mechanism.png"
@@ -304,9 +305,9 @@ def test_feedback_that_moves_a_paper_rewrites_only_the_guides_whose_papers_chang
     editing = editing_answer(("featured", "interested"))
     title = (READING_RUNS / "20261217T143030Z" / "reading" / "notes" / moved / "note.md").read_text().splitlines()[0].removeprefix("# ")
     editing["files"]["guides/featured.md"] += f"\n[[@{moved}|{title}]]。\n"
-    code, stdout, _stderr, calls = compose(tmp_path, {"compose/editing": [editing]}, "--feedback", str(feedback))
-    summary = json.loads(stdout)
-    assert (code, [call["chunk"] for call in calls]) == (0, ["editing"])
+    ran = compose(tmp_path, {"compose/editing": [editing]}, "--feedback", str(feedback))
+    summary = json.loads(ran.stdout)
+    assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, ["editing"])
     asked = json.loads((Path(summary["work"]) / "compose" / "chunks" / "editing" / "papers.jsonl").read_text())
     assert sorted(asked["guides"]) == ["featured", "interested"]
     assert [paper["id"] for paper in asked["guides"]["featured"]] == sorted([FEATURED, OTHER_FEATURED, moved])
@@ -323,9 +324,9 @@ def test_feedback_that_moves_only_a_related_paper_asks_only_the_agent_of_the_rel
     first, _calls = first_run(tmp_path)
     feedback = tmp_path / "feedback.jsonl"
     feedback.write_text(feedback_line(3, RELATED[0], "out", "2026-12-11T08:00:00Z"))
-    code, stdout, _stderr, calls = compose(tmp_path, {"compose/related": [related_answer()]}, "--feedback", str(feedback))
-    summary = json.loads(stdout)
-    assert (code, [call["chunk"] for call in calls]) == (0, ["related"])
+    ran = compose(tmp_path, {"compose/related": [related_answer()]}, "--feedback", str(feedback))
+    summary = json.loads(ran.stdout)
+    assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, ["related"])
     asked = json.loads((Path(summary["work"]) / "compose" / "chunks" / "related" / "papers.jsonl").read_text())
     assert [paper["id"] for paper in asked["papers"]] == list(RELATED[1:])
     edition = edition_of(summary)
@@ -339,9 +340,9 @@ def test_an_edition_is_refused_when_the_translation_is_of_another_version_than_t
     laid_out(tmp_path)
     kept = tmp_path / "data" / "translate" / "runs" / f"date-{DAY}" / "20261218T114304Z" / "translate" / "translations.jsonl"
     kept.write_text(text(row | {"version": 2} for row in rows_in(kept)))
-    code, _stdout, stderr, _calls = compose(tmp_path, first_plan())
-    assert code == 1
-    assert f"{FEATURED} is marked as translated, but translate translated v2 and the edition has v1" in stderr
+    ran = compose(tmp_path, first_plan())
+    assert ran.code == 1
+    assert f"{FEATURED} is marked as translated, but translate translated v2 and the edition has v1" in ran.stderr
 
 
 def test_a_new_term_that_means_a_glossary_term_takes_its_id_in_the_notes_and_the_glossary_keeps_its_definition(tmp_path):
@@ -352,9 +353,9 @@ def test_a_new_term_that_means_a_glossary_term_takes_its_id_in_the_notes_and_the
     editing = editing_answer(("featured", "interested"), same)
     editing["files"]["guides/featured.md"] = edited(editing["files"]["guides/featured.md"], "[[opsd|", "[[on-policy-self-distillation|")
     plan = first_plan(editing)
-    code, stdout, _stderr, _calls = compose(tmp_path, plan)
-    summary = json.loads(stdout)
-    assert code == 0
+    ran = compose(tmp_path, plan)
+    summary = json.loads(ran.stdout)
+    assert ran.code == 0
     body = papers_of(edition_of(summary))[OTHER_FEATURED]["featured"]["note"]["body"]
     assert "[[opsd" not in body
     assert "[[on-policy-self-distillation" in body
@@ -364,9 +365,9 @@ def test_a_new_term_that_means_a_glossary_term_takes_its_id_in_the_notes_and_the
     opsd = next(term for term in earlier if term["id"] == "opsd")
     better = summary["compose"]["statistics"]["better"]
     assert better == [{"id": "on-policy-self-distillation", "old": known["def"], "new": opsd["def"], "from": f"{OTHER_FEATURED}/opsd"}]
-    code, stdout, _stderr, calls = compose(tmp_path, {})
-    assert (code, calls) == (0, [])
-    assert "[[on-policy-self-distillation" in papers_of(edition_of(json.loads(stdout)))[OTHER_FEATURED]["featured"]["note"]["body"]
+    ran = compose(tmp_path, {})
+    assert (ran.code, ran.calls) == (0, [])
+    assert "[[on-policy-self-distillation" in papers_of(edition_of(json.loads(ran.stdout)))[OTHER_FEATURED]["featured"]["note"]["body"]
 
 
 def test_an_edition_is_refused_when_a_note_marks_a_term_the_glossary_does_not_hold(tmp_path):
@@ -374,9 +375,9 @@ def test_an_edition_is_refused_when_a_note_marks_a_term_the_glossary_does_not_ho
     older = tmp_path / "data" / "reading" / "runs" / f"date-{DAY}" / "20261217T143030Z"
     rows = [row for row in rows_in(older / "reading" / "notes.jsonl") if row["id"] != "2612.17241"]
     (older / "reading" / "notes.jsonl").write_text(text(rows))
-    code, _stdout, stderr, _calls = compose(tmp_path, first_plan())
-    assert code == 1
-    assert "the interested note of 2612.17241 marks [[attention-sink]], which the glossary does not hold" in stderr
+    ran = compose(tmp_path, first_plan())
+    assert ran.code == 1
+    assert "the interested note of 2612.17241 marks [[attention-sink]], which the glossary does not hold" in ran.stderr
 
 
 def test_a_day_whose_recall_steps_did_not_record_the_version_they_read_is_refused_before_any_agent(tmp_path):
@@ -385,16 +386,16 @@ def test_a_day_whose_recall_steps_did_not_record_the_version_they_read_is_refuse
     for step, run, command in (("main-text", "20261217T031336Z", "axv recall main-text"), ("abstract", "20261217T023543Z", "axv recall run")):
         papers = recall / run / step / "papers.jsonl"
         papers.write_text(text({name: value for name, value in row.items() if name != "version"} for row in rows_in(papers)))
-        code, _stdout, stderr, calls = compose(tmp_path, {})
-        assert (code, calls) == (1, [])
-        assert f"step of {recall / run} does not record which version of each paper it read" in stderr
-        assert stderr.rstrip().endswith(f"run it again with {command}")
+        ran = compose(tmp_path, {})
+        assert (ran.code, ran.calls) == (1, [])
+        assert f"step of {recall / run} does not record which version of each paper it read" in ran.stderr
+        assert ran.stderr.rstrip().endswith(f"run it again with {command}")
 
 
 def test_compose_takes_no_taste(tmp_path):
     laid_out(tmp_path)
     config = tmp_path / "axv.toml"
     config.write_text(config.read_text() + '\n[compose]\ntaste = "taste.md"\n')
-    code, _stdout, stderr, calls = compose(tmp_path, {})
-    assert (code, calls) == (1, [])
-    assert "[compose] has no setting taste" in stderr
+    ran = compose(tmp_path, {})
+    assert (ran.code, ran.calls) == (1, [])
+    assert "[compose] has no setting taste" in ran.stderr

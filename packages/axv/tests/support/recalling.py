@@ -2,6 +2,7 @@ import fcntl
 import hashlib
 import json
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from support.configs import written_config
@@ -70,7 +71,7 @@ def recall(tmp_path, plan, *arguments, asked=IDS, command="abstract", arxiv=None
         written_config(tmp_path / "axv.toml", SETTINGS)
     words = [command] if command in ("curate", "reading") else ["recall", command]
     ran = ran_in(tmp_path, *words, *asked, "--concurrency", "1", *arguments, arxiv=arxiv)
-    return ran.code, ran.stdout, ran.stderr, agentrun_calls(tmp_path)
+    return replace(ran, calls=agentrun_calls(tmp_path))
 
 
 def result_of(tmp_path, name=RUN):

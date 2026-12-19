@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from support.boundary import unprepared
 
@@ -69,6 +69,7 @@ class Ran:
     requests: list[str] = field(default_factory=list)
     allowed: dict[str, float] = field(default_factory=dict)
     pauses: list[float] = field(default_factory=list)
+    calls: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def lines(self):

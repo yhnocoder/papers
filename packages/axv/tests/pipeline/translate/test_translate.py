@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from support.edits import rows_in, strings_edited
@@ -69,7 +70,7 @@ def fake_tongtu(tmp_path, plan):
 def translate(tmp_path, plan, *arguments):
     fake_tongtu(tmp_path, plan)
     ran = ran_in(tmp_path, "translate", *arguments, "--concurrency", "1")
-    return ran.code, ran.stdout, ran.stderr, calls_of(tmp_path / "bin", "tongtu")
+    return replace(ran, calls=calls_of(tmp_path / "bin", "tongtu"))
 
 
 def rows_of(summary):
@@ -82,12 +83,12 @@ def commands_of(calls):
 
 def test_only_the_featured_papers_are_translated_from_their_source_and_the_pdf_and_the_cost_of_every_session_are_kept(tmp_path):
     origin = curated(tmp_path)
-    code, stdout, _stderr, calls = translate(tmp_path, {WANTED: [fetched_source(), translated()]}, DAY, "--from", str(origin))
-    summary = json.loads(stdout)
-    assert code == 0
-    assert {call["paper"] for call in calls} == {WANTED}
+    ran = translate(tmp_path, {WANTED: [fetched_source(), translated()]}, DAY, "--from", str(origin))
+    summary = json.loads(ran.stdout)
+    assert ran.code == 0
+    assert {call["paper"] for call in ran.calls} == {WANTED}
     workdir = Path(summary["work"]) / "translate" / "chunks" / WANTED
-    assert [call["argv"] for call in calls if call["argv"][0] != "status"] == [
+    assert [call["argv"] for call in ran.calls if call["argv"][0] != "status"] == [
         ["stage", "fetch", f"{WANTED}v1", "--workdir", str(workdir)],
         ["run", f"{WANTED}v1", "--workdir", str(workdir), "--agent-timeout", "3600"],
     ]
@@ -101,38 +102,38 @@ def test_only_the_featured_papers_are_translated_from_their_source_and_the_pdf_a
 
 def test_a_paper_that_arxiv_holds_only_as_a_pdf_is_not_translated_and_a_resumed_run_does_not_try_it_again(tmp_path):
     origin = curated(tmp_path)
-    code, stdout, _stderr, calls = translate(tmp_path, {WANTED: [fetched_pdf_only()]}, DAY, "--from", str(origin), "--ids", WANTED)
-    summary = json.loads(stdout)
+    ran = translate(tmp_path, {WANTED: [fetched_pdf_only()]}, DAY, "--from", str(origin), "--ids", WANTED)
+    summary = json.loads(ran.stdout)
     row = rows_of(summary)[WANTED]
-    assert (code, commands_of(calls)) == (0, ["stage fetch"])
+    assert (ran.code, commands_of(ran.calls)) == (0, ["stage fetch"])
     assert (row["translated"], row["pdf"]) == (False, None)
     assert "only a PDF" in row["reason"]
     assert not (Path(summary["result"]) / "translate" / "pdf").exists()
-    code, _stdout, stderr, calls = translate(tmp_path, {}, DAY, "--ids", WANTED, "--resume", summary["run"])
-    assert (code, calls) == (0, [])
-    assert f"not tried again: {WANTED}" in stderr
+    ran = translate(tmp_path, {}, DAY, "--ids", WANTED, "--resume", summary["run"])
+    assert (ran.code, ran.calls) == (0, [])
+    assert f"not tried again: {WANTED}" in ran.stderr
 
 
 def test_a_paper_that_tongtu_fails_on_keeps_the_reason_tongtu_gave_and_what_its_sessions_cost(tmp_path):
     origin = curated(tmp_path)
     failed, message = failed_to_compile()
-    code, stdout, _stderr, _calls = translate(tmp_path, {WANTED: [fetched_source(), failed]}, DAY, "--from", str(origin))
-    summary = json.loads(stdout)
+    ran = translate(tmp_path, {WANTED: [fetched_source(), failed]}, DAY, "--from", str(origin))
+    summary = json.loads(ran.stdout)
     row = rows_of(summary)[WANTED]
-    assert (code, row["translated"], row["pdf"]) == (0, False, None)
+    assert (ran.code, row["translated"], row["pdf"]) == (0, False, None)
     assert row["reason"] == f"tongtu compile ended as compile_failed: {message}"
     assert summary["usage"]["cost_usd"] == SESSIONS_COST
 
 
 def test_an_interrupted_paper_goes_on_where_tongtu_stopped_and_its_sessions_are_counted_once(tmp_path):
     origin = curated(tmp_path)
-    code, stdout, _stderr, calls = translate(tmp_path, {WANTED: [fetched_source(), interrupted_after_precompile()]}, DAY, "--from", str(origin))
-    first = json.loads(stdout)
-    assert (code, commands_of(calls), first["translate"]["complete"]) == (130, ["stage fetch", "run"], False)
-    code, stdout, _stderr, calls = translate(tmp_path, {WANTED: [translated()]}, DAY, "--resume", first["run"])
-    summary = json.loads(stdout)
+    ran = translate(tmp_path, {WANTED: [fetched_source(), interrupted_after_precompile()]}, DAY, "--from", str(origin))
+    first = json.loads(ran.stdout)
+    assert (ran.code, commands_of(ran.calls), first["translate"]["complete"]) == (130, ["stage fetch", "run"], False)
+    ran = translate(tmp_path, {WANTED: [translated()]}, DAY, "--resume", first["run"])
+    summary = json.loads(ran.stdout)
     attempts = summary["translate"]["attempts"][WANTED]
-    assert (code, commands_of(calls)) == (0, ["run"])
+    assert (ran.code, commands_of(ran.calls)) == (0, ["run"])
     assert [each["status"] for each in attempts] == ["interrupted", "translated"]
     assert sum(each["usage"].get("cost_usd", 0) for each in attempts) == SESSIONS_COST
 
@@ -143,21 +144,21 @@ def test_a_missing_tongtu_stops_the_run_without_taking_the_papers_for_failed_and
     summary = json.loads(ran.stdout)
     assert (ran.code, summary["translate"]["complete"], summary["translate"]["cannot_run"]["blocker"]) == (5, False, "cannot_start")
     assert "tongtu: it is not in PATH" in ran.stderr
-    code, _stdout, _stderr, calls = translate(tmp_path, {WANTED: [fetched_source(), translated()]}, DAY, "--resume", summary["run"])
-    assert (code, commands_of(calls)) == (0, ["stage fetch", "run"])
+    resumed = translate(tmp_path, {WANTED: [fetched_source(), translated()]}, DAY, "--resume", summary["run"])
+    assert (resumed.code, commands_of(resumed.calls)) == (0, ["stage fetch", "run"])
 
 
 def test_a_paper_curate_did_not_make_featured_is_refused_before_tongtu_starts(tmp_path):
     origin = curated(tmp_path)
-    code, _stdout, stderr, calls = translate(tmp_path, {}, DAY, "--from", str(origin), "--ids", UNSURE)
-    assert (code, calls) == (1, [])
-    assert f"put these lower: {UNSURE} (Interested)" in stderr
+    ran = translate(tmp_path, {}, DAY, "--from", str(origin), "--ids", UNSURE)
+    assert (ran.code, ran.calls) == (1, [])
+    assert f"put these lower: {UNSURE} (Interested)" in ran.stderr
 
 
 def test_axv_status_shows_a_translate_run_and_its_summary_names_each_pdf_and_each_reason(tmp_path):
     origin = curated(tmp_path)
-    _code, stdout, _stderr, _calls = translate(tmp_path, {WANTED: [fetched_pdf_only()]}, DAY, "--from", str(origin))
-    name = f"translate/date-{DAY}/{json.loads(stdout)['run']}"
+    ran = translate(tmp_path, {WANTED: [fetched_pdf_only()]}, DAY, "--from", str(origin))
+    name = f"translate/date-{DAY}/{json.loads(ran.stdout)['run']}"
     listed = run(["status"], tmp_path, tmp_path / "home")
     assert listed.code == 0
     assert json.loads(listed.stdout) == {"running": [], "last_ended": name}
@@ -175,19 +176,17 @@ def recorded_by_curate(origin, change):
 
 def test_a_paper_is_translated_at_the_version_main_text_read_even_when_the_catalog_lists_a_later_one(tmp_path):
     judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
-    code, stdout, _stderr, _calls = recall(
-        tmp_path, {"curate/review": [text([PROMOTED])], "curate/pick": [text([CHOSEN])]}, asked=[UNSURE, WANTED], command="curate"
-    )
-    origin = Path(json.loads(stdout)["result"])
+    ran = recall(tmp_path, {"curate/review": [text([PROMOTED])], "curate/pick": [text([CHOSEN])]}, asked=[UNSURE, WANTED], command="curate")
+    origin = Path(json.loads(ran.stdout)["result"])
     recorded_by_curate(origin, lambda row: row | {"version": 1} if row["id"] == UNSURE else row)
-    code, _stdout, _stderr, calls = translate(tmp_path, {UNSURE: [fetched_pdf_only()]}, DAY, "--from", str(origin), "--ids", UNSURE)
-    assert code == 0
-    assert [call["argv"][:3] for call in calls if call["argv"][0] == "stage"] == [["stage", "fetch", f"{UNSURE}v1"]]
+    ran = translate(tmp_path, {UNSURE: [fetched_pdf_only()]}, DAY, "--from", str(origin), "--ids", UNSURE)
+    assert ran.code == 0
+    assert [call["argv"][:3] for call in ran.calls if call["argv"][0] == "stage"] == [["stage", "fetch", f"{UNSURE}v1"]]
 
 
 def test_a_curate_run_that_did_not_record_the_version_main_text_read_is_refused_before_tongtu_starts(tmp_path):
     origin = curated(tmp_path)
     recorded_by_curate(origin, lambda row: {name: value for name, value in row.items() if name != "version"})
-    code, _stdout, stderr, calls = translate(tmp_path, {}, DAY, "--from", str(origin))
-    assert (code, calls) == (1, [])
-    assert f"the Curate step of {origin} does not record which version of each paper it read" in stderr
+    ran = translate(tmp_path, {}, DAY, "--from", str(origin))
+    assert (ran.code, ran.calls) == (1, [])
+    assert f"the Curate step of {origin} does not record which version of each paper it read" in ran.stderr
