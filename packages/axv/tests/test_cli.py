@@ -10,7 +10,7 @@ import pytest
 from support import oai_pages, offline
 from support.offline import NOW
 
-from axv.cli import main
+from axv.cli import main, parser
 from axv.common.web import Reply
 
 CONFIG = '[catalog]\ncategories = ["cs.LG"]\nstart = 2026-01-01\n'
@@ -383,14 +383,26 @@ def without_optional_packages(tmp_path, *arguments):
     return subprocess.run(command, capture_output=True, text=True, check=False, cwd=tmp_path)  # noqa: S603
 
 
-EXPLAINED = {"--help": "catalog", "catalog list --help": "--kind", "fetch --help": "--source", "to md --help": "--parts"}
-
-
-@pytest.mark.parametrize("command", EXPLAINED)
-def test_every_command_is_explained_without_any_optional_package(tmp_path, command):
-    ran = without_optional_packages(tmp_path, *command.split())
+def test_every_command_is_explained_without_any_optional_package(tmp_path):
+    ran = without_optional_packages(tmp_path, "--help")
     assert (ran.returncode, ran.stderr) == (0, "")
-    assert EXPLAINED[command] in ran.stdout
+    assert all(f"    {command} " in ran.stdout for command in ("catalog", "fetch", "to", "recall", "compose"))
+
+
+def commands_under(command_parser, words=()):
+    yield words
+    for action in command_parser._actions:  # noqa: SLF001
+        if isinstance(action.choices, dict):
+            for name, below in action.choices.items():
+                yield from commands_under(below, (*words, name))
+
+
+@pytest.mark.parametrize("words", list(commands_under(parser())), ids=lambda words: " ".join(["axv", *words]))
+def test_the_help_of_every_command_is_shown(tmp_path, words, capsys):
+    with pytest.raises(SystemExit) as raised:
+        main([*words, "--help"], offline.environment(tmp_path, tmp_path / "home"))
+    assert raised.value.code == 0
+    assert capsys.readouterr().out.startswith(f"usage: {' '.join(['axv', *words])} ")
 
 
 def test_the_catalog_is_read_without_any_optional_package(tmp_path):
