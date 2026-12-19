@@ -22,6 +22,7 @@ class Run:
     lines: list[dict]
     stderr: str
     requests: list[str]
+    allowed: dict[str, float]
     pauses: list[float]
     home: Path
     folder: Path
@@ -33,9 +34,10 @@ def fetch(tmp_path, *arguments, arxiv=None, stdin="", config=""):
     (folder / "axv.toml").write_text(config if "[catalog]" in config else config + CATALOG_CONFIG)
     arxiv = arxiv or Arxiv()
     stdout, stderr, pauses = io.StringIO(), io.StringIO(), []
-    environment = offline.environment(folder, tmp_path / "home", stdin=io.StringIO(stdin), stdout=stdout, stderr=stderr, get=arxiv.get, pause=pauses.append)
+    environment = offline.environment(folder, tmp_path / "home", stdin=io.StringIO(stdin), stdout=stdout, stderr=stderr, fetch=arxiv.fetch, pause=pauses.append)
     code = main(["fetch", *arguments], environment)
-    return Run(code, [json.loads(line) for line in stdout.getvalue().splitlines()], stderr.getvalue(), arxiv.requests, pauses, tmp_path / "home", folder)
+    lines = [json.loads(line) for line in stdout.getvalue().splitlines()]
+    return Run(code, lines, stderr.getvalue(), arxiv.requests, arxiv.allowed, pauses, tmp_path / "home", folder)
 
 
 def kept(run):
@@ -68,6 +70,7 @@ def test_each_target_is_downloaded_into_the_cache_and_told_on_its_own_line(tmp_p
         },
     ]
     assert ran.requests == [HTML + "2606.06038v1", HTML + "2606.02755v1", PDFS + "2606.02755v1"]
+    assert ran.allowed == dict.fromkeys(ran.requests, 600.0)
     assert kept(ran) == ["2606.02755v1/arxiv.pdf", "2606.06038v1/arxiv.html"]
     assert ((papers / "2606.06038v1" / "arxiv.html").read_bytes(), (papers / "2606.02755v1" / "arxiv.pdf").read_bytes()) == (PAGE, PDF)
     assert ran.stderr.splitlines() == ["Obtaining 2 papers", "Obtaining 2606.06038v1, after 0 of 2", "Obtaining 2606.02755v1, after 1 of 2"]

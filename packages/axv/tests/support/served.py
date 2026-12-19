@@ -29,10 +29,15 @@ class Arxiv:
     def __init__(self, **changed):
         self.answers = AS_ARXIV_SERVED | {address: answer if isinstance(answer, tuple | list) else (answer, b"", "") for address, answer in changed.items()}
         self.requests = []
+        self.allowed = {}
 
     def serving(self, address, *answers):
         self.answers[address] = list(answers)
         return self
+
+    def fetch(self, url, seconds):
+        self.allowed[url] = seconds
+        return self.get(url)
 
     def get(self, url):
         self.requests.append(url)

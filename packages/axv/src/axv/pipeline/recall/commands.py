@@ -5,17 +5,15 @@ from axv.pipeline.runtime.command import CommandHelp, add_command, shared_option
 from axv.pipeline.runtime.step import Flow
 from axv.pipeline.tiers import TIER_ORDER
 
-RUN_PAPERS = """\
-a day:
-  DATE names the new papers submitted from 14:00 New York time on the weekday
-  before to 14:00 on DATE, less those withdrawn. Abstract judges them all, and
-  Main text reads the ones Abstract lets in.
-"""
 ABSTRACT_PAPERS = """\
 a day:
-  DATE names the new papers submitted from 14:00 New York time on the weekday
-  before to 14:00 on DATE, less those withdrawn.
+  DATE names the new papers of the arXiv announcement that follows the 14:00
+  New York time cutoff on DATE, made that evening or, for a Friday, on Sunday,
+  less those withdrawn. A paper the catalog took from Kaggle, which does not
+  say when arXiv announced it, counts for DATE if it was submitted from 14:00
+  on the weekday before to 14:00 on DATE.
 """
+RUN_PAPERS = ABSTRACT_PAPERS + "  Abstract judges them all, and Main text reads the ones Abstract lets in.\n"
 MAIN_TEXT_PAPERS = """\
 the papers it reads:
   For DATE, the papers that the Abstract step of an earlier run let in: want,

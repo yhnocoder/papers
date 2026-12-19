@@ -89,4 +89,4 @@ class Library:
 
 def arxiv_library(folder: Path | None, config: Path | None, sources: Sequence[Source], environment: Environment) -> Library:
     cache = Cache(cache_folder(folder, config, environment))
-    return Library(cache, pacing_of(environment).paced(environment.get, EXPORT), sources)
+    return Library(cache, pacing_of(environment).paced(environment.fetch, EXPORT), sources)

@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "papers",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true
+  },
+  "secrets": {
+    "required": ["GITHUB_TOKEN"]
+  },
+  "triggers": {
+    "crons": ["30 6 * * *", "30 8 * * *"]
+  }
+}

@@ -1,7 +1,7 @@
 import re
 from datetime import UTC, date, datetime
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 from support.oai_pages import FIRST, SECOND, page, record
@@ -127,7 +127,7 @@ class Server:
     def get(self, url):
         split = urlsplit(url)
         assert f"{split.scheme}://{split.netloc}{split.path}" == ENDPOINT
-        self.requests.append({name: values[0] for name, values in parse_qs(split.query, strict_parsing=True).items()})
+        self.requests.append(parse_qsl(split.query, strict_parsing=True))
         answer = self.responses.pop(0)
         return answer if isinstance(answer, Reply) else Reply(url, 200, answer)
 
@@ -139,8 +139,8 @@ def test_pages_are_requested_from_a_day_onwards_until_no_token_is_left():
     server = Server(page(record("2606.01230"), following=LATER), page(record("2606.01231"), following=LATER), page(record("2606.01232")))
     read = list(pages(date(2026, 12, 14), SCOPE, server.get))
     assert [[kept.id for kept in each.records] for each in read] == [["2606.01230"], ["2606.01231"], ["2606.01232"]]
-    resumed = {"verb": "ListRecords", "resumptionToken": "verb%3DListRecords%26from%3D2026-12-14%26skip%3D1300"}
-    assert server.requests == [{"verb": "ListRecords", "metadataPrefix": "arXivRaw", "from": "2026-12-14", "set": "cs"}, resumed, resumed]
+    resumed = [("verb", "ListRecords"), ("resumptionToken", "verb%3DListRecords%26from%3D2026-12-14%26skip%3D1300")]
+    assert server.requests == [[("verb", "ListRecords"), ("metadataPrefix", "arXivRaw"), ("set", "cs"), ("from", "2026-12-14")], resumed, resumed]
 
 
 def test_a_single_page_is_one_request():
@@ -169,7 +169,7 @@ def test_only_computer_science_is_requested_while_every_category_belongs_to_it()
     assert requested_set(Scope(frozenset({"cs.LG", "stat.ML"}), date(2026, 1, 1))) is None
     server = Server(page(record()))
     list(pages(date(2026, 12, 14), Scope(frozenset({"cs.LG", "stat.ML"}), date(2026, 1, 1)), server.get))
-    assert server.requests == [{"verb": "ListRecords", "metadataPrefix": "arXivRaw", "from": "2026-12-14"}]
+    assert server.requests == [[("verb", "ListRecords"), ("metadataPrefix", "arXivRaw"), ("from", "2026-12-14")]]
 
 
 SERVED = Path(__file__).parent.parent / "fixtures" / "oai" / "page.xml"

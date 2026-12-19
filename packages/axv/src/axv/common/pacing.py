@@ -8,10 +8,9 @@ from pathlib import Path
 from typing import cast
 
 from axv.common.environment import Environment
-from axv.common.web import TIMEOUT, Get, Reply
+from axv.common.web import TIMEOUT, Fetch, Get, Reply
 
-HORIZON = 600.0
-HELD = TIMEOUT
+HORIZON = 3600.0
 LOOK_AGAIN = 0.1
 RECORD = "pacing.json"
 
@@ -22,6 +21,7 @@ class Site:
     interval: float
     burst: int = 1
     rest: float = 0.0
+    timeout: float = TIMEOUT
 
     @property
     def pace(self) -> str:
@@ -50,7 +50,7 @@ class Turn:
 
     @property
     def held_until(self) -> float:
-        return self.start + HELD
+        return self.start + self.site.timeout
 
 
 class Pacing:
@@ -59,11 +59,11 @@ class Pacing:
         self.now = now
         self.pause = pause
 
-    def paced(self, get: Get, site: Site) -> Get:
+    def paced(self, fetch: Fetch, site: Site) -> Get:
         def asked(url: str) -> Reply:
             turn = self.wait_for(site)
             try:
-                return get(url)
+                return fetch(url, site.timeout)
             finally:
                 self.finish(turn)
 

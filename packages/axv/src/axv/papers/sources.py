@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from axv.common.pacing import Site
 from axv.papers.target import Versioned
 
-EXPORT = Site("export.arxiv.org", 0.0, burst=3, rest=1.0)
+DOWNLOAD_TIMEOUT = 600.0
+EXPORT = Site("export.arxiv.org", 0.0, burst=3, rest=1.0, timeout=DOWNLOAD_TIMEOUT)
 CANONICAL_HOST = "arxiv.org"
 CLASS_ATTRIBUTE = re.compile(rb'class="([^"]*)"')
 CITATION, BIBLIOGRAPHY = b"ltx_cite", b"ltx_bibliography"

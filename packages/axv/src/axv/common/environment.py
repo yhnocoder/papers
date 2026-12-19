@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from axv.common.web import Reply
+from axv.common.web import Fetch
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -17,7 +17,7 @@ class Environment:
     stderr: TextIO
     now: Callable[[], datetime]
     pause: Callable[[float], None]
-    get: Callable[[str], Reply]
+    fetch: Fetch
 
     @property
     def cache(self) -> Path:

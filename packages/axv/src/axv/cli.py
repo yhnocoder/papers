@@ -44,7 +44,7 @@ def real_environment() -> Environment:
         stderr=sys.stderr,
         now=lambda: datetime.now(UTC),
         pause=time.sleep,
-        get=web.Connections().get,
+        fetch=web.Connections().get,
     )
 
 

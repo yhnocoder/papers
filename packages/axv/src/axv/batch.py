@@ -14,7 +14,10 @@ CUTOFF = time(14, 0, tzinfo=ZoneInfo("America/New_York"))
 SATURDAY = 5
 BATCH = f"""
 {SELECTED}
-where kind = 'new' and first_submitted >= ? and first_submitted < ?
+where kind = 'new' and (
+    source = 'oai' and oai_datestamp between ? and ?
+    or source = 'kaggle' and first_submitted >= ? and first_submitted < ?
+)
 order by id
 """
 WHOLE = r"(?:paper|manuscript|submission|preprint|article|version|work|draft|document|entry)"
@@ -49,18 +52,30 @@ class DayPapers:
     withdrawn: list[dict[str, Any]]
 
 
-def batch_window(day: date) -> tuple[datetime, datetime]:
+def batch_day(day: date) -> date:
     if day.weekday() >= SATURDAY:
         raise BatchError(f"{day.isoformat()} is a weekend day, which has no batch of its own")
-    previous = day - timedelta(days=1)
-    while previous.weekday() >= SATURDAY:
-        previous -= timedelta(days=1)
+    return day
+
+
+def nearest_weekday(day: date, step: timedelta) -> date:
+    while day.weekday() >= SATURDAY:
+        day += step
+    return day
+
+
+def announced_on(day: date) -> tuple[date, date]:
+    return batch_day(day) + timedelta(days=1), nearest_weekday(day + timedelta(days=1), timedelta(days=1))
+
+
+def submitted_within(day: date) -> tuple[datetime, datetime]:
+    previous = nearest_weekday(batch_day(day) - timedelta(days=1), timedelta(days=-1))
     return datetime.combine(previous, CUTOFF), datetime.combine(day, CUTOFF)
 
 
 def batch_papers(files: Sequence[Path], day: date) -> DayPapers:
-    start, end = batch_window(day)
-    rows = [dict(zip(COLUMNS, row, strict=True)) for row in open_catalog(files).execute(BATCH, [start, end]).fetchall()]
+    query = [*announced_on(day), *submitted_within(day)]
+    rows = [dict(zip(COLUMNS, row, strict=True)) for row in open_catalog(files).execute(BATCH, query).fetchall()]
     return DayPapers([paper for paper in rows if not withdrawn(paper)], [paper for paper in rows if withdrawn(paper)])
 
 
