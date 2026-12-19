@@ -108,7 +108,7 @@ def status_of(found: Found, settings: Settings, environment: Environment) -> dic
 def show(flow: Flow, found: Found, settings: Settings, environment: Environment) -> None:
     status = status_of(found, settings, environment)
     if not status["running"] and (summary := written_summary(found)) is not None:
-        write_result(environment.stdout, summary, partial(readable, flow))
+        write_result(environment.stdout, summary, partial(readable, flow, found.run.folder))
         return
     write_result(environment.stdout, status, partial(run_panel, flow, watching=False))
 

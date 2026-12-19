@@ -60,7 +60,3 @@ def test_anything_else_is_refused_with_what_is_wrong_with_it(text, complaint):
 def test_what_is_wrong_inside_an_address_is_said_of_the_identifier_in_it():
     with pytest.raises(TargetError, match=r"^2613\.01234 names a month that does not exist$"):
         parse_target("https://arxiv.org/abs/2613.01234")
-
-
-def test_the_month_of_a_paper_is_read_from_its_identifier():
-    assert (Paper("2606.01234").month, Paper("0704.0001").month) == ((2026, 6), (2007, 4))

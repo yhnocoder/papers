@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" 
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+    <responseDate>2026-12-19T15:48:04Z</responseDate>
+                <request verb="ListRecords" metadataPrefix="arXivRaw" from="2026-12-14" set="cs">http://oaipmh.arxiv.org/oai</request>
+
+
+    <ListRecords>
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:1107.3279</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:DM</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>1107.3279</id>
+        <submitter>Jesse Gilbert</submitter>
+            <version version="v1">
+                <date>Sun, 17 Jul 2011 06:23:00 GMT</date>
+                <size>4kb</size>
+            </version>
+            <version version="v2">
+                <date>Wed, 12 Oct 2011 01:39:45 GMT</date>
+                <size>0kb</size>
+                    <source_type>I</source_type>
+            </version>
+            <version version="v3">
+                <date>Tue, 18 Oct 2011 03:46:24 GMT</date>
+                <size>1kb</size>
+            </version>
+            <version version="v4">
+                <date>Sat, 22 Oct 2011 02:40:48 GMT</date>
+                <size>4kb</size>
+            </version>
+            <version version="v5">
+                <date>Thu, 22 Nov 2012 00:12:46 GMT</date>
+                <size>13kb</size>
+            </version>
+            <version version="v6">
+                <date>Mon, 28 Jan 2013 06:14:35 GMT</date>
+                <size>6kb</size>
+            </version>
+            <version version="v7">
+                <date>Mon, 11 Feb 2013 11:05:50 GMT</date>
+                <size>1kb</size>
+            </version>
+            <version version="v8">
+                <date>Thu, 14 Feb 2013 21:10:43 GMT</date>
+                <size>0kb</size>
+                    <source_type>I</source_type>
+            </version>
+            <version version="v9">
+                <date>Mon, 25 Feb 2013 15:47:49 GMT</date>
+                <size>6kb</size>
+            </version>
+            <version version="v10">
+                <date>Sun, 07 Apr 2013 09:29:25 GMT</date>
+                <size>4kb</size>
+            </version>
+            <version version="v11">
+                <date>Sat, 13 Apr 2013 21:24:17 GMT</date>
+                <size>8kb</size>
+            </version>
+            <version version="v12">
+                <date>Tue, 07 May 2013 00:56:12 GMT</date>
+                <size>8kb</size>
+            </version>
+            <version version="v13">
+                <date>Sun, 23 Jun 2013 00:19:01 GMT</date>
+                <size>1kb</size>
+            </version>
+            <version version="v14">
+                <date>Thu, 07 Nov 2013 22:39:29 GMT</date>
+                <size>3kb</size>
+            </version>
+            <version version="v15">
+                <date>Tue, 19 Nov 2013 14:50:16 GMT</date>
+                <size>1kb</size>
+            </version>
+            <version version="v16">
+                <date>Wed, 27 Dec 2023 14:57:27 GMT</date>
+                <size>14kb</size>
+            </version>
+            <version version="v17">
+                <date>Wed, 03 Jan 2024 23:50:47 GMT</date>
+                <size>0kb</size>
+                    <source_type>I</source_type>
+            </version>
+            <version version="v18">
+                <date>Wed, 03 Jul 2024 17:37:20 GMT</date>
+                <size>17kb</size>
+            </version>
+            <version version="v19">
+                <date>Mon, 14 Jul 2025 15:58:08 GMT</date>
+                <size>16kb</size>
+            </version>
+            <version version="v20">
+                <date>Sun, 23 Aug 2026 21:24:00 GMT</date>
+                <size>0kb</size>
+                    <source_type>I</source_type>
+            </version>
+            <version version="v21">
+                <date>Mon, 31 Aug 2026 19:41:36 GMT</date>
+                <size>21kb</size>
+            </version>
+            <version version="v22">
+                <date>Thu, 22 Oct 2026 14:38:41 GMT</date>
+                <size>21kb</size>
+            </version>
+            <version version="v23">
+                <date>Fri, 06 Nov 2026 07:36:20 GMT</date>
+                <size>19kb</size>
+            </version>
+            <version version="v24">
+                <date>Thu, 10 Dec 2026 19:24:43 GMT</date>
+                <size>19kb</size>
+            </version>
+        <title>Probabilistic Methods on Erdos Problems</title>
+        <authors>Jesse Gilbert</authors>
+        <categories>cs.DM</categories>
+            <comments>The last formal example was revised from version 23 in order to reflect the assumption that there are two variables at a fiber that are not necessarily independent. Additionally, the third example, on Golomb rulers, was revised so that one of the bounds of integration on a particular estimate was corrected</comments>
+            <license>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</license>
+            <abstract>Probability distributions and the rules of inclusion-exclusion apply to derive general results about graph theory and number theory. In order to apply the rules of inclusion-exclusion in the setting some of these problems require, it is necessary to use specific equations and make several assumptions about integration and measure of the probability distributions.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:1308.2140</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:SI</setSpec>
+            <setSpec>physics:physics:soc-ph</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>1308.2140</id>
+        <submitter>Sebastiano Vigna</submitter>
+            <version version="v1">
+                <date>Fri, 09 Aug 2013 14:37:52 GMT</date>
+                <size>68kb</size>
+            </version>
+            <version version="v2">
+                <date>Wed, 06 Nov 2013 23:44:03 GMT</date>
+                <size>43kb</size>
+            </version>
+            <version version="v3">
+                <date>Thu, 10 Dec 2026 16:30:45 GMT</date>
+                <size>44kb</size>
+            </version>
+            <version version="v4">
+                <date>Fri, 11 Dec 2026 05:49:41 GMT</date>
+                <size>44kb</size>
+            </version>
+        <title>Axioms for Centrality</title>
+        <authors>Paolo Boldi and Sebastiano Vigna</authors>
+        <categories>cs.SI physics.soc-ph</categories>
+            <doi>10.1080/15427951.2013.865686</doi>
+            <license>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</license>
+            <abstract>Given a social network, which of its nodes are more central? This question has been asked many times in sociology, psychology and computer science, and a whole plethora of centrality measures (a.k.a. centrality indices, or rankings) were proposed to account for the importance of the nodes of a network. In this paper, we try to provide a mathematically sound survey of the most important classic centrality measures known from the literature and propose an axiomatic approach to establish whether they are actually doing what they have been designed for. Our axioms suggest some simple, basic properties that a centrality measure should exhibit.
+  Surprisingly, only a new simple measure based on distances, harmonic centrality, turns out to satisfy all axioms; essentially, harmonic centrality is a correction to Bavelas&#39;s classic closeness centrality designed to take unreachable nodes into account in a natural way.
+  As a sanity check, we examine in turn each measure under the lens of information retrieval, leveraging state-of-the-art knowledge in the discipline to measure the effectiveness of the various indices in locating web pages that are relevant to a query. While there are some examples of this comparisons in the literature, here for the first time we take into consideration centrality measures based on distances, such as closeness, in an information-retrieval setting. The results match closely the data we gathered using our axiomatic approach.
+  Our results suggest that centrality measures based on distances, which have been neglected in information retrieval in favour of spectral centrality measures in the last years, are actually of very high quality; moreover, harmonic centrality pops up as an excellent general-purpose centrality index for arbitrary directed graphs.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <record>
+                <header>
+        <identifier>oai:arXiv.org:1405.6347</identifier>
+        <datestamp>2026-12-14</datestamp>
+            <setSpec>cs:cs:DS</setSpec>
+    </header>
+
+            <metadata>
+                        <arXivRaw xmlns="http://arxiv.org/OAI/arXivRaw/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXivRaw/ https://oaipmh.arxiv.org/OAI/arXivRaw.xsd">
+        <id>1405.6347</id>
+        <submitter>Pawe{\l} Kaftan</submitter>
+            <version version="v1">
+                <date>Sat, 24 May 2014 21:41:28 GMT</date>
+                <size>515kb</size>
+                    <source_type>D</source_type>
+            </version>
+            <version version="v2">
+                <date>Tue, 17 Jun 2014 08:19:12 GMT</date>
+                <size>557kb</size>
+                    <source_type>D</source_type>
+            </version>
+            <version version="v3">
+                <date>Wed, 24 Sep 2014 19:53:45 GMT</date>
+                <size>421kb</size>
+                    <source_type>D</source_type>
+            </version>
+            <version version="v4">
+                <date>Mon, 22 Jun 2015 19:59:07 GMT</date>
+                <size>567kb</size>
+                    <source_type>D</source_type>
+            </version>
+            <version version="v5">
+                <date>Wed, 29 Sep 2021 19:41:10 GMT</date>
+                <size>15229kb</size>
+                    <source_type>D</source_type>
+            </version>
+            <version version="v6">
+                <date>Wed, 24 Aug 2022 12:33:04 GMT</date>
+                <size>15092kb</size>
+                    <source_type>D</source_type>
+            </version>
+            <version version="v7">
+                <date>Thu, 10 Dec 2026 18:57:14 GMT</date>
+                <size>1947kb</size>
+            </version>
+        <title>A more efficient way of finding a Hamiltonian cycle</title>
+        <authors>Pawe{\l} Kaftan</authors>
+        <categories>cs.DS</categories>
+            <license>http://arxiv.org/licenses/nonexclusive-distrib/1.0/</license>
+            <abstract>In order to find a Hamiltonian cycle, the algorithm must identify edges that form such a cycle. A larger number of edges creates more possibilities that need to be examined. The algorithm is based on an analysis of the original graph and its opposite graph. It can remove unnecessary edges from the graph and determine when a graph cannot contain a Hamiltonian cycle. The algorithm aims to &#34;think over&#34; which paths should be checked rather than examining many incorrect paths.</abstract>
+    </arXivRaw>
+
+            </metadata>
+        </record>
+
+                    <resumptionToken expirationDate='2026-12-20T00:00:00Z'>verb%3DListRecords%26metadataPrefix%3DarXivRaw%26from%3D2026-12-14%26set%3Dcs%26skip%3D1300</resumptionToken>
+
+    </ListRecords>
+</OAI-PMH>

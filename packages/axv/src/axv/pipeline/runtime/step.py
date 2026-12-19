@@ -74,7 +74,7 @@ class Step:
     prepare: Callable[[Run, Papers, Mapping[str, Any], Given], None]
     sum_up: Callable[[Run, Sequence[Mapping[str, Any]], Sequence[Mapping[str, Any]]], dict[str, Any]]
     outcomes: Callable[[Run, bool], dict[str, Outcome]]
-    shown: Callable[[Mapping[str, Any]], list[RenderableType]]
+    shown: Callable[[Mapping[str, Any], Path], list[RenderableType]]
     ended: Callable[[Mapping[str, Any], int], str | None]
     files: Sequence[DataFile] = ()
     subagents: bool = False
@@ -83,6 +83,10 @@ class Step:
     @property
     def own_models(self) -> list[Skill]:
         return [skill for skill in self.skills if skill.model is not None]
+
+    @property
+    def path_names(self) -> tuple[str, ...]:
+        return (*(skill.key for skill in self.skills), *(each.name for each in self.files))
 
     @property
     def section(self) -> str:

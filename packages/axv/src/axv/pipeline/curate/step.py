@@ -16,7 +16,7 @@ from axv.pipeline.recall.texts import APPENDIX_FILE, BODY_FILE, LIST, TEXTS, fil
 from axv.pipeline.runtime.agents.chunks import CHUNKS, chunk_skills, grouped_by, write_named_chunks
 from axv.pipeline.runtime.expectations import Outcome
 from axv.pipeline.runtime.phrases import counted
-from axv.pipeline.runtime.runs import RUN, Run, jsonl_text, read_json, read_jsonl
+from axv.pipeline.runtime.runs import RUN, Run, jsonl_text, located, read_json, read_jsonl, recorded
 from axv.pipeline.runtime.status.tables import counts_table, papers_summed_up
 from axv.pipeline.runtime.step import Given, Papers, Size, Skill, Step, Taken
 from axv.pipeline.runtime.summary import JUDGMENTS
@@ -92,7 +92,7 @@ def carried(rows: Iterable[dict[str, Any]], reached: Mapping[str, dict[str, Any]
 
 def abstract_rows(origin: Path) -> dict[str, Mapping[str, Any]]:
     went_on_from = read_json(origin / RUN).get("from")
-    for run in (origin, *([Path(went_on_from)] if went_on_from else [])):
+    for run in (origin, *([located(went_on_from, Run.of(origin).folder)] if went_on_from else [])):
         if (path := run / abstract.NAME / JUDGMENTS).is_file():
             return {row["id"]: row for row in read_jsonl(path)}
     return {}
@@ -223,7 +223,7 @@ def sum_up(part: Run, judgments: Sequence[Mapping[str, Any]], papers: Sequence[M
     skills = chunk_skills(part)
     tiered = final_tiers(papers, judgments, skills)
     (part.result / TIERED).write_text(jsonl_text(tiered), encoding="utf-8")
-    return {"tiers": str(part.result / TIERED), "statistics": statistics(tiered, judgments, papers, skills)}
+    return {"tiers": recorded(part.result / TIERED, part.folder), "statistics": statistics(tiered, judgments, papers, skills)}
 
 
 def verdict(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -240,7 +240,7 @@ def marks(row: Mapping[str, Any]) -> list[str]:
     return [f"by {row['decided_by']}", *row.get("directions", []), *filter(None, [row.get("reason")])]
 
 
-def shown(statistics: Mapping[str, Any]) -> list[RenderableType]:
+def shown(statistics: Mapping[str, Any], _folder: Path) -> list[RenderableType]:
     counts = statistics["counts"]
     parts: list[RenderableType] = [
         counts_table("Final tiers", {LABELS[tier]: counts["by_tier"][tier] for tier in TIERS}),

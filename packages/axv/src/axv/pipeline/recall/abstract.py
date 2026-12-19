@@ -126,7 +126,7 @@ def outcomes(part: Run, last: bool) -> dict[str, Outcome]:  # noqa: FBT001
     return found
 
 
-def shown(statistics: Mapping[str, Any]) -> list[RenderableType]:
+def shown(statistics: Mapping[str, Any], _folder: Path) -> list[RenderableType]:
     counts = statistics["counts"]
     judged = counts["judged"]
     if not judged:

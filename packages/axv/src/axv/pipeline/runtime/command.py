@@ -27,7 +27,22 @@ from axv.pipeline.runtime.asked import Asked, asked_of
 from axv.pipeline.runtime.config import Settings, read_settings
 from axv.pipeline.runtime.expectations import Expectations, Outcome, comparison, read_expectations
 from axv.pipeline.runtime.phrases import counted, listed
-from axv.pipeline.runtime.runs import RESULTS, RUN, Run, json_text, jsonl_text, new_run, read_json, read_jsonl, removed_unless_whole, write_whole
+from axv.pipeline.runtime.runs import (
+    RESULTS,
+    RUN,
+    Run,
+    json_text,
+    jsonl_text,
+    located,
+    located_paths,
+    new_run,
+    read_json,
+    read_jsonl,
+    recorded,
+    recorded_paths,
+    removed_unless_whole,
+    write_whole,
+)
 from axv.pipeline.runtime.status.state import StatusError, named_run
 from axv.pipeline.runtime.status.view import readable
 from axv.pipeline.runtime.step import Flow, Given, Step, Taken
@@ -72,10 +87,10 @@ RESULTS_FOLDERS = (
     "dir in the [pipeline] section of the config (~/.cache/axv without it) holds a folder for each stage, {stages}, and each holds the runs of its"
     " stage. A run of DATE is runs/date-DATE/RUN/ there, and a run of named papers is runs/papers-HASH/RUN/, where HASH stands for the set of papers"
     " and RUN is the time it started. There, run.json holds what the run was started with and summary.json what stdout shows; the run.json of a run"
-    " that goes on from another names that run under from. Each step has a folder of its own, {steps}: judgments.jsonl holds the judgments of the"
-    " chunks that passed the check, and attempts.jsonl and logs/ record each attempt of each agent.{own} work/ beside runs/ holds the folders the"
-    " agents work in, under the same names. sessions/ in the folder of a step there keeps the session of each agent; the session of an attempt in"
-    " attempts.jsonl names it, and to ask that agent about its judgments, go on with it:"
+    " that goes on from another names that run under from. A path these files hold is relative to dir when it lies inside dir. Each step has a folder"
+    " of its own, {steps}: judgments.jsonl holds the judgments of the chunks that passed the check, and attempts.jsonl and logs/ record each attempt"
+    " of each agent.{own} work/ beside runs/ holds the folders the agents work in, under the same names. sessions/ in the folder of a step there"
+    " keeps the session of each agent; the session of an attempt in attempts.jsonl names it, and to ask that agent about its judgments, go on with it:"
 )
 RESULTS_HELP = f"""\
 where the results go:
@@ -273,7 +288,7 @@ def prepare_after(previous: Step, step: Step, run: Run, given: Given) -> None:
     try:
         if step.entering is None:
             raise RunCommandError(f"{step.title} cannot go on from {previous.title} within one run")
-        step.prepare(run.part(step.name), step.entering(run.part(previous.name)), described[step.name], given)
+        step.prepare(run.part(step.name), step.entering(run.part(previous.name)), located_paths(described[step.name], step.path_names, run.folder), given)
     except AxvError as error:
         raise RunCommandError(f"{error}; the {previous.title} step is done, so go on later with the same command and --resume {run.name}") from None
 
@@ -306,7 +321,11 @@ def step_summary(step: Step, judge: Judge, invocations: list[dict[str, Any]], en
     names = [chunk.name for chunk in chunk_folders(part)]
     passed = passed_chunks(part)
     papers = read_jsonl(part.result / PAPERS)
-    summary: dict[str, Any] = {"result": str(part.result), "work": str(part.work), "sessions": str(part.work / SESSIONS)}
+    summary: dict[str, Any] = {
+        "result": recorded(part.result, part.folder),
+        "work": recorded(part.work, part.folder),
+        "sessions": recorded(part.work / SESSIONS, part.folder),
+    }
     summary |= {"papers": len(papers), "chunks": len(names)}
     attempts = attempts_part(names, passed, judge.history, len(invocations))
     ended = outcome(attempts["states"], judge.signal)
@@ -318,7 +337,7 @@ def step_summary(step: Step, judge: Judge, invocations: list[dict[str, Any]], en
     judgments = judgments_of(part, passed)
     (part.result / JUDGMENTS).write_text(jsonl_text(judgments), encoding="utf-8")
     complete = len(passed) == len(names)
-    summary |= {"complete": complete, "judgments": str(part.result / JUDGMENTS)}
+    summary |= {"complete": complete, "judgments": recorded(part.result / JUDGMENTS, part.folder)}
     summary |= step.sum_up(part, judgments, papers)
     if not complete:
         summary["unjudged_papers"] = [paper["id"] for name in names if name not in passed for paper in read_jsonl(part.work / CHUNKS / name / PAPERS)]
@@ -330,7 +349,7 @@ def step_summary(step: Step, judge: Judge, invocations: list[dict[str, Any]], en
 def sum_up(flow: Flow, judged: Judged, steps: Sequence[Step], environment: Environment, expected: Expectations | None) -> int:
     run, described, reports, signalled = judged.run, judged.described, judged.reports, judged.signal
     names = [step.name for step in steps]
-    summary: dict[str, Any] = {"run": run.name, "result": str(run.result), "work": str(run.work)}
+    summary: dict[str, Any] = {"run": run.name, "result": recorded(run.result, run.folder), "work": recorded(run.work, run.folder)}
     summary |= {name: value for name, value in described.items() if name not in names}
     for name in names:
         summary[name] = {**described[name], **reports.get(name, {"ended": NOT_STARTED})}
@@ -344,9 +363,9 @@ def sum_up(flow: Flow, judged: Judged, steps: Sequence[Step], environment: Envir
         summary["expectations"] = comparison(expected, outcomes_of(run, steps), titles)
     summary["finished_at"] = now(environment).isoformat(timespec="seconds")
     write_whole(run.result / SUMMARY, json_text(summary))
-    write_result(environment.stdout, summary, partial(readable, flow))
+    write_result(environment.stdout, summary, partial(readable, flow, run.folder))
     if ended != FINISHED:
-        environment.stderr.write(unfinished_text(summary, {step.name: step.title for step in steps}))
+        environment.stderr.write(unfinished_text(summary, {step.name: step.title for step in steps}, run.folder))
     if signalled is not None:
         return EXIT_SIGNALLED + signalled
     return EXIT_CODES.get(ended, 0)
@@ -426,16 +445,16 @@ def started(request: Request) -> Generator[tuple[Run, Expectations | None]]:
                 "steps": [step.name for step in steps],
                 **({"model": options.model or settings.steps[first.name].model} if one_model(steps) else {}),
                 "extra": options.extra,
-                "taste": str(taste),
+                "taste": recorded(taste, run.folder),
                 "taste_sha256": sha256_of(taste),
                 "started_at": began.isoformat(timespec="seconds"),
                 "papers": len(papers),
-                **choices,
+                **{step.name: recorded_paths(choices[step.name], step.path_names, run.folder) for step in steps},
             }
             if withdrawn is not None:
                 described["withdrawn"] = [{name: paper.get(name) for name in WITHDRAWN_FIELDS} for paper in withdrawn]
             if first.source is not None:
-                described["from"] = None if origin is None else str(origin)
+                described["from"] = None if origin is None else recorded(origin, run.folder)
             (run.result / RUN).write_text(json_text(described), encoding="utf-8")
             first.prepare(run.part(first.name), papers, choices[first.name], given)
         yield run, expected
@@ -492,6 +511,10 @@ def source_run(source: Step, options: argparse.Namespace, settings: Settings, en
         raise RunCommandError(f"{error}; no folder of that name exists either") from None
 
 
+def held_place(value: str | None, run: Run) -> Path | None:
+    return None if value is None else located(value, run.folder).resolve()
+
+
 def announce(run: Run, doing: str, environment: Environment) -> None:
     environment.stderr.write(f"{doing} run {run.full_name}; axv status {run.full_name} shows how it goes\n")
     environment.stderr.flush()
@@ -522,19 +545,22 @@ def resumed_run(request: Request) -> Run:
     kept: dict[str, tuple[Any, Any]] = {
         "model": (options.model, described.get("model")),
         "extra": (options.extra, described["extra"]),
-        "taste": (str(taste) if (taste := given_path(environment, options.taste)) else None, described["taste"]),
+        "taste": (given_path(environment, options.taste), held_place(described["taste"], run)),
     }
     if described.get("from") is not None:
         origin = source_run(steps[0].source, options, settings, environment) if steps[0].source is not None else None
-        kept["from"] = (str(origin) if origin else None, described["from"])
+        kept["from"] = (origin and origin.resolve(), held_place(described["from"], run))
     for step in steps:
-        paths = (*(each.key for each in step.skills), *(each.name for each in step.files))
-        given = {key: str(path) if (path := given_path(environment, getattr(options, option(step, key)))) else None for key in paths}
-        given |= {name: getattr(options, option(step, name)) for name in (*(each.model_key for each in step.own_models), *(size.name for size in step.sizes))}
-        kept |= {option(step, name): (value, described[step.name][name]) for name, value in given.items()}
-    for name, (given_value, recorded) in kept.items():
-        if given_value is not None and given_value != recorded:
-            raise RunCommandError(f"{run.name} was started with {name.replace('_', ' ')} {recorded}; a resumed run keeps it, so leave the option out")
+        held = described[step.name]
+        given = {key: (given_path(environment, getattr(options, option(step, key))), held_place(held[key], run)) for key in step.path_names}
+        given |= {
+            name: (getattr(options, option(step, name)), held[name])
+            for name in (*(each.model_key for each in step.own_models), *(size.name for size in step.sizes))
+        }
+        kept |= {option(step, name): pair for name, pair in given.items()}
+    for name, (given_value, kept_value) in kept.items():
+        if given_value is not None and given_value != kept_value:
+            raise RunCommandError(f"{run.name} was started with {name.replace('_', ' ')} {kept_value}; a resumed run keeps it, so leave the option out")
     return run
 
 

@@ -1,3 +1,6 @@
+import resource
+from contextlib import contextmanager
+
 import pytest
 
 from axv.papers.cache import Cache, Copy
@@ -50,10 +53,20 @@ def test_keeping_again_replaces_the_copy_and_leaves_nothing_else_behind(cache):
     assert [path.name for path in kept.path.parent.iterdir()] == ["arxiv.html"]
 
 
-def test_a_copy_that_could_not_be_written_leaves_the_one_before_it(cache):
+@contextmanager
+def files_cut_off_at(size):
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+
+
+def test_a_copy_that_breaks_off_while_it_is_written_leaves_the_one_before_it(cache):
     kept = cache.keep(FIRST, "arxiv.html", b"complete")
-    with pytest.raises(TypeError):
-        cache.keep(FIRST, "arxiv.html", "not bytes")
+    with files_cut_off_at(1024), pytest.raises(OSError, match="File too large"):
+        cache.keep(FIRST, "arxiv.html", b"later" * 1024)
     assert kept.path.read_bytes() == b"complete"
     assert [path.name for path in kept.path.parent.iterdir()] == ["arxiv.html"]
 

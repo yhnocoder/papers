@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from axv.common.config import ConfigError, configured_folder, nearest_config, settings_of
+from axv.common.config import ConfigError, configured_folder, expanded, nearest_config, settings_of
 from axv.common.environment import Environment
 from axv.pipeline.runtime.agents.skills import packaged_instructions, packaged_taste
 from axv.pipeline.runtime.step import Flow, Step
@@ -39,7 +39,7 @@ def read_settings(config: Path | None, environment: Environment, flow: Flow) -> 
     steps = flow.steps
     found = nearest_config(config, environment)
     if found is None:
-        defaults = {name: step_settings(Path(), step, {}, {}, environment.cache) for name, step in steps.items()}
+        defaults = {name: step_settings(Path(), step, {}, {}, environment) for name, step in steps.items()}
         return Settings(environment.cache, CONCURRENCY, QUIET_AFTER, defaults)
     held = section(found, settings_of(found, PIPELINE), PIPELINE)
     only_known(found, held, PIPELINE, PIPELINE_KEYS)
@@ -50,10 +50,10 @@ def read_settings(config: Path | None, environment: Environment, flow: Flow) -> 
             if step.section != stage:
                 only_known(found, section(found, nested(found, step.section), step.section), step.section, step_keys(step))
     return Settings(
-        folder=configured_folder(found, PIPELINE) or environment.cache,
+        folder=configured_folder(found, PIPELINE, environment.home) or environment.cache,
         concurrency=whole_number(found, held, "concurrency", CONCURRENCY, PIPELINE),
         quiet_after=seconds_of(found, held, "quiet_after", QUIET_AFTER, PIPELINE),
-        steps={name: step_settings(found, step, nested(found, step.stage), nested(found, step.section), environment.cache) for name, step in steps.items()},
+        steps={name: step_settings(found, step, nested(found, step.stage), nested(found, step.section), environment) for name, step in steps.items()},
     )
 
 
@@ -83,18 +83,23 @@ def nested(path: Path, where: str) -> object:
     return held
 
 
-def step_settings(path: Path, step: Step, stage_settings: object, step_section: object, cache: Path) -> StepSettings:
+def step_settings(path: Path, step: Step, stage_settings: object, step_section: object, environment: Environment) -> StepSettings:
     stage = section(path, stage_settings, step.stage)
     where = step.section
     held = section(path, step_section, where)
     return StepSettings(
-        taste=file_of(path, stage, "taste", step.stage) or packaged_taste(step.stage),
+        taste=file_of(path, stage, "taste", step.stage, environment.home) or packaged_taste(step.stage),
         model=None if step.model is None else model_of(path, stage, "model", step.model, step.stage),
-        instructions={skill.key: file_of(path, held, skill.key, where) or packaged_instructions(step.stage, skill.name) for skill in step.skills},
+        instructions={
+            skill.key: file_of(path, held, skill.key, where, environment.home) or packaged_instructions(step.stage, skill.name) for skill in step.skills
+        },
         timeout=seconds_of(path, held, "timeout", step.timeout, where),
         sizes={size.name: whole_number(path, held, size.name, size.default, where) for size in step.sizes},
         models={skill.name: model_of(path, held, skill.model_key, skill.model, where) for skill in step.skills if skill.model is not None},
-        files={each.name: file_of(path, held, each.name, where) or (cache / each.cached if each.cached else None) for each in step.files},
+        files={
+            each.name: file_of(path, held, each.name, where, environment.home) or (environment.cache / each.cached if each.cached else None)
+            for each in step.files
+        },
     )
 
 
@@ -106,13 +111,13 @@ def section(path: Path, settings: object, where: str) -> Mapping[str, Any]:
     return cast("Mapping[str, Any]", settings)
 
 
-def file_of(path: Path, settings: Mapping[str, Any], name: str, where: str) -> Path | None:
+def file_of(path: Path, settings: Mapping[str, Any], name: str, where: str, home: Path) -> Path | None:
     named: object = settings.get(name)
     if named is None:
         return None
     if not isinstance(named, str) or not named.strip():
         raise ConfigError(f"{path}: [{where}] {name} must be the path of a file")
-    return path.parent / Path(named).expanduser()
+    return path.parent / expanded(named, home)
 
 
 def whole_number(path: Path, settings: Mapping[str, Any], name: str, default: int, where: str) -> int:

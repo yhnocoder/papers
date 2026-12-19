@@ -33,7 +33,7 @@ def written(tmp_path, text):
 
 
 def test_reads_the_scope_from_the_catalog_section(tmp_path):
-    path = written(tmp_path, '[catalog]\ncategories = ["cs.LG", "cs.CL"]\nstart = 2026-01-01\n\n[catalog.store]\nbucket = "b"\n')
+    path = written(tmp_path, '[catalog]\ncategories = ["cs.LG", "cs.CL"]\nstart = 2026-01-01\n\n[catalog.remote]\nbucket = "b"\n')
     assert read_scope(path) == Scope(frozenset({"cs.LG", "cs.CL"}), date(2026, 1, 1))
 
 

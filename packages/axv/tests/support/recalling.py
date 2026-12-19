@@ -1,16 +1,17 @@
+import fcntl
 import hashlib
-import io
 import json
-import shutil
-import sys
-import tempfile
+from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
-from support import offline
+from support.configs import written_config
+from support.edits import rows_in
+from support.programs import calls_of, faked
+from support.running import run
 from support.served import Arxiv
 
 from axv.catalog.lookup import named_papers
-from axv.cli import main
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "pipeline" / "recall"
 CATALOG = Path(__file__).parent.parent / "fixtures" / "batch" / "catalog"
@@ -18,39 +19,18 @@ AGENT_LOGS = Path(__file__).parent.parent / "fixtures" / "pipeline" / "runtime" 
 IDS = [json.loads(line)["id"] for line in (FIXTURES / "chunk" / "papers.jsonl").read_text().splitlines()]
 LABEL = "papers-" + hashlib.sha256(" ".join(sorted(IDS)).encode()).hexdigest()[:8]
 RUN = f"{LABEL}/20261214T093000Z"
-CONFIG = f'[pipeline]\ndir = "."\n\n[recall.abstract]\nchunk_size = 6\n\n[catalog]\ndir = "{CATALOG}"\n'
-FAKE_AGENTRUN = """#!{python}
-import json, sys
-from pathlib import Path
-here = Path(__file__).parent
-chunk = Path(sys.argv[sys.argv.index("--cwd") + 1])
-step = chunk.parent.parent.name
-with (here / "calls.jsonl").open("a") as calls:
-    files = sorted(str(p.relative_to(chunk)) for p in chunk.rglob("*") if p.is_file())
-    calls.write(json.dumps({{"step": step, "chunk": chunk.name, "argv": sys.argv[1:], "files": files}}) + "\\n")
-plan = json.loads((here / "plan.json").read_text())
-answer = plan[f"{{step}}/{{chunk.name}}"].pop(0)
-(here / "plan.json").write_text(json.dumps(plan))
-if isinstance(answer, str):
-    answer = {{"judged": answer}}
-for name, content in answer.get("files", {{}}).items():
-    (chunk / name).parent.mkdir(parents=True, exist_ok=True)
-    (chunk / name).write_text(content)
-if "judged" in answer:
-    (chunk / "judged.jsonl").write_text(answer["judged"])
-sys.stderr.write(answer.get("stderr", ""))
-print(json.dumps(answer.get("end", {{"type": "end", "status": "finished"}})))
-sys.exit(answer.get("exit", 0))
-"""
+SETTINGS = {"pipeline": {"dir": "."}, "recall": {"abstract": {"chunk_size": 6}}, "catalog": {"dir": CATALOG}}
 
 
-class Terminal(io.StringIO):
-    def isatty(self):
-        return True
+@contextmanager
+def still_at_work(work):
+    with (work / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def rows():
-    return [json.loads(line) for line in (FIXTURES / "chunk" / "judged.jsonl").read_text().splitlines()]
+    return rows_in(FIXTURES / "chunk" / "judged.jsonl")
 
 
 def text(judged):
@@ -68,10 +48,8 @@ UNKNOWN_MODEL = {
 }
 
 
-def environment(tmp_path, stdout=None, stderr=None, arxiv=None):
-    variables = {"PATH": str(tmp_path / "bin")}
-    streams = {"stdout": stdout or io.StringIO(), "stderr": stderr or io.StringIO()}
-    return offline.environment(tmp_path, tmp_path / "home", variables=variables, fetch=(arxiv or Arxiv()).fetch, **streams)
+def ran_in(tmp_path, *arguments, arxiv=None, stdout=None):
+    return run(arguments, tmp_path, tmp_path / "home", site=arxiv or Arxiv(), programs=tmp_path / "bin", stdout=stdout)
 
 
 def planned(plan):
@@ -79,28 +57,21 @@ def planned(plan):
 
 
 def fake_agentrun(tmp_path, plan):
-    bin_folder = tmp_path / "bin"
-    bin_folder.mkdir(exist_ok=True)
-    (bin_folder / "calls.jsonl").unlink(missing_ok=True)
-    (bin_folder / "calls.jsonl").touch()
-    fake = bin_folder / "agentrun"
-    fake.write_text(FAKE_AGENTRUN.format(python=sys.executable))
-    fake.chmod(0o755)
-    (bin_folder / "plan.json").write_text(json.dumps(planned(plan)))
-    return fake
+    return faked(tmp_path / "bin", "agentrun", planned(plan))
+
+
+def agentrun_calls(tmp_path):
+    return calls_of(tmp_path / "bin", "agentrun")
 
 
 def recall(tmp_path, plan, *arguments, asked=IDS, command="abstract", arxiv=None):
-    bin_folder = tmp_path / "bin"
     if plan is not None:
         fake_agentrun(tmp_path, plan)
     if not (tmp_path / "axv.toml").exists():
-        (tmp_path / "axv.toml").write_text(CONFIG)
-    stdout, stderr = io.StringIO(), io.StringIO()
+        written_config(tmp_path / "axv.toml", SETTINGS)
     words = [command] if command in ("curate", "reading") else ["recall", command]
-    code = main([*words, *asked, "--concurrency", "1", *arguments], environment(tmp_path, stdout, stderr, arxiv))
-    calls = [json.loads(line) for line in (bin_folder / "calls.jsonl").read_text().splitlines()]
-    return code, stdout.getvalue(), stderr.getvalue(), calls
+    ran = ran_in(tmp_path, *words, *asked, "--concurrency", "1", *arguments, arxiv=arxiv)
+    return replace(ran, calls=agentrun_calls(tmp_path))
 
 
 def result_of(tmp_path, name=RUN):
@@ -108,7 +79,7 @@ def result_of(tmp_path, name=RUN):
 
 
 def judged_ids(run, step="abstract"):
-    return [row["id"] for row in map(json.loads, (run / step / "judgments.jsonl").read_text().splitlines())]
+    return [row["id"] for row in rows_in(run / step / "judgments.jsonl")]
 
 
 def cached(tmp_path, *names):
@@ -127,19 +98,3 @@ def cached_at_catalog_version(tmp_path, *ids):
         kept.mkdir(parents=True, exist_ok=True)
         for original in saved.iterdir():
             (kept / original.name).write_bytes(original.read_bytes())
-
-
-MADE_ONCE: dict[str, tuple[tempfile.TemporaryDirectory[str], str]] = {}
-
-
-def made_once(tmp_path, name, make):
-    if name not in MADE_ONCE:
-        kept = tempfile.TemporaryDirectory()
-        MADE_ONCE[name] = (kept, str(make(Path(kept.name).resolve())))
-    kept, result = MADE_ONCE[name]
-    origin, copy = str(Path(kept.name).resolve()), str(tmp_path)
-    shutil.copytree(origin, copy, dirs_exist_ok=True)
-    for path in tmp_path.rglob("*"):
-        if path.is_file() and origin.encode() in (content := path.read_bytes()):
-            path.write_bytes(content.replace(origin.encode(), copy.encode()))
-    return Path(result.replace(origin, copy))

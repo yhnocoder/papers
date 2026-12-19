@@ -40,7 +40,20 @@ from axv.pipeline.runtime.command import (
     sum_up,
 )
 from axv.pipeline.runtime.config import Settings, read_settings
-from axv.pipeline.runtime.runs import RUN, Run, json_text, new_run, read_json, read_jsonl, removed_unless_whole, write_whole
+from axv.pipeline.runtime.runs import (
+    RUN,
+    Run,
+    json_text,
+    located,
+    located_paths,
+    new_run,
+    read_json,
+    read_jsonl,
+    recorded,
+    recorded_paths,
+    removed_unless_whole,
+    write_whole,
+)
 from axv.pipeline.runtime.step import Flow, Given, Step
 from axv.pipeline.runtime.summary import SUMMARY
 
@@ -164,7 +177,7 @@ def put_together(day: Day, part: Run, run: Run, assembling: Assembling, built_at
         built_at=built_at,
     )
     folder = run.result / EDITION
-    return described(assembler()(day, composed, folder, assembling.caches), folder)
+    return described(assembler()(day, composed, folder, assembling.caches), recorded(folder, run.folder))
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,7 +208,8 @@ def started(request: Request, step: Step, asked: Asked) -> Opened:
         run.work.mkdir(parents=True)
         keep_skills(part, step, chosen)
         described = {**asked.source, "steps": [step.name], "extra": None}
-        described |= {"started_at": began.isoformat(timespec="seconds"), "papers": len(day.papers), "from": str(origin), step.name: chosen}
+        described |= {"started_at": began.isoformat(timespec="seconds"), "papers": len(day.papers), "from": recorded(origin, run.folder)}
+        described[step.name] = recorded_paths(chosen, step.path_names, run.folder)
         (run.result / RUN).write_text(json_text(described), encoding="utf-8")
         held = {**plan.as_json(), "tiers": tiers, "feedback_seq": last_seq(feedback), "glossary": glossary}
         (part.result / PLAN_FILE).write_text(json_text(held), encoding="utf-8")
@@ -214,7 +228,8 @@ def resumed(request: Request, step: Step, asked: Asked) -> Opened:
     described = read_json(run.result / RUN)
     held = read_json(run.part(step.name).result / PLAN_FILE)
     announce(run, "Going on with", request.environment)
-    return Opened(run, described, day_of(Path(described["from"]), described["date"]), held["tiers"], held["feedback_seq"])
+    described[step.name] = located_paths(described[step.name], step.path_names, run.folder)
+    return Opened(run, described, day_of(located(described["from"], run.folder), described["date"]), held["tiers"], held["feedback_seq"])
 
 
 def run_compose(flow: Flow, step: Step, options: argparse.Namespace, environment: Environment) -> int:
