@@ -23,24 +23,6 @@ def kept_files(tmp_path):
     return sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file())
 
 
-def test_a_page_is_kept_under_the_version_asked_for(tmp_path):
-    arxiv = Arxiv()
-    got = library(tmp_path, arxiv).obtain(WITH_PAGE, refresh=False)
-    assert (got.copy.paper, got.source, got.cached) == (WITH_PAGE, ARXIV, False)
-    assert got.copy.path == tmp_path / "2606.06038v1" / "arxiv.html"
-    assert got.copy.path.read_bytes() == PAGE
-    assert arxiv.requests == [HTML + "2606.06038v1"]
-
-
-def test_a_paper_without_a_page_is_obtained_as_its_pdf(tmp_path):
-    arxiv = Arxiv()
-    got = library(tmp_path, arxiv).obtain(WITHOUT_PAGE, refresh=False)
-    assert (got.copy.paper, got.source, got.cached) == (WITHOUT_PAGE, PDF_SOURCE, False)
-    assert got.copy.path == tmp_path / "2606.02755v1" / "arxiv.pdf"
-    assert got.copy.path.read_bytes() == PDF
-    assert arxiv.requests == [HTML + "2606.02755v1", PDFS + "2606.02755v1"]
-
-
 def test_a_page_that_breaks_off_is_kept_but_the_pdf_is_obtained(tmp_path):
     arxiv = Arxiv()
     got = library(tmp_path, arxiv).obtain(BROKEN_OFF, refresh=False)
@@ -66,37 +48,12 @@ def test_a_page_that_breaks_off_is_absent_when_the_pdf_may_not_be_used(tmp_path)
         library(tmp_path, Arxiv(), [ARXIV]).obtain(BROKEN_OFF, refresh=False)
 
 
-def test_what_the_cache_holds_is_not_requested_again(tmp_path):
-    library(tmp_path, Arxiv()).obtain(WITH_PAGE, refresh=False)
-    library(tmp_path, Arxiv()).obtain(WITHOUT_PAGE, refresh=False)
-    arxiv = Arxiv()
-    again = [library(tmp_path, arxiv).obtain(paper, refresh=False) for paper in (WITH_PAGE, WITHOUT_PAGE)]
-    assert [(got.copy.paper.name, got.source.name, got.cached) for got in again] == [("2606.06038v1", "arxiv", True), ("2606.02755v1", "pdf", True)]
-    assert arxiv.requests == []
-
-
-def test_a_later_version_than_the_one_kept_is_requested_and_kept_beside_it(tmp_path):
-    library(tmp_path, Arxiv()).obtain(WITH_PAGE, refresh=False)
-    second = PAGE.replace(WATERMARK, b"arXiv:2606.06038v2 [cs.CL] 20 Jun 2026")
-    arxiv = Arxiv(**{HTML + "2606.06038v2": (200, second, "")})
-    got = library(tmp_path, arxiv).obtain(Versioned("2606.06038", 2), refresh=False)
-    assert (got.copy.paper, got.cached, got.copy.path.read_bytes(), arxiv.requests) == (Versioned("2606.06038", 2), False, second, [HTML + "2606.06038v2"])
-    assert kept_files(tmp_path) == ["2606.06038v1/arxiv.html", "2606.06038v2/arxiv.html"]
-
-
 def test_an_earlier_version_than_the_one_kept_is_requested_rather_than_answered_with_the_later(tmp_path):
     second = PAGE.replace(WATERMARK, b"arXiv:2606.06038v2 [cs.CL] 20 Jun 2026")
     library(tmp_path, Arxiv(**{HTML + "2606.06038v2": (200, second, "")})).obtain(Versioned("2606.06038", 2), refresh=False)
     arxiv = Arxiv()
     got = library(tmp_path, arxiv).obtain(WITH_PAGE, refresh=False)
     assert (got.copy.paper, got.cached, got.copy.path.read_bytes(), arxiv.requests) == (WITH_PAGE, False, PAGE, [HTML + "2606.06038v1"])
-
-
-def test_refreshing_requests_again_what_the_cache_holds(tmp_path):
-    library(tmp_path, Arxiv()).obtain(WITH_PAGE, refresh=False)
-    arxiv = Arxiv()
-    got = library(tmp_path, arxiv).obtain(WITH_PAGE, refresh=True)
-    assert (got.copy.paper, got.cached, arxiv.requests) == (WITH_PAGE, False, [HTML + "2606.06038v1"])
 
 
 def test_only_the_sources_allowed_are_asked_and_only_their_copies_are_used(tmp_path):

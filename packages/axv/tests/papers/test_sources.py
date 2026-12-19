@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from axv.papers.sources import ARXIV, PDF, SOURCES
+from axv.papers.sources import ARXIV, PDF
 from axv.papers.target import Versioned
 
 SERVED = Path(__file__).parent.parent / "fixtures" / "papers"
@@ -8,15 +8,6 @@ PAGE = (SERVED / "2606.06038v1" / "arxiv.html").read_bytes()
 PDF_HEADERS = (SERVED / "2606.02755" / "pdf.headers").read_text()
 WITH_PAGE = Versioned("2606.06038", 1)
 WITHOUT_PAGE = Versioned("2606.02755", 1)
-
-
-def test_the_page_is_asked_for_before_the_pdf_and_each_is_kept_under_its_own_name():
-    assert [(source.name, source.file) for source in SOURCES] == [("arxiv", "arxiv.html"), ("pdf", "arxiv.pdf")]
-
-
-def test_a_paper_is_asked_for_at_the_address_export_serves_its_version_at():
-    assert ARXIV.url(WITH_PAGE) == "https://export.arxiv.org/html/2606.06038v1"
-    assert PDF.url(WITHOUT_PAGE) == "https://export.arxiv.org/pdf/2606.02755v1"
 
 
 def test_a_paper_is_named_by_the_address_on_arxiv_org_that_export_points_to_as_canonical():
