@@ -57,4 +57,4 @@ axv status                         # 看哪些运行在跑、跑到哪了
 - `packages/axv/`：上面这些命令。`src/axv/skills/` 里是交给各步 agent 的说明。
 - `evals/`：Recall 和 Curate 的标准集，修改筛选标准后用来确认没有改坏。
 - `.github/workflows/`：从 arXiv 收割元数据放进 catalog，以及代码检查。
-- `packages/web/`：网页的前后端，部署成一个 Cloudflare Worker。后端目前只做一件事：每天 06:30 UTC 通过 GitHub 启动收割，08:30 UTC 再启动一次，补上前一次的失败。
+- `apps/web/`：网页的前后端，部署成一个 Cloudflare Worker。后端目前只做一件事：每天 06:30 UTC 通过 GitHub 启动收割，08:30 UTC 再启动一次，补上前一次的失败。
