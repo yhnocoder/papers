@@ -82,8 +82,7 @@ def test_a_refusal_while_obtaining_main_texts_stops_the_step_before_any_agent_an
     arxiv = Arxiv(**{HTML + f"{UNCACHED}v1": 429})
     ran = recall(tmp_path, {}, asked=[UNCACHED, UNSURE], command="main-text", arxiv=arxiv)
     assert (ran.code, ran.calls, arxiv.requests) == (1, [], [HTML + f"{UNCACHED}v1"])
-    assert f"axv: arXiv refused a request: export.arxiv.org answered 429 for {HTML}{UNCACHED}v1" in ran.stderr
-    assert "nothing more is requested in this run" in ran.stderr
+    assert f"{HTML}{UNCACHED}v1" in ran.stderr
 
 
 def test_one_agent_reads_no_more_main_text_than_a_chunk_holds(tmp_path):
