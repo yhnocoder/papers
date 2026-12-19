@@ -1,6 +1,8 @@
 import io
 import json
 import re
+import subprocess
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -85,3 +87,18 @@ def run(arguments: Sequence[str], folder: Path, home: Path, *, site: Site | None
         code = stopped.code
     requests, allowed = (site.requests, site.allowed) if site is not None else ([], {})
     return Ran(code, shown.getvalue(), said.getvalue(), folder, home, requests, allowed, pauses)
+
+
+WITHOUT_OPTIONAL_PACKAGES = """
+import sys
+for name in ("bs4", "lxml", "markdownify", "pymupdf"):
+    sys.modules[name] = None
+from axv.cli import entry
+sys.argv = ["axv", *sys.argv[1:]]
+entry()
+"""
+
+
+def without_optional_packages(tmp_path, *arguments):
+    command = [sys.executable, "-c", WITHOUT_OPTIONAL_PACKAGES, *arguments]
+    return subprocess.run(command, capture_output=True, text=True, check=False, cwd=tmp_path)  # noqa: S603

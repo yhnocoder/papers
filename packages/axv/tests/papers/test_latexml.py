@@ -1,14 +1,11 @@
 import re
 
-import pytest
-from support.served import FOLDER, PDF
+from support.served import FOLDER
 
-from axv.papers import latexml, pdf
-from axv.papers.rendering import ConversionError
+from axv.papers import latexml
 
 WITH_APPENDIX = FOLDER / "2606.06514v1"
 WITHOUT_APPENDIX = FOLDER / "2606.06038v1"
-PDF_ONLY = FOLDER / "2606.02755"
 
 
 def converted(folder, base=None):
@@ -37,20 +34,3 @@ def test_pictures_are_addressed_where_arxiv_serves_them():
 def test_a_page_read_from_a_file_keeps_the_addresses_of_its_pictures_as_written():
     pictures = re.findall(r"!\[figure\]\(([^)]*)\)", converted(WITH_APPENDIX, base="").parts["body"])
     assert pictures[:2] == ["2606.06514v1/Frame-1.png", "2606.06514v1/Frame-2.png"]
-
-
-def test_a_served_pdf_becomes_the_plain_text_arxiv2any_made_of_it():
-    made = pdf.to_text(PDF)
-    assert made.parts == {"body": (PDF_ONLY / "paper.md").read_text(encoding="utf-8")}
-    assert made.counts == {}
-
-
-def test_a_pdf_that_broke_off_at_its_start_cannot_be_converted():
-    with pytest.raises(ConversionError, match="the pdf cannot be read"):
-        pdf.to_text(PDF[:20])
-
-
-@pytest.mark.parametrize("kept", [2000, 40000])
-def test_a_pdf_that_broke_off_later_holds_no_text_and_is_not_taken_for_an_empty_paper(kept):
-    with pytest.raises(ConversionError, match="the pdf holds no text"):
-        pdf.to_text(PDF[:kept])

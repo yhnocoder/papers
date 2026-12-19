@@ -1,5 +1,6 @@
 import fcntl
 import json
+import re
 import shutil
 
 import pytest
@@ -27,7 +28,9 @@ from support.recalling import (
     rows,
     text,
 )
-from support.running import Terminal, plain
+from support.running import Terminal, plain, run
+
+from axv.pipeline.flow import FLOW
 
 
 def test_a_chunk_that_fails_the_check_is_judged_again_and_the_run_is_summed_up(tmp_path):
@@ -377,3 +380,10 @@ def test_on_a_terminal_a_run_the_agents_cannot_run_shows_why_and_what_to_do(tmp_
     flat = " ".join(plain(shown).split())
     assert f"The agents cannot run ({blocker}): {' '.join(cannot['detail'].split())}" in flat
     assert " ".join(cannot["fix"].split()) in flat
+
+
+@pytest.mark.parametrize("command", [command for command, steps in FLOW.commands.items() if steps[-1].expected])
+def test_the_help_of_each_command_explains_every_value_its_expectations_may_name(tmp_path, command, capsys):
+    assert run([*command.split(), "--help"], tmp_path, tmp_path / "home").code == 0
+    explained = set(re.findall(r"^    (\w+) {2,}", capsys.readouterr().out.split("What it should get is one of these:")[1], re.MULTILINE))
+    assert explained == set(FLOW.commands[command][-1].expected)
