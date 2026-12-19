@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from pipeline.curate.test_curate import CANDIDATE, CHOSEN, INTERESTED, KEPT, PROMOTED, UNSURE, WANTED, judged_through_main_text
+from pipeline.curate.test_curate import CANDIDATE, CHOSEN, INTERESTED, PROMOTED, UNSURE, WANTED, curated, judged_through_main_text
 from support import offline
 from support.recalling import FIXTURES, Terminal, environment, recall, text
 
@@ -101,15 +101,6 @@ def fake_tongtu(tmp_path, plan):
 
 def tongtu_calls(tmp_path):
     return [json.loads(line) for line in (tmp_path / "bin" / "tongtu-calls.jsonl").read_text().splitlines()]
-
-
-def curated(tmp_path):
-    judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
-    code, stdout, _stderr, _calls = recall(
-        tmp_path, {"curate/review": [text([PROMOTED])], "curate/pick": [text([KEPT])]}, asked=[UNSURE, WANTED], command="curate"
-    )
-    assert code == 0
-    return Path(json.loads(stdout)["result"])
 
 
 def translate(tmp_path, plan, *arguments, stdout=None):

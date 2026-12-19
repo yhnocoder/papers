@@ -30,6 +30,7 @@ dev = [
     "pyarrow-stubs>=20.0.0.20260819",
     "pyright>=1.1.414",
     "pytest>=9.2",
+    "pytest-xdist>=3.9.0",
     "ruff>=0.17.7",
 ]
 
@@ -38,6 +39,7 @@ requires = ["uv_build>=0.13.9,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.pytest.ini_options]
+addopts = ["-n", "auto", "--dist", "worksteal"]
 testpaths = ["tests"]
 pythonpath = ["tests"]
 filterwarnings = ["ignore:builtin type .* has no __module__ attribute:DeprecationWarning"]

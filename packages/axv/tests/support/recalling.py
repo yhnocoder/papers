@@ -1,7 +1,9 @@
 import hashlib
 import io
 import json
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 from support import offline
@@ -125,3 +127,19 @@ def cached_at_catalog_version(tmp_path, *ids):
         kept.mkdir(parents=True, exist_ok=True)
         for original in saved.iterdir():
             (kept / original.name).write_bytes(original.read_bytes())
+
+
+MADE_ONCE: dict[str, tuple[tempfile.TemporaryDirectory[str], str]] = {}
+
+
+def made_once(tmp_path, name, make):
+    if name not in MADE_ONCE:
+        kept = tempfile.TemporaryDirectory()
+        MADE_ONCE[name] = (kept, str(make(Path(kept.name).resolve())))
+    kept, result = MADE_ONCE[name]
+    origin, copy = str(Path(kept.name).resolve()), str(tmp_path)
+    shutil.copytree(origin, copy, dirs_exist_ok=True)
+    for path in tmp_path.rglob("*"):
+        if path.is_file() and origin.encode() in (content := path.read_bytes()):
+            path.write_bytes(content.replace(origin.encode(), copy.encode()))
+    return Path(result.replace(origin, copy))

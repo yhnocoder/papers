@@ -76,7 +76,7 @@ def test_a_picture_the_paper_already_has_as_png_is_given_as_it_is_and_glossary_t
         (lambda chunk: (chunk / "drafts" / "draft.md").write_text(draft_of(chunk).split("\n", 1)[1]), "drafts/draft.md 的第一行要是「# 标题」"),
         (lambda chunk: (chunk / "figures" / "opsd_mechanism.svg").unlink(), "（figures/opsd_mechanism.svg）找不到文件 figures/opsd_mechanism.svg"),
         (lambda chunk: (chunk / "judged.jsonl").unlink(), "[[on-policy-self-distillation]]"),
-        (lambda chunk: (chunk / "drafts" / "draft.md").write_text(draft_of(chunk).replace("early.svg", "late.svg")), "不是 papers.md 列出的图"),
+        (lambda chunk: (chunk / "drafts" / "draft.md").write_text(draft_of(chunk).replace("rclen_v2.svg", "rclen_v3.svg")), "不是 papers.md 列出的图"),
     ],
 )
 def test_a_draft_that_cannot_be_given_to_the_reader_is_named_and_leaves_no_reader_folder(chunk, spoil, complaint):
