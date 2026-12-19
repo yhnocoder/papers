@@ -289,12 +289,13 @@ def test_a_second_harvest_on_the_same_day_writes_a_second_file(tmp_path):
     assert [row["id"] for row in pq.read_table(again.folder / "built" / "data" / "daily" / "2026-12-14-2.parquet").to_pylist()] == ["2612.20002"]
 
 
-def test_a_dry_run_of_harvest_requests_nothing_and_names_what_a_run_may_write(tmp_path):
+def test_a_dry_run_of_harvest_requests_nothing_keeps_no_record_of_requests_and_names_what_a_run_may_write(tmp_path):
     run(tmp_path, IMPORT, [record()])
     before = (tmp_path / "repo" / "packages" / "axv" / "built" / "state.json").read_text()
     ran = run(tmp_path, [*HARVEST, "--dry-run"])
     built = ran.folder / "built"
-    assert (ran.code, ran.requests) == (0, [])
+    assert (ran.code, ran.requests, ran.pauses) == (0, [], [])
+    assert not (tmp_path / "home").exists()
     assert json.loads(ran.stdout) == {
         "requested_from": "2026-06-04",
         "dry_run": True,
@@ -678,10 +679,3 @@ def test_harvest_waits_between_pages_and_records_when_arxiv_may_be_asked_again(t
     record_of_requests = json.loads((tmp_path / "home" / ".cache" / "axv" / "pacing.json").read_text())
     assert (ran.code, len(ran.requests), ran.pauses) == (0, 3, [10.0, 20.0])
     assert record_of_requests == {"oaipmh.arxiv.org": {"free_at": NOW.timestamp() + 30.0, "done": 0, "busy": False}}
-
-
-def test_harvest_dry_run_asks_arxiv_nothing_and_keeps_no_record_of_requests(tmp_path):
-    run(tmp_path, IMPORT, [record()])
-    ran = run(tmp_path, [*HARVEST, "--dry-run"])
-    assert (ran.code, ran.requests, ran.pauses) == (0, [], [])
-    assert not (tmp_path / "home").exists()
