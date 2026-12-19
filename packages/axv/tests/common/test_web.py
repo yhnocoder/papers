@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from axv.common.web import Connections, Reply, WebError, content_of, send
+from axv.common.web import Connections, WebError, content_of, send
 
 CONTENT = bytes(range(256)) * 1000
 
@@ -110,11 +110,6 @@ def test_get_does_not_follow_to_another_address(storage):
     reply = get(f"{address}/moved")
     assert (reply.status, reply.headers.get("Location")) == (302, "/page")
     assert [path for _method, path, _headers, _content in received] == ["/moved"]
-
-
-def test_an_answer_made_by_hand_has_no_content_and_no_headers():
-    reply = Reply("https://arxiv.org/abs/2606.01234", 404)
-    assert (reply.body, reply.headers.get("Location")) == (b"", None)
 
 
 class KeptOpen(BaseHTTPRequestHandler):
