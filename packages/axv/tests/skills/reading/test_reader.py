@@ -1,6 +1,7 @@
 import json
 import re
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,8 @@ READING = "reading"
 DRAFTED = Path(__file__).parents[2] / "fixtures" / "skills" / "reading" / "2612.17319"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 FIGURE_SOURCE = re.compile(r"!\[[^\]]*\]\(([^)\s]*)\)")
+DRAWN_WIDTH = 900
+WIDEST = 2400
 PAPER_PNG = "https://arxiv.org/html/2612.17319v1/qwen3_fig3_v3.png"
 
 
@@ -50,6 +53,8 @@ def test_the_reader_gets_the_draft_its_figures_as_pictures_and_every_marked_term
         "qwen3_not_stopping_early.svg.png",
     }
     assert all((reader / source).read_bytes().startswith(PNG_SIGNATURE) for source in shown)
+    widths = {Path(source).name: struct.unpack(">I", (reader / source).read_bytes()[16:20])[0] for source in shown}
+    assert (widths["opsd_mechanism.svg.png"], widths["qwen3_aime24_zebra_merged_rclen_v2.svg.png"]) == (2 * DRAWN_WIDTH, WIDEST)
     assert sorted(path.name for path in (reader / "figures").iterdir()) == sorted(Path(source).name for source in shown)
     assert FIGURE_SOURCE.sub("", (reader / "note.md").read_text()) == FIGURE_SOURCE.sub("", draft)
     new_terms = json.loads((chunk / "judged.jsonl").read_text())["terms"]

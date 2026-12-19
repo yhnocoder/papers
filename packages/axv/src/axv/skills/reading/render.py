@@ -1,3 +1,4 @@
+import struct
 import sys
 from pathlib import Path
 
@@ -5,6 +6,8 @@ import resvg_py
 
 DPI_FOR_POINT_SIZES = 96
 ZOOM = 2
+WIDEST = 2400
+MEASURING_ZOOM = 1 / 16
 BACKGROUND = "#ffffff"
 RENDERED = ".png"
 
@@ -18,9 +21,18 @@ def seen(svg: Path) -> bool:
     return rendering.is_file() and rendering.stat().st_mtime >= svg.stat().st_mtime
 
 
-def png_of(svg: Path) -> bytes:
-    picture = resvg_py.svg_to_bytes(svg_path=str(svg), background=BACKGROUND, dpi=DPI_FOR_POINT_SIZES, zoom=ZOOM, resources_dir=str(svg.parent.resolve()))
+def drawn(svg: Path, *, zoom: float | None = None, width: int | None = None) -> bytes:
+    picture = resvg_py.svg_to_bytes(
+        svg_path=str(svg), background=BACKGROUND, dpi=DPI_FOR_POINT_SIZES, zoom=zoom, width=width, resources_dir=str(svg.parent.resolve())
+    )
     return bytes(picture)
+
+
+def png_of(svg: Path) -> bytes:
+    measured_width, _height = struct.unpack(">II", drawn(svg, zoom=MEASURING_ZOOM)[16:24])
+    if measured_width / MEASURING_ZOOM * ZOOM > WIDEST:
+        return drawn(svg, width=WIDEST)
+    return drawn(svg, zoom=ZOOM)
 
 
 def render(svg: Path) -> Path:
