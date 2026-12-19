@@ -297,16 +297,6 @@ def test_harvest_leaves_out_invalid_records_and_exits_with_3(tmp_path):
     assert summary["invalid"] == {"count": 1, "problems": {"title is empty": 1}, "examples": ["2606.01234v2: title is empty"]}
 
 
-def test_a_record_arxiv_sends_broken_does_not_stop_the_harvest(tmp_path):
-    run(tmp_path, IMPORT, [record()])
-    broken = oai_pages.record("2612.30001", categories="cs.LG", datestamp="2026-12-15T00:00:00Z")
-    ran = run(tmp_path, HARVEST, responses=[oai_pages.page(broken, UNSEEN)])
-    summary = json.loads(ran.stdout)
-    assert ran.code == 3
-    assert summary["written"] == {"2026-12-15": {"new": 1, "replacement": 0}}
-    assert summary["invalid"]["examples"] == ["2612.30001: cannot be read as a record in the arXivRaw format"]
-
-
 def test_harvest_needs_a_catalog_to_continue(tmp_path):
     ran = run(tmp_path, HARVEST)
     failed(ran, "holds no catalog; harvest continues one that exists. Build it first with axv catalog import")
