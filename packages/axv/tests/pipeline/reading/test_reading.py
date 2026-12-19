@@ -2,11 +2,11 @@ import json
 import re
 from pathlib import Path
 
-from pipeline.curate.test_curate import UNSURE, WANTED, curated
-from support.recalling import FIXTURES, Terminal, environment, fake_agentrun, plain_lines, recall, still_at_work, text
+from support.recalling import FIXTURES, fake_agentrun, ran_in, recall, still_at_work, text
+from support.running import Terminal, plain_lines
 from support.served import Arxiv
+from support.upstream import UNSURE, WANTED, curated
 
-from axv.cli import main
 from axv.pipeline.runtime.agents.skills import SKILLS
 
 READING_FIXTURES = FIXTURES.parent / "reading"
@@ -121,15 +121,14 @@ def test_on_a_terminal_reading_sums_up_the_notes_of_each_tier_with_their_figures
     curated_with_a_glossary(tmp_path)
     answered = {WANTED: featured_answer(), UNSURE: interested_answer()}
     fake_agentrun(tmp_path, {f"reading/{paper}": [answer] for paper, answer in answered.items()})
-    stdout = Terminal()
-    code = main(["reading", UNSURE, WANTED, "--concurrency", "1"], environment(tmp_path, stdout=stdout, arxiv=served()))
-    lines = plain_lines(stdout.getvalue())
+    ran = ran_in(tmp_path, "reading", UNSURE, WANTED, "--concurrency", "1", arxiv=served(), stdout=Terminal())
+    lines = plain_lines(ran.stdout)
     notes = {paper: answer["files"]["note.md"] for paper, answer in answered.items()}
     figures = {paper: re.findall(r"^!\[[^\]]*\]\(([^)]+)\)", note, re.MULTILINE) for paper, note in notes.items()}
     drawn = sum(not src.startswith("https://") for srcs in figures.values() for src in srcs)
     terms = sum(len(json.loads(answer["judged"])["terms"]) for answer in answered.values())
-    assert code == 0
-    assert not stdout.getvalue().lstrip().startswith("{")
+    assert ran.code == 0
+    assert not ran.stdout.lstrip().startswith("{")
     assert {"Featured 1", "Interested 1"} <= set(lines)
     assert any(line.startswith(f"{sum(map(len, figures.values()))} figures, {drawn} drawn;") and line.endswith(f"; {terms} new terms") for line in lines)
     for paper, label in ((WANTED, "Featured"), (UNSURE, "Interested")):
@@ -138,7 +137,6 @@ def test_on_a_terminal_reading_sums_up_the_notes_of_each_tier_with_their_figures
         assert row.startswith(f"{paper} {title} {label}, length ")
         assert row.endswith(f", {len(figures[paper])} figures")
     [work] = (tmp_path / "reading" / "work").glob("*/*")
-    shown = Terminal()
     with still_at_work(work):
-        main(["status", f"reading/{work.parent.name}/{work.name}"], environment(tmp_path, stdout=shown))
-    assert "1 Featured, 1 Interested notes" in plain_lines(shown.getvalue())
+        shown = ran_in(tmp_path, "status", f"reading/{work.parent.name}/{work.name}", stdout=Terminal()).stdout
+    assert "1 Featured, 1 Interested notes" in plain_lines(shown)

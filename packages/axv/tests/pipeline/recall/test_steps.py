@@ -3,10 +3,9 @@ import re
 import shutil
 from pathlib import Path
 
-from support.recalling import FIXTURES, REJECTED, Terminal, cached, cached_at_catalog_version, environment, recall, text
+from support.recalling import FIXTURES, REJECTED, cached, cached_at_catalog_version, ran_in, recall, text
+from support.running import Terminal, plain
 from support.served import Arxiv
-
-from axv.cli import main
 
 TWO_STEPS = FIXTURES / "two-steps"
 FIRST_STEP = {row["id"]: row for row in map(json.loads, (TWO_STEPS / "abstract.judged.jsonl").read_text().splitlines())}
@@ -166,9 +165,8 @@ def test_expecting_a_tier_or_a_tier_and_above_tells_each_tier_apart(tmp_path):
     assert compared["as_expected"] == 0
     missed = [(row["id"], row["expected"], row["tier"]) for row in compared["not_as_expected"]]
     assert missed == [(UNSURE, "interested+", "related"), (WANTED, "related", "interested")]
-    terminal = Terminal()
-    main(["recall", "run", UNSURE, WANTED, "--resume", json.loads(stdout)["run"], "--expect", "cases.txt"], environment(tmp_path, stdout=terminal))
-    shown = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", terminal.getvalue()).split())
+    terminal = ran_in(tmp_path, "recall", "run", UNSURE, WANTED, "--resume", json.loads(stdout)["run"], "--expect", "cases.txt", stdout=Terminal())
+    shown = " ".join(plain(terminal.stdout).split())
     assert "expected interested+, judged related · model" in shown
     assert "expected related, judged interested · featured candidate · interesting · model" in shown
 
@@ -206,9 +204,8 @@ def test_from_names_the_run_as_status_does_or_by_its_folder(tmp_path):
 def test_on_a_terminal_each_step_is_summed_up_and_the_papers_of_each_tier_come_with_their_summaries(tmp_path):
     _code, stdout, _stderr, _calls = two_steps(tmp_path, FIRST | {"main-text/01": [SECOND]})
     name = json.loads(stdout)["run"]
-    shown = Terminal()
-    main(["recall", "run", UNSURE, WANTED, "--resume", name], environment(tmp_path, stdout=shown))
-    flat = "".join(re.sub(r"\x1b\[[0-9;]*m", "", shown.getvalue()).split())
+    shown = ran_in(tmp_path, "recall", "run", UNSURE, WANTED, "--resume", name, stdout=Terminal()).stdout
+    flat = "".join(plain(shown).split())
     assert "Abstract" in flat
     assert "TiersInterested1Related0Out1" in flat
     assert "EntersCurate:1Interestedpaper,1ofthemFeaturedcandidates" in flat

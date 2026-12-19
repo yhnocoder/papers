@@ -1,12 +1,11 @@
 import json
 import shutil
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from support.checking import checked
 
-from axv.pipeline.runtime.agents.skills import CHECK, keep_skill, packaged_instructions, packaged_taste
+from axv.pipeline.runtime.agents.skills import keep_skill, packaged_instructions, packaged_taste
 
 RECALL, ABSTRACT, MAIN_TEXT = "recall", "abstract", "main-text"
 
@@ -18,11 +17,6 @@ def skill(tmp_path_factory):
     kept = tmp_path_factory.mktemp("kept") / "skill"
     keep_skill(RECALL, ABSTRACT, kept, packaged_taste(RECALL), packaged_instructions(RECALL, ABSTRACT))
     return kept
-
-
-def checked(skill, *arguments):
-    finished = subprocess.run([sys.executable, "-B", str(skill / CHECK), *map(str, arguments)], capture_output=True, text=True, check=False)  # noqa: S603
-    return finished.returncode, finished.stdout + finished.stderr
 
 
 def judged_rows():

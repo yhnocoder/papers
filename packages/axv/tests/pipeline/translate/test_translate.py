@@ -1,14 +1,10 @@
-import io
 import json
-import sys
 from pathlib import Path
 
-from pipeline.curate.test_curate import CANDIDATE, CHOSEN, INTERESTED, PROMOTED, UNSURE, WANTED, curated, judged_through_main_text
-from support import offline
-from support.boundary import watch
-from support.recalling import FIXTURES, Terminal, environment, recall, text
-
-from axv.cli import main
+from support.programs import calls_of, faked
+from support.recalling import FIXTURES, ran_in, recall, text
+from support.running import Terminal, run
+from support.upstream import CANDIDATE, CHOSEN, INTERESTED, PROMOTED, UNSURE, WANTED, curated, judged_through_main_text
 
 SAVED = FIXTURES.parent / "translate" / "2611.34366v1"
 SAVED_WORKDIR = "/Users/zach/.tongtu/papers/2611.34366v1"
@@ -17,36 +13,6 @@ MANIFESTS = {path.name: json.loads(path.read_text()) for path in (SAVED / "build
 PDF_BYTES = b"%PDF-1.7 the Chinese translation"
 SESSIONS_COST = round(MANIFESTS["translate.json"]["session"]["usage"]["cost_usd"] + MANIFESTS["precompile.json"]["fix_session"]["usage"]["cost_usd"], 6)
 DAY = "2026-06-04"
-FAKE_TONGTU = """#!{python}
-import json, os, signal, sys, time
-from pathlib import Path
-here = Path(__file__).parent
-argv = sys.argv[1:]
-workdir = Path(argv[argv.index("--workdir") + 1])
-with (here / "tongtu-calls.jsonl").open("a") as calls:
-    calls.write(json.dumps({{"paper": workdir.name, "argv": argv}}) + "\\n")
-held = workdir / "status.json"
-if argv[0] == "status":
-    print((held if held.exists() else here / "untouched.json").read_text().replace("WORKDIR", str(workdir)))
-    sys.exit(0)
-plan = json.loads((here / "tongtu-plan.json").read_text())
-answers = plan.get(workdir.name)
-if not answers:
-    with (here / "unprepared").open("a") as problems:
-        problems.write(f"tongtu {{argv[0]}} was started for {{workdir.name}}, for which the plan holds no answer\\n")
-    sys.exit(97)
-answer = answers.pop(0)
-(here / "tongtu-plan.json").write_text(json.dumps(plan))
-for name, content in answer["files"].items():
-    (workdir / name).parent.mkdir(parents=True, exist_ok=True)
-    (workdir / name).write_text(content)
-held.write_text(json.dumps(answer["status"]))
-sys.stderr.write(answer.get("stderr", ""))
-if answer.get("interrupt"):
-    os.kill(os.getppid(), signal.SIGINT)
-    time.sleep(30)
-sys.exit(answer.get("exit", 0))
-"""
 
 
 def status_of(changes, state, stage, **fields):
@@ -95,26 +61,14 @@ def interrupted_after_precompile():
 
 
 def fake_tongtu(tmp_path, plan):
-    bin_folder = tmp_path / "bin"
-    bin_folder.mkdir(exist_ok=True)
-    fake = bin_folder / "tongtu"
-    fake.write_text(FAKE_TONGTU.format(python=sys.executable))
-    fake.chmod(0o755)
-    (bin_folder / "untouched.json").write_text(json.dumps(UNTOUCHED))
-    (bin_folder / "tongtu-plan.json").write_text(json.dumps(plan))
-    (bin_folder / "tongtu-calls.jsonl").write_text("")
-    watch(bin_folder / "unprepared")
+    faked(tmp_path / "bin", "tongtu", plan)
+    (tmp_path / "bin" / "untouched.json").write_text(json.dumps(UNTOUCHED))
 
 
-def tongtu_calls(tmp_path):
-    return [json.loads(line) for line in (tmp_path / "bin" / "tongtu-calls.jsonl").read_text().splitlines()]
-
-
-def translate(tmp_path, plan, *arguments, stdout=None):
+def translate(tmp_path, plan, *arguments):
     fake_tongtu(tmp_path, plan)
-    stdout, stderr = stdout or io.StringIO(), io.StringIO()
-    code = main(["translate", *arguments, "--concurrency", "1"], environment(tmp_path, stdout, stderr))
-    return code, stdout.getvalue(), stderr.getvalue(), tongtu_calls(tmp_path)
+    ran = ran_in(tmp_path, "translate", *arguments, "--concurrency", "1")
+    return ran.code, ran.stdout, ran.stderr, calls_of(tmp_path / "bin", "tongtu")
 
 
 def rows_of(summary):
@@ -184,11 +138,10 @@ def test_an_interrupted_paper_goes_on_where_tongtu_stopped_and_its_sessions_are_
 
 def test_a_missing_tongtu_stops_the_run_without_taking_the_papers_for_failed_and_a_resume_goes_on_once_it_is_there(tmp_path):
     origin = curated(tmp_path)
-    stdout, stderr = io.StringIO(), io.StringIO()
-    code = main(["translate", DAY, "--from", str(origin)], environment(tmp_path, stdout, stderr))
-    summary = json.loads(stdout.getvalue())
-    assert (code, summary["translate"]["complete"], summary["translate"]["cannot_run"]["blocker"]) == (5, False, "cannot_start")
-    assert "tongtu: it is not in PATH" in stderr.getvalue()
+    ran = ran_in(tmp_path, "translate", DAY, "--from", str(origin))
+    summary = json.loads(ran.stdout)
+    assert (ran.code, summary["translate"]["complete"], summary["translate"]["cannot_run"]["blocker"]) == (5, False, "cannot_start")
+    assert "tongtu: it is not in PATH" in ran.stderr
     code, _stdout, _stderr, calls = translate(tmp_path, {WANTED: [fetched_source(), translated()]}, DAY, "--resume", summary["run"])
     assert (code, commands_of(calls)) == (0, ["stage fetch", "run"])
 
@@ -204,12 +157,12 @@ def test_axv_status_shows_a_translate_run_and_its_summary_names_each_pdf_and_eac
     origin = curated(tmp_path)
     _code, stdout, _stderr, _calls = translate(tmp_path, {WANTED: [fetched_pdf_only()]}, DAY, "--from", str(origin))
     name = f"translate/date-{DAY}/{json.loads(stdout)['run']}"
-    shown = io.StringIO()
-    assert main(["status"], offline.environment(tmp_path, tmp_path / "home", stdout=shown)) == 0
-    assert json.loads(shown.getvalue()) == {"running": [], "last_ended": name}
-    shown = Terminal()
-    assert main(["status", name], offline.environment(tmp_path, tmp_path / "home", stdout=shown)) == 0
-    drawn = " ".join(shown.getvalue().split())
+    listed = run(["status"], tmp_path, tmp_path / "home")
+    assert listed.code == 0
+    assert json.loads(listed.stdout) == {"running": [], "last_ended": name}
+    shown = run(["status", name], tmp_path, tmp_path / "home", stdout=Terminal())
+    assert shown.code == 0
+    drawn = " ".join(shown.stdout.split())
     assert "0 translated, 1 not translated" in drawn
     assert "only a PDF" in drawn
 

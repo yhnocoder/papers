@@ -7,8 +7,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from support.checking import checked
 
-from axv.pipeline.runtime.agents.skills import CHECK, keep_skill, packaged_instructions, packaged_taste
+from axv.pipeline.runtime.agents.skills import keep_skill, packaged_instructions, packaged_taste
 
 READING = "reading"
 FIXTURES = Path(__file__).parents[2] / "fixtures"
@@ -16,11 +17,6 @@ WRITTEN = FIXTURES / "pipeline" / "reading"
 SAVED_SVG = FIXTURES / "papers" / "2606.06477v1" / "figures" / "ODE.svg"
 INTERESTED, FEATURED = "2612.16928", "2612.16829"
 TIERS = {INTERESTED: "interested", FEATURED: "featured"}
-
-
-def checked(skill, *arguments):
-    finished = subprocess.run([sys.executable, "-B", str(skill / CHECK), *map(str, arguments)], capture_output=True, text=True, check=False)  # noqa: S603
-    return finished.returncode, finished.stdout + finished.stderr
 
 
 def kept(tmp_path, paper):

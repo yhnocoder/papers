@@ -1,7 +1,5 @@
 import fcntl
-import io
 import json
-import re
 import shutil
 
 import pytest
@@ -18,17 +16,15 @@ from support.recalling import (
     REJECTED,
     RUN,
     UNKNOWN_MODEL,
-    Terminal,
-    environment,
     fake_agentrun,
     judged_ids,
+    ran_in,
     recall,
     result_of,
     rows,
     text,
 )
-
-from axv.cli import main
+from support.running import Terminal, plain
 
 
 def test_a_chunk_that_fails_the_check_is_judged_again_and_the_run_is_summed_up(tmp_path):
@@ -101,9 +97,9 @@ def test_a_run_is_resumed_by_the_full_name_it_was_started_under(tmp_path):
 
 def test_a_resumed_run_keeps_its_model(tmp_path):
     recall(tmp_path, {"01": [GOOD_FIRST], "02": [BROKEN_FIRST, BROKEN_FIRST]})
-    stderr = io.StringIO()
-    assert main(["recall", "abstract", *IDS, "--resume", "20261214T093000Z", "--model", "opus"], environment(tmp_path, stderr=stderr)) == 1
-    assert "was started with model sonnet" in stderr.getvalue()
+    ran = ran_in(tmp_path, "recall", "abstract", *IDS, "--resume", "20261214T093000Z", "--model", "opus")
+    assert ran.code == 1
+    assert "was started with model sonnet" in ran.stderr
 
 
 def test_a_resumed_run_keeps_its_taste_and_check_when_the_config_and_the_package_change(tmp_path):
@@ -246,9 +242,7 @@ def test_on_a_terminal_the_result_is_a_summary_for_people_that_names_what_is_mis
     unclear = rows()[6] | {"interest": "cannot_judge", "reason": "unclear", "question": None, "why": "摘要没说清贡献。"}
     recall(tmp_path, {"01": [BROKEN_FIRST, BROKEN_FIRST], "02": [text([unclear, *rows()[7:]])]})
     fake_agentrun(tmp_path, {"01": [BROKEN_FIRST, BROKEN_FIRST]})
-    stdout = Terminal()
-    main(["recall", "abstract", *IDS, "--resume", "20261214T093000Z"], environment(tmp_path, stdout=stdout))
-    shown = stdout.getvalue()
+    shown = ran_in(tmp_path, "recall", "abstract", *IDS, "--resume", "20261214T093000Z", stdout=Terminal()).stdout
     title = json.loads((result_of(tmp_path) / "abstract" / "papers.jsonl").read_text().splitlines()[6])["title"]
     assert not shown.lstrip().startswith("{")
     assert "Judged 6 of 12 papers, so the step is incomplete" in shown
@@ -287,9 +281,8 @@ def test_on_a_terminal_the_papers_not_as_expected_are_listed_with_the_reason_of_
     (tmp_path / "cases.txt").write_text("2606.04031 out\n2606.03770 out\n")
     recall(tmp_path, {"01": [GOOD_FIRST], "02": [BROKEN_FIRST, BROKEN_FIRST]})
     fake_agentrun(tmp_path, {"02": [BROKEN_FIRST, BROKEN_FIRST]})
-    stdout = Terminal()
-    main(["recall", "abstract", *IDS, "--resume", "20261214T093000Z", "--expect", "cases.txt"], environment(tmp_path, stdout=stdout))
-    shown = "".join(re.sub(r"\x1b\[[0-9;]*m", "", stdout.getvalue()).split())
+    terminal = ran_in(tmp_path, "recall", "abstract", *IDS, "--resume", "20261214T093000Z", "--expect", "cases.txt", stdout=Terminal())
+    shown = "".join(plain(terminal.stdout).split())
     assert "1of2asexpected" in shown
     assert "2606.03770" in shown
     assert "".join(rows()[1]["why"].split()) in shown
@@ -382,8 +375,7 @@ def test_ctrl_c_while_the_run_is_made_leaves_no_half_made_run_and_no_traceback(t
 def test_on_a_terminal_a_run_the_agents_cannot_run_shows_why_and_what_to_do(tmp_path, answer, blocker):
     _code, stdout, _stderr, _calls = recall(tmp_path, {"01": [answer, answer], "02": [GOOD_SECOND]})
     cannot = json.loads(stdout)["abstract"]["cannot_run"]
-    shown = Terminal()
-    main(["status", RUN], environment(tmp_path, stdout=shown))
-    flat = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", shown.getvalue()).split())
+    shown = ran_in(tmp_path, "status", RUN, stdout=Terminal()).stdout
+    flat = " ".join(plain(shown).split())
     assert f"The agents cannot run ({blocker}): {' '.join(cannot['detail'].split())}" in flat
     assert " ".join(cannot["fix"].split()) in flat

@@ -1,45 +1,23 @@
-import io
 import json
 import os
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 
-from support import offline
+from support.running import run
 from support.served import CATALOG_CONFIG, FOLDER, HTML, PAGE, PDF, PDFS, Arxiv
-
-from axv.cli import main
 
 KEPT_AT = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 EXPECTED = FOLDER / "2606.06038v1"
 EXPECTED_PDF = FOLDER / "2606.02755"
 
 
-@dataclass(frozen=True)
-class Run:
-    code: int
-    stdout: str
-    stderr: str
-    requests: list[str]
-    folder: Path
-
-    @property
-    def lines(self):
-        return [json.loads(line) for line in self.stdout.splitlines()]
-
-
 def to_md(tmp_path, *arguments, arxiv=None, stdin=""):
     folder = tmp_path / "work"
     folder.mkdir(parents=True, exist_ok=True)
     (tmp_path / "axv.toml").write_text(CATALOG_CONFIG)
-    arxiv = arxiv or Arxiv()
-    stdout, stderr = io.StringIO(), io.StringIO()
-
-    environment = offline.environment(folder, tmp_path / "home", stdin=io.StringIO(stdin), stdout=stdout, stderr=stderr, fetch=arxiv.fetch)
-    code = main(["to", "md", *arguments], environment)
+    ran = run(["to", "md", *arguments], folder, tmp_path / "home", site=arxiv or Arxiv(), stdin=stdin)
     for kept in (tmp_path / "home").rglob("arxiv.*"):
         os.utime(kept, (KEPT_AT.timestamp(), KEPT_AT.timestamp()))
-    return Run(code, stdout.getvalue(), stderr.getvalue(), arxiv.requests, folder)
+    return ran
 
 
 def files_in(folder):

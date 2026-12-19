@@ -2,17 +2,13 @@ import io
 import json
 import subprocess
 import sys
-from dataclasses import dataclass
-from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
-from support import oai_pages, offline
-from support.boundary import unprepared
-from support.offline import NOW
+from support import oai_pages, running
+from support.running import NOW
 
 from axv.cli import main, parser
-from axv.common.web import Reply
 
 CONFIG = '[catalog]\ncategories = ["cs.LG"]\nstart = 2026-01-01\n'
 
@@ -36,38 +32,13 @@ def record(**changes):
 IMPORT = ["catalog", "import", "kaggle", "snapshot.json", "--dir", "built"]
 
 
-@dataclass(frozen=True)
-class Run:
-    code: int
-    stdout: str
-    stderr: str
-    folder: Path
-    requests: list[str]
-    pauses: list[float]
-    allowed: set[float]
-
-
 def run(tmp_path, arguments, records=(), config: str | None = CONFIG, responses=(), **variables: str):
     folder = tmp_path / "repo" / "packages" / "axv"
     folder.mkdir(parents=True, exist_ok=True)
     if config is not None:
         (tmp_path / "repo" / "axv.toml").write_text(config)
     (folder / "snapshot.json").write_text("".join(json.dumps(each, separators=(",", ":")) + "\n" for each in records))
-    stdout, stderr = io.StringIO(), io.StringIO()
-    waiting = list(responses)
-    requests, pauses, allowed = [], [], set()
-
-    def fetch(url, seconds):
-        requests.append(url)
-        allowed.add(seconds)
-        if not waiting:
-            raise unprepared(f"arXiv was asked for {url} after every prepared answer was used")
-        answer = waiting.pop(0)
-        return answer if isinstance(answer, Reply) else Reply(url, 200, answer)
-
-    environment = offline.environment(folder, tmp_path / "home", variables=variables, stdout=stdout, stderr=stderr, fetch=fetch, pause=pauses.append)
-    code = main(arguments, environment)
-    return Run(code, stdout.getvalue(), stderr.getvalue(), folder, requests, pauses, allowed)
+    return running.run(arguments, folder, tmp_path / "home", site=oai_pages.Oai(responses), variables=variables)
 
 
 def test_import_kaggle_builds_a_catalog_and_reports_it(tmp_path):
@@ -262,7 +233,7 @@ def test_harvest_adds_a_daily_file_with_what_the_catalog_lacks_and_reports_it(tm
     assert (ran.code, ran.stderr.splitlines()) == (0, steps)
     assert json.loads(ran.stdout) == summary
     assert ran.requests == ["https://oaipmh.arxiv.org/oai?verb=ListRecords&metadataPrefix=arXivRaw&set=cs&from=2026-06-04"]
-    assert ran.allowed == {120.0}
+    assert set(ran.allowed.values()) == {120.0}
     assert json.loads((built / "state.json").read_text()) == {
         "last_run": {"command": "harvest", "result": "ok", "at": "2026-12-14T09:30:00+00:00", "detail": summary}
     }
@@ -351,7 +322,7 @@ class ClosedReader(io.StringIO):
 def test_a_reader_that_stops_early_is_not_reported_as_a_failure_of_the_command(tmp_path):
     built = run(tmp_path, IMPORT, [record()])
     stderr = io.StringIO()
-    environment = offline.environment(built.folder, tmp_path / "home", stdout=ClosedReader(), stderr=stderr)
+    environment = running.environment(built.folder, tmp_path / "home", stdout=ClosedReader(), stderr=stderr)
     with pytest.raises(BrokenPipeError):
         main(["catalog", "list", "--dir", "built", "--date", "2026-06-04"], environment)
     assert stderr.getvalue() == ""
@@ -403,7 +374,7 @@ def commands_under(command_parser, words=()):
 @pytest.mark.parametrize("words", list(commands_under(parser())), ids=lambda words: " ".join(["axv", *words]))
 def test_the_help_of_every_command_is_shown(tmp_path, words, capsys):
     with pytest.raises(SystemExit) as raised:
-        main([*words, "--help"], offline.environment(tmp_path, tmp_path / "home"))
+        main([*words, "--help"], running.environment(tmp_path, tmp_path / "home"))
     assert raised.value.code == 0
     assert capsys.readouterr().out.startswith(f"usage: {' '.join(['axv', *words])} ")
 

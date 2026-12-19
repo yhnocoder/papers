@@ -1,43 +1,21 @@
-import io
 import json
 import shutil
-from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from support import offline
-from support.offline import NOW
+from support.running import NOW, run
 from support.served import CATALOG, CATALOG_CONFIG, HTML, PAGE, PDF, PDFS, WATERMARK, Arxiv
 
 from axv.catalog.store import SCHEMA
-from axv.cli import main
-
-
-@dataclass(frozen=True)
-class Run:
-    code: int
-    lines: list[dict]
-    stderr: str
-    requests: list[str]
-    allowed: dict[str, float]
-    pauses: list[float]
-    home: Path
-    folder: Path
 
 
 def fetch(tmp_path, *arguments, arxiv=None, stdin="", config=""):
     folder = tmp_path / "work"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "axv.toml").write_text(config if "[catalog]" in config else config + CATALOG_CONFIG)
-    arxiv = arxiv or Arxiv()
-    stdout, stderr, pauses = io.StringIO(), io.StringIO(), []
-    environment = offline.environment(folder, tmp_path / "home", stdin=io.StringIO(stdin), stdout=stdout, stderr=stderr, fetch=arxiv.fetch, pause=pauses.append)
-    code = main(["fetch", *arguments], environment)
-    lines = [json.loads(line) for line in stdout.getvalue().splitlines()]
-    return Run(code, lines, stderr.getvalue(), arxiv.requests, arxiv.allowed, pauses, tmp_path / "home", folder)
+    return run(["fetch", *arguments], folder, tmp_path / "home", site=arxiv or Arxiv(), stdin=stdin)
 
 
 def kept(run):

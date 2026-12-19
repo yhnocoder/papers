@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from support import offline
+from support import running
 
 from axv.catalog.config import Scope, local_directory, read_bucket, read_scope
 from axv.common.config import ConfigError, find_config
@@ -24,7 +24,7 @@ def folder_of(part, named, config, environment):
 
 
 def environment(tmp_path, variables=None):
-    return offline.environment(tmp_path / "repo" / "packages" / "axv", tmp_path / "home", variables=variables or {})
+    return running.environment(tmp_path / "repo" / "packages" / "axv", tmp_path / "home", variables=variables or {})
 
 
 def placed(tmp_path, *parts):

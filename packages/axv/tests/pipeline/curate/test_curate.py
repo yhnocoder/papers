@@ -3,49 +3,27 @@ import re
 import shutil
 from pathlib import Path
 
-from support.recalling import FIXTURES, Terminal, cached_at_catalog_version, environment, made_once, recall, text
+from support.recalling import FIXTURES, cached_at_catalog_version, ran_in, recall, text
+from support.running import Terminal, plain
 from support.served import Arxiv
+from support.upstream import (
+    CANDIDATE,
+    CHOSEN,
+    FIRST_STEP,
+    INTERESTED,
+    KEPT,
+    KEPT_BY_REVIEW,
+    PROMOTED,
+    SECOND_STEP,
+    UNSURE,
+    WANTED,
+    judged_through_main_text,
+)
 
-from axv.cli import main
 from axv.pipeline.runtime.agents.skills import SKILLS
 
-TWO_STEPS = FIXTURES / "two-steps"
-CURATE_FIXTURES = FIXTURES.parent / "curate"
-FIRST_STEP = {row["id"]: row for row in map(json.loads, (TWO_STEPS / "abstract.judged.jsonl").read_text().splitlines())}
-SECOND_STEP = {row["id"]: row for row in map(json.loads, (TWO_STEPS / "main-text.judged.jsonl").read_text().splitlines())}
-REVIEWED = [json.loads(line) for line in (CURATE_FIXTURES / "review" / "judged.jsonl").read_text().splitlines()]
-PICKED = [json.loads(line) for line in (CURATE_FIXTURES / "pick" / "judged.jsonl").read_text().splitlines()]
-UNSURE, WANTED = "2606.05769", "2606.06477"
 CURATE_TASTE = SKILLS / "curate" / "taste.md"
 RECALL_TASTE = SKILLS / "recall" / "taste.md"
-CANDIDATE = SECOND_STEP[WANTED]
-INTERESTED = SECOND_STEP[UNSURE] | {"tier": "interested", "reason": "solid", "featured_candidate": False}
-KEPT_BY_REVIEW = next(row for row in REVIEWED if row["tier"] == "interested") | {"id": WANTED}
-PROMOTED = next(row for row in REVIEWED if row["tier"] == "featured") | {"id": WANTED}
-KEPT = next(row for row in PICKED if row["tier"] == "interested") | {"id": UNSURE}
-CHOSEN = next(row for row in PICKED if row["tier"] == "featured") | {"id": UNSURE}
-
-
-def judged_through_main_text(tmp_path, rows):
-    def judge(folder):
-        cached_at_catalog_version(folder, UNSURE, WANTED)
-        plan = {"abstract/01": [text([FIRST_STEP[UNSURE], FIRST_STEP[WANTED]])], "main-text/01": [text(rows)]}
-        code, stdout, _stderr, _calls = recall(folder, plan, asked=[UNSURE, WANTED], command="run")
-        assert code == 0
-        return Path(json.loads(stdout)["result"])
-
-    return made_once(tmp_path, f"main text {text(rows)}", judge)
-
-
-def curated(tmp_path):
-    def promote(folder):
-        judged_through_main_text(folder, [INTERESTED, CANDIDATE])
-        answers = {"curate/review": [text([PROMOTED])], "curate/pick": [text([KEPT])]}
-        code, stdout, _stderr, _calls = recall(folder, answers, asked=[UNSURE, WANTED], command="curate")
-        assert code == 0
-        return Path(json.loads(stdout)["result"])
-
-    return made_once(tmp_path, "curated", promote)
 
 
 def curate(tmp_path, plan, *arguments, arxiv=None):
@@ -133,9 +111,8 @@ def test_a_paper_picked_from_interested_is_featured_and_expectations_compare_the
     counts = statistics["counts"]
     assert (counts["candidates"], counts["featured_by_review"], counts["looked_over"], counts["read_by_pick"], counts["featured_by_pick"]) == (1, 0, 1, 1, 1)
     assert [paper["id"] for paper in statistics["featured_papers"]] == [UNSURE]
-    terminal = Terminal()
-    main(["curate", UNSURE, WANTED, "--resume", summary["run"]], environment(tmp_path, stdout=terminal))
-    flat = "".join(re.sub(r"\x1b\[[0-9;]*m", "", terminal.getvalue()).split())
+    shown = ran_in(tmp_path, "curate", UNSURE, WANTED, "--resume", summary["run"], stdout=Terminal()).stdout
+    flat = "".join(plain(shown).split())
     assert "FinaltiersFeatured1Interested1Related0Out0" in flat
     assert "Reviewed1Featuredcandidate:0Featured" in flat
     assert "Lookedover1otherInterestedpaper:read1maintext,1Featured" in flat

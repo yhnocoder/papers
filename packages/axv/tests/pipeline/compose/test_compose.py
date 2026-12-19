@@ -1,14 +1,12 @@
 import hashlib
-import io
 import json
 import shutil
 from collections import Counter
 from pathlib import Path
 
-from support.recalling import Terminal, fake_agentrun, plain_lines, still_at_work, text
-from support.recalling import environment as recall_environment
+from support.recalling import agentrun_calls, fake_agentrun, ran_in, still_at_work, text
+from support.running import Terminal, plain_lines
 
-from axv.cli import main
 from axv.pipeline.runtime.agents.skills import packaged_instructions
 
 FIXTURES = Path(__file__).parents[2] / "fixtures"
@@ -79,10 +77,8 @@ def laid_out(tmp_path, glossary=None):
 
 def compose(tmp_path, plan, *arguments):
     fake_agentrun(tmp_path, plan)
-    stdout, stderr = io.StringIO(), io.StringIO()
-    code = main(["compose", DAY, "--concurrency", "1", *arguments], recall_environment(tmp_path, stdout, stderr))
-    calls = [json.loads(line) for line in (tmp_path / "bin" / "calls.jsonl").read_text().splitlines()]
-    return code, stdout.getvalue(), stderr.getvalue(), calls
+    ran = ran_in(tmp_path, "compose", DAY, "--concurrency", "1", *arguments)
+    return ran.code, ran.stdout, ran.stderr, agentrun_calls(tmp_path)
 
 
 def edition_of(summary):
@@ -198,9 +194,8 @@ def test_on_a_terminal_compose_sums_up_the_guides_abstracts_terms_and_edition_of
     monkeypatch.setenv("COLUMNS", "300")
     laid_out(tmp_path)
     fake_agentrun(tmp_path, first_plan())
-    stdout = Terminal()
-    code = main(["compose", DAY, "--concurrency", "1"], recall_environment(tmp_path, stdout=stdout))
-    lines = plain_lines(stdout.getvalue())
+    ran = ran_in(tmp_path, "compose", DAY, "--concurrency", "1", stdout=Terminal())
+    lines = plain_lines(ran.stdout)
     [run] = (tmp_path / "data" / "compose" / "runs" / f"date-{DAY}").iterdir()
     coined = {
         term["id"]
@@ -212,17 +207,16 @@ def test_on_a_terminal_compose_sums_up_the_guides_abstracts_terms_and_edition_of
     curated = Counter(row["tier"] for row in saved_rows(f"curate/runs/date-{DAY}/20261217T031923Z-2/curate/tiers.jsonl") if row["tier"] != "out")
     day = saved_rows(f"recall/runs/date-{DAY}/20261217T023543Z/abstract/papers.jsonl")
     tiers = f"{curated['featured']} Featured, {curated['interested']} Interested, {curated['related']} Related, {len(day) - curated.total()} Out"
-    assert code == 0
-    assert not stdout.getvalue().lstrip().startswith("{")
+    assert ran.code == 0
+    assert not ran.stdout.lstrip().startswith("{")
     assert f"Guides: Featured from {run.name}, Interested from {run.name}, Related from {run.name}" in lines
     assert f"{len(RELATED)} abstracts translated; {len(coined)} terms added to the glossary, 0 merged into others" in lines
     assert f"Edition: {run / 'edition'}, {tiers}; feedback up to 0" in lines
     assert (run / "edition" / "edition.json").is_file()
     [work] = (tmp_path / "data" / "compose" / "work").glob("*/*")
-    shown = Terminal()
     with still_at_work(work):
-        main(["status", f"compose/{work.parent.name}/{work.name}"], recall_environment(tmp_path, stdout=shown))
-    assert f"{len(answers()[0])} guides written, {len(RELATED)} abstracts translated" in plain_lines(shown.getvalue())
+        shown = ran_in(tmp_path, "status", f"compose/{work.parent.name}/{work.name}", stdout=Terminal()).stdout
+    assert f"{len(answers()[0])} guides written, {len(RELATED)} abstracts translated" in plain_lines(shown)
 
 
 def test_a_second_run_with_the_same_papers_asks_no_agent_and_keeps_the_guides_and_abstracts_of_the_first(tmp_path):

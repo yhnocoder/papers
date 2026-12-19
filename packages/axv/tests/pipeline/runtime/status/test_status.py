@@ -1,5 +1,4 @@
 import fcntl
-import io
 import json
 import os
 import re
@@ -9,10 +8,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from support import offline
-from support.recalling import GOOD_FIRST, GOOD_SECOND, RUN, Terminal, recall
-
-from axv.cli import main
+from support.recalling import GOOD_FIRST, GOOD_SECOND, RUN, recall
+from support.running import Terminal, no_pause, plain, run
 
 STATUS_FIXTURES = Path(__file__).parents[3] / "fixtures" / "pipeline" / "runtime" / "status"
 KILLED = STATUS_FIXTURES / "killed"
@@ -28,12 +25,9 @@ def copied_run(tmp_path, label="papers-466d1e17"):
     return tmp_path / "recall" / "runs" / NAME
 
 
-def status(tmp_path, *arguments, stdout=None, pause=offline.no_pause):
-    stdout = stdout or io.StringIO()
-    stderr = io.StringIO()
-    environment = offline.environment(tmp_path, tmp_path / "home", stdout=stdout, stderr=stderr, now=lambda: NOW, pause=pause)
-    code = main(["status", *arguments], environment)
-    return code, stdout.getvalue(), stderr.getvalue()
+def status(tmp_path, *arguments, stdout=None, pause=no_pause):
+    ran = run(["status", *arguments], tmp_path, tmp_path / "home", stdout=stdout, now=lambda: NOW, pause=pause)
+    return ran.code, ran.stdout, ran.stderr
 
 
 @contextmanager
@@ -133,10 +127,9 @@ def test_a_run_that_ended_shows_the_summary_it_printed(tmp_path, arguments):
     code, stdout, stderr, _calls = recall(tmp_path, {"01": [GOOD_FIRST], "02": [GOOD_SECOND]})
     assert code == 0
     assert stderr.splitlines()[0] == f"Started run recall/{RUN}; axv status recall/{RUN} shows how it goes"
-    shown = io.StringIO()
-    environment = offline.environment(tmp_path, tmp_path / "home", stdout=shown)
-    assert main(["status", RUN, *arguments], environment) == 0
-    assert shown.getvalue() == stdout
+    shown = run(["status", RUN, *arguments], tmp_path, tmp_path / "home")
+    assert shown.code == 0
+    assert shown.stdout == stdout
 
 
 @pytest.mark.parametrize("name", ["papers-39e58791/20261216T153814Z", "papers-111ab7f3/20261216T162942Z"])
@@ -145,7 +138,7 @@ def test_a_run_summed_up_by_an_earlier_axv_is_shown_with_its_cost_and_a_pointer_
     (tmp_path / "axv.toml").write_text('[pipeline]\ndir = "."\n')
     terminal = Terminal()
     code, _stdout, stderr = status(tmp_path, name, stdout=terminal)
-    shown = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", terminal.getvalue()).split())
+    shown = " ".join(plain(terminal.getvalue()).split())
     assert (code, stderr) == (0, "")
     assert "Summed up by an earlier axv, so its statistics are shown only in" in shown
     assert "Cost: $" in shown

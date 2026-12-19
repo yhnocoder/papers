@@ -1,3 +1,7 @@
+from support.boundary import unprepared
+
+from axv.common.web import Reply
+
 FIRST = '<version version="v1"><date>Tue, 02 Jun 2026 17:30:00 GMT</date><size>12kb</size></version>'
 SECOND = '<version version="v2"><date>Mon, 14 Dec 2026 09:00:00 GMT</date><size>13kb</size></version>'
 
@@ -33,3 +37,18 @@ def page(*records, following="<resumptionToken/>", error=""):
           {error}{listed}
         </OAI-PMH>"""
     return document.encode()
+
+
+class Oai:
+    def __init__(self, responses):
+        self.waiting = list(responses)
+        self.requests = []
+        self.allowed = {}
+
+    def fetch(self, url, seconds):
+        self.requests.append(url)
+        self.allowed[url] = seconds
+        if not self.waiting:
+            raise unprepared(f"arXiv was asked for {url} after every prepared answer was used")
+        answer = self.waiting.pop(0)
+        return answer if isinstance(answer, Reply) else Reply(url, 200, answer)

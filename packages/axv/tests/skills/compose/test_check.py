@@ -1,12 +1,11 @@
 import json
 import shutil
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from support import checking
 
-from axv.pipeline.runtime.agents.skills import CHECK, SKILLS, keep_skill, packaged_instructions
+from axv.pipeline.runtime.agents.skills import SKILLS, keep_skill, packaged_instructions
 
 COMPOSE, READING = "compose", "reading"
 SAVED = Path(__file__).parents[2] / "fixtures" / "pipeline" / "compose"
@@ -52,8 +51,7 @@ def judged(row, folder):
 
 def checked(chunk, *arguments):
     skill, folder = chunk
-    finished = subprocess.run([sys.executable, "-B", str(skill / CHECK), *(arguments or [str(folder)])], capture_output=True, text=True, check=False)  # noqa: S603
-    return finished.returncode, finished.stdout + finished.stderr
+    return checking.checked(skill, *(arguments or [folder]))
 
 
 def guide(chunk):

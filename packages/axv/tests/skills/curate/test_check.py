@@ -1,19 +1,13 @@
 import json
 import shutil
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from support.checking import checked
 
-from axv.pipeline.runtime.agents.skills import CHECK, keep_skill, packaged_instructions, packaged_taste
+from axv.pipeline.runtime.agents.skills import keep_skill, packaged_instructions, packaged_taste
 
 CURATE, REVIEW, PICK = "curate", "review", "pick"
-
-
-def checked(skill, *arguments):
-    finished = subprocess.run([sys.executable, "-B", str(skill / CHECK), *map(str, arguments)], capture_output=True, text=True, check=False)  # noqa: S603
-    return finished.returncode, finished.stdout + finished.stderr
 
 
 CURATE_CHUNKS = Path(__file__).parents[2] / "fixtures" / "pipeline" / "curate"
