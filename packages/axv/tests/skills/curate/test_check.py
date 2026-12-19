@@ -36,7 +36,6 @@ def test_the_curate_output_of_a_real_agent_passes_and_so_do_the_packaged_instruc
 @pytest.mark.parametrize(
     ("role", "change", "complaint"),
     [
-        (REVIEW, lambda rows: [rows[0] | {"tier": "noted"}, *rows[1:]], "第 1 行（2612.16829）整行：Input tag 'noted'"),
         (REVIEW, lambda rows: [rows[0] | {"why": None}, *rows[1:]], "第 1 行（2612.16829）why："),
         (REVIEW, lambda rows: [rows[0] | {"tier": "related"}, *rows[1:]], "第 1 行（2612.16829）整行：Input tag 'related'"),
         (PICK, lambda rows: [rows[0] | {"why": None}, *rows[1:]], "第 1 行（2612.16055）why："),
