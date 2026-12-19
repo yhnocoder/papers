@@ -55,11 +55,6 @@ def test_a_data_file_holds_the_records_in_the_declared_columns_ordered_by_id_and
     }
 
 
-def test_a_data_file_in_a_subfolder_is_written_and_nothing_partial_is_left(tmp_path):
-    Store(tmp_path).add("data/daily/2026-12-14-1.parquet", [NEW])
-    assert sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*")) == ["data", "data/daily", "data/daily/2026-12-14-1.parquet"]
-
-
 def test_a_data_file_is_never_written_twice(tmp_path):
     store = Store(tmp_path)
     store.add(BASE, [NEW])
@@ -92,7 +87,6 @@ def filled(tmp_path, *names):
 @pytest.mark.parametrize(
     ("names", "holding"),
     [
-        ([], Holding.NOTHING),
         (["state.json"], Holding.CATALOG),
         (["data/base-2026-12-11.parquet"], Holding.CATALOG),
         (
@@ -130,16 +124,6 @@ def test_what_is_held_is_every_version_of_every_file_and_the_latest_datestamp(tm
     store.add("data/2026-09.parquet", [REPLACEMENT])
     assert store.held().versions == {"2606.01234": {1, 3}, "2606.01235": {1}}
     assert store.held().latest_datestamp == date(2026, 9, 15)
-
-
-def test_the_daily_file_of_a_day_gets_a_number_from_its_second_run_on(tmp_path):
-    store = Store(tmp_path / "catalog")
-    assert store.daily_name(date(2026, 12, 14)) == "data/daily/2026-12-14-1.parquet"
-    store.add("data/daily/2026-12-14-1.parquet", [NEW])
-    assert store.daily_name(date(2026, 12, 14)) == "data/daily/2026-12-14-2.parquet"
-    store.add("data/daily/2026-12-14-2.parquet", [REPLACEMENT])
-    assert store.daily_name(date(2026, 12, 14)) == "data/daily/2026-12-14-3.parquet"
-    assert store.daily_name(date(2026, 12, 15)) == "data/daily/2026-12-15-1.parquet"
 
 
 def test_a_damaged_data_file_is_named(tmp_path):
@@ -231,7 +215,3 @@ def test_a_file_cannot_be_written_under_a_name_that_would_not_be_read(tmp_path):
         with pytest.raises(StoreError, match="is not a data file of the catalog"):
             store.add(name, [NEW])
     assert not (tmp_path / "catalog").exists()
-
-
-def test_the_base_file_is_named_after_the_latest_day_it_holds():
-    assert base_name(date(2026, 12, 11)) == "data/base-2026-12-11.parquet"

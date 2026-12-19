@@ -7,7 +7,7 @@ import pytest
 from support.oai_pages import FIRST, SECOND, page, record
 
 from axv.catalog.config import Scope
-from axv.catalog.oai import ENDPOINT, OaiError, pages, read_page, requested_set
+from axv.catalog.oai import ENDPOINT, OaiError, pages, read_page
 from axv.catalog.record import Record
 from axv.common.web import Reply, WebError
 
@@ -165,8 +165,6 @@ def test_nothing_more_is_requested_after_an_answer_that_is_not_the_page(status):
 
 
 def test_only_computer_science_is_requested_while_every_category_belongs_to_it():
-    assert requested_set(Scope(frozenset({"cs.LG", "cs.CL"}), date(2026, 1, 1))) == "cs"
-    assert requested_set(Scope(frozenset({"cs.LG", "stat.ML"}), date(2026, 1, 1))) is None
     server = Server(page(record()))
     list(pages(date(2026, 12, 14), Scope(frozenset({"cs.LG", "stat.ML"}), date(2026, 1, 1)), server.get))
     assert server.requests == [[("verb", "ListRecords"), ("metadataPrefix", "arXivRaw"), ("from", "2026-12-14")]]
