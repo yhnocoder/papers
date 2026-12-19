@@ -73,15 +73,6 @@ def test_a_guide_names_only_papers_of_its_own_tier_and_always_with_words(chunk):
     assert "[[@2612.17319]] 没有显示文字" in output
 
 
-def test_a_guide_has_no_heading_picture_or_html(chunk):
-    guide(chunk).write_text("## 今日\n\n![图](figures/a.png)\n\n<b>粗</b>\n" + guide(chunk).read_text())
-    code, output = checked(chunk)
-    assert code == 1
-    assert "第 1 行是标题" in output
-    assert "导读不放图" in output
-    assert "第 5 行有 HTML 标签" in output
-
-
 def test_a_merge_keeps_the_glossary_id_and_merges_away_the_new_one(chunk):
     judged({"id": "editing", "same": [{"terms": ["opsd", "on-policy-self-distillation"], "keep": "opsd", "better": None}]}, chunk[1])
     code, output = checked(chunk)
@@ -118,14 +109,6 @@ def test_every_featured_paper_is_named_and_only_the_guides_asked_for_are_written
     assert "guides/related.md 不是这一次要写的导读" in output
 
 
-def test_a_guide_has_no_list_or_formula(chunk):
-    guide(chunk).write_text(guide(chunk).read_text() + "\n- 一条\n\n两者差 $\\Delta$ 个点。\n")
-    code, output = checked(chunk)
-    assert code == 1
-    assert "是列表" in output
-    assert "有公式 $\\Delta$" in output
-
-
 @pytest.mark.parametrize("name", ["editing", "related", "abstracts"])
 def test_the_packaged_instructions_pass_on_their_own(tmp_path, name):
     instructions = packaged_instructions(COMPOSE, name)
@@ -159,13 +142,42 @@ def test_the_related_guide_names_only_related_papers_and_marks_only_glossary_ter
     assert "on-policy-self-distillation" not in output
 
 
-def test_the_related_guide_has_no_heading_list_picture_formula_or_html(related):
-    path = related[1] / "guides" / "related.md"
-    path.write_text("# 今日\n\n1. 一条\n\n![图](a.png)\n\n$x$ 和 <b>粗</b>\n")
+FORBIDDEN = {
+    "# 今日": "第 {line} 行是标题",
+    "## 今日": "第 {line} 行是标题",
+    "###### 今日": "第 {line} 行是标题",
+    "- 一条": "第 {line} 行是列表",
+    "* 一条": "第 {line} 行是列表",
+    "+ 一条": "第 {line} 行是列表",
+    "1. 一条": "第 {line} 行是列表",
+    "2) 一条": "第 {line} 行是列表",
+    "  - 缩进的一条": "第 {line} 行是列表",
+    "![图](figures/a.png)": "里有图（figures/a.png）",
+    "两者差 $\\Delta$ 个点。": "有公式 $\\Delta$",
+    "$$\na^2 + b^2\n$$": "有公式 $$\na^2 + b^2\n$$",
+    "<b>粗": "第 {line} 行有 HTML 标签",
+    "细</b>": "第 {line} 行有 HTML 标签",
+    "换行<br/>": "第 {line} 行有 HTML 标签",
+    "<!-- 备注 -->": "第 {line} 行有 HTML 标签",
+}
+
+
+def test_a_guide_is_paragraphs_without_headings_lists_pictures_formulas_or_html(related):
+    lines, expected = [], []
+    for written, problem in FORBIDDEN.items():
+        expected.append(problem.format(line=len(lines) + 1))
+        lines += [*written.split("\n"), ""]
+    (related[1] / "guides" / "related.md").write_text("\n".join(lines))
     code, output = checked(related)
     assert code == 1
-    for problem in ("第 1 行是标题", "第 3 行是列表", "导读不放图", "有公式 $x$", "第 7 行有 HTML 标签"):
-        assert problem in output
+    assert [problem for problem in expected if problem not in output] == []
+
+
+def test_the_editing_guides_follow_the_same_rules(chunk):
+    guide(chunk).write_text("## 今日\n\n" + guide(chunk).read_text())
+    code, output = checked(chunk)
+    assert code == 1
+    assert "guides/featured.md 第 1 行是标题" in output
 
 
 def test_the_related_guide_must_be_written(related):
