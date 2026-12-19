@@ -4,7 +4,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 from support.edits import edited, edited_by_pattern
-from support.oai_pages import SERVED, deleted, page, record, resumption, token_of_the_request, without_records
+from support.oai_pages import BAD_TOKEN, FIRST_PAGE, NO_RECORDS, SERVED, deleted, error_told, page, record, resumption, token_of_the_first_page, without_records
 
 from axv.catalog.config import Scope
 from axv.catalog.oai import ENDPOINT, OaiError, pages, read_page
@@ -49,19 +49,27 @@ def test_a_record_that_breaks_the_rules_of_a_row_is_reported_and_left_out():
     assert [kept.id for kept in read.records] == [ONE_VERSION]
 
 
-@pytest.mark.parametrize(("token", "expected"), [("<resumptionToken/>", None), ("", None), (resumption(), token_of_the_request())])
-def test_the_token_says_whether_there_is_another_page(token, expected):
-    assert read_page(page(record(NEW), following=token), SCOPE).token == expected
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (SERVED.read_bytes(), None),
+        (page(record(NEW), following=""), None),
+        (FIRST_PAGE.read_bytes(), token_of_the_first_page()),
+    ],
+)
+def test_the_token_says_whether_there_is_another_page(content, expected):
+    assert read_page(content, SCOPE).token == expected
 
 
 def test_a_request_that_matches_nothing_is_an_empty_page():
-    read = read_page(without_records('<error code="noRecordsMatch">No records match</error>'), SCOPE)
+    read = read_page(NO_RECORDS.read_bytes(), SCOPE)
     assert (read.seen, read.deleted, read.records, read.invalid, read.token) == (0, 0, [], {}, None)
 
 
 def test_a_refusal_by_the_server_is_an_error_with_its_reason():
-    with pytest.raises(OaiError, match=re.escape("the server refused the request; badResumptionToken: The token has expired")):
-        read_page(without_records('<error code="badResumptionToken">The token\n has expired</error>'), SCOPE)
+    code, told = error_told(BAD_TOKEN)
+    with pytest.raises(OaiError, match=f"^the server refused the request; {re.escape(code)}: {re.escape(told)}$"):
+        read_page(BAD_TOKEN.read_bytes(), SCOPE)
 
 
 @pytest.mark.parametrize(
@@ -117,19 +125,16 @@ class Server:
         return answer if isinstance(answer, Reply) else Reply(url, 200, answer)
 
 
-NOTHING_MATCHES = '<error code="noRecordsMatch">No records match</error>'
-
-
 def test_pages_are_requested_from_a_day_onwards_until_no_token_is_left():
     server = Server(page(record(ONE_VERSION), following=resumption()), page(record(NEW), following=resumption()), page(record(ALSO_NEW)))
     read = list(pages(date(2026, 12, 14), SCOPE, server.get))
     assert [[kept.id for kept in each.records] for each in read] == [[ONE_VERSION], [NEW], [ALSO_NEW]]
-    resumed = [("verb", "ListRecords"), ("resumptionToken", token_of_the_request())]
+    resumed = [("verb", "ListRecords"), ("resumptionToken", token_of_the_first_page())]
     assert server.requests == [[("verb", "ListRecords"), ("metadataPrefix", "arXivRaw"), ("set", "cs"), ("from", "2026-12-14")], resumed, resumed]
 
 
 def test_a_single_page_is_one_request():
-    server = Server(without_records(NOTHING_MATCHES))
+    server = Server(NO_RECORDS.read_bytes())
     assert [each.seen for each in pages(date(2026, 12, 14), SCOPE, server.get)] == [0]
     assert len(server.requests) == 1
 

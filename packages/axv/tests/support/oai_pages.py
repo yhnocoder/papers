@@ -7,7 +7,11 @@ from support.edits import edited, edited_by_pattern
 
 from axv.common.web import Reply
 
-SERVED = Path(__file__).parent.parent / "fixtures" / "oai" / "page.xml"
+FOLDER = Path(__file__).parent.parent / "fixtures" / "oai"
+SERVED = FOLDER / "page.xml"
+FIRST_PAGE = FOLDER / "first-page-trimmed-to-3-records.xml"
+NO_RECORDS = FOLDER / "no-records-match.xml"
+BAD_TOKEN = FOLDER / "bad-resumption-token.xml"
 LAST = "<resumptionToken/>"
 LISTED = r"(?s)<ListRecords>.*</ListRecords>"
 RECORD = re.compile(r"<record>.*?</record>", re.DOTALL)
@@ -23,13 +27,19 @@ def record(identifier: str) -> str:
     return found
 
 
-def token_of_the_request() -> str:
-    (token,) = re.findall(r"resumptionToken='([^']+)'", served())
+def resumption() -> str:
+    (element,) = re.findall(r"<resumptionToken [^>]*>[^<]*</resumptionToken>", FIRST_PAGE.read_text(encoding="utf-8"))
+    return element
+
+
+def token_of_the_first_page() -> str:
+    (token,) = re.findall(r">([^<]+)</resumptionToken>", resumption())
     return token
 
 
-def resumption() -> str:
-    return f"<resumptionToken>{token_of_the_request()}</resumptionToken>"
+def error_told(path: Path) -> tuple[str, str]:
+    ((code, told),) = re.findall(r"<error code='([^']+)'>([^<]*)</error>", path.read_text(encoding="utf-8"))
+    return code, told
 
 
 def page(*records: str, following: str = LAST) -> bytes:
@@ -37,8 +47,8 @@ def page(*records: str, following: str = LAST) -> bytes:
     return edited_by_pattern(served(), LISTED, lambda _match: listed).encode()
 
 
-def without_records(error: str = "") -> bytes:
-    return edited_by_pattern(served(), LISTED, lambda _match: error).encode()
+def without_records() -> bytes:
+    return edited_by_pattern(served(), LISTED, lambda _match: "").encode()
 
 
 def deleted(identifier: str) -> str:
