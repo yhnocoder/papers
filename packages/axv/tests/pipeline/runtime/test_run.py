@@ -3,10 +3,11 @@ import json
 import shutil
 
 import pytest
+from support.configs import merged, written_config
+from support.programs import FAKES
 from support.recalling import (
     AGENT_LOGS,
     BROKEN_FIRST,
-    CONFIG,
     FIXTURES,
     GOOD_FIRST,
     GOOD_SECOND,
@@ -15,6 +16,7 @@ from support.recalling import (
     LIMIT,
     REJECTED,
     RUN,
+    SETTINGS,
     UNKNOWN_MODEL,
     fake_agentrun,
     judged_ids,
@@ -104,13 +106,8 @@ def test_a_resumed_run_keeps_its_model(tmp_path):
 
 def test_a_resumed_run_keeps_its_taste_and_check_when_the_config_and_the_package_change(tmp_path):
     recall(tmp_path, {"01": [GOOD_FIRST], "02": [BROKEN_FIRST, BROKEN_FIRST]})
-    (tmp_path / "axv.toml").write_text(CONFIG.replace("[recall.abstract]", '[recall]\ntaste = "gone.md"\n\n[recall.abstract]'))
-    kept = result_of(tmp_path) / "abstract" / "skill" / "abstract" / "check.py"
-    kept.write_text(
-        kept.read_text().replace(
-            'if __name__ == "__main__":\n', 'if __name__ == "__main__":\n    import sys\n    if sys.argv[-1].endswith("02"):\n        sys.exit("kept check")\n'
-        )
-    )
+    written_config(tmp_path / "axv.toml", merged(SETTINGS, {"recall": {"taste": "gone.md"}}))
+    shutil.copyfile(FAKES / "check_refusing_chunk_02.py", result_of(tmp_path) / "abstract" / "skill" / "abstract" / "check.py")
     code, stdout, _stderr, calls = recall(tmp_path, {"02": [GOOD_SECOND, GOOD_SECOND]}, "--resume", "20261214T093000Z")
     summary = json.loads(stdout)["abstract"]
     assert code == 3

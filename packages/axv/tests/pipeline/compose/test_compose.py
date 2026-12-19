@@ -4,6 +4,7 @@ import shutil
 from collections import Counter
 from pathlib import Path
 
+from support.configs import written_config
 from support.recalling import agentrun_calls, fake_agentrun, ran_in, still_at_work, text
 from support.running import Terminal, plain_lines
 
@@ -67,8 +68,7 @@ def laid_out(tmp_path, glossary=None):
     papers = tmp_path / "papers"
     shutil.copytree(SAVED / "papers", papers)
     shutil.copytree(OPSD_FIGURES, papers / f"{OTHER_FEATURED}v1" / "figures")
-    config = f'[pipeline]\ndir = "data"\n\n[papers]\ndir = "{papers}"\n'
-    (tmp_path / "axv.toml").write_text(config)
+    written_config(tmp_path / "axv.toml", {"pipeline": {"dir": "data"}, "papers": {"dir": papers}})
     cached = tmp_path / "home" / ".cache" / "axv" / "glossary.json"
     cached.parent.mkdir(parents=True)
     cached.write_text(json.dumps({"terms": glossary or []}, ensure_ascii=False))

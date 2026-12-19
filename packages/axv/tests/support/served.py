@@ -15,7 +15,7 @@ BROKEN_OFF_PDF = (FOLDER / "2612.17333v1" / "arxiv.pdf").read_bytes()
 BROKEN_OFF_PDF_HEADERS = (FOLDER / "2612.17333v1" / "pdf.headers").read_text()
 WATERMARK = b"arXiv:2606.06038v1 [cs.CL] 04 Jun 2026"
 CATALOG = FOLDER / "catalog"
-CATALOG_CONFIG = f'[catalog]\ndir = "{CATALOG}"\n'
+CATALOG_SETTINGS = {"catalog": {"dir": CATALOG}}
 HTML = "https://export.arxiv.org/html/"
 PDFS = "https://export.arxiv.org/pdf/"
 AS_ARXIV_SERVED = {

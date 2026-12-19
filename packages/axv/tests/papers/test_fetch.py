@@ -5,16 +5,17 @@ from datetime import date
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from support.configs import written_config
 from support.running import NOW, run
-from support.served import CATALOG, CATALOG_CONFIG, HTML, PAGE, PDF, PDFS, WATERMARK, Arxiv
+from support.served import CATALOG, CATALOG_SETTINGS, HTML, PAGE, PDF, PDFS, WATERMARK, Arxiv
 
 from axv.catalog.store import SCHEMA
 
 
-def fetch(tmp_path, *arguments, arxiv=None, stdin="", config=""):
+def fetch(tmp_path, *arguments, arxiv=None, stdin="", config=None):
     folder = tmp_path / "work"
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "axv.toml").write_text(config if "[catalog]" in config else config + CATALOG_CONFIG)
+    written_config(folder / "axv.toml", CATALOG_SETTINGS | (config or {}))
     return run(["fetch", *arguments], folder, tmp_path / "home", site=arxiv or Arxiv(), stdin=stdin)
 
 
@@ -64,7 +65,7 @@ def test_requests_to_export_go_three_at_a_time_with_a_second_of_rest_and_the_tur
 
 def test_the_configured_folder_is_used_and_an_interval_left_in_an_old_config_changes_nothing(tmp_path):
     asked = ("2606.06038v1", "2606.02755", "2606.06514v1")
-    ran = fetch(tmp_path / "old", *asked, config='[papers]\ninterval = 4\ndir = "originals"\n', arxiv=Arxiv().without("2606.06514v1"))
+    ran = fetch(tmp_path / "old", *asked, config={"papers": {"interval": 4, "dir": "originals"}}, arxiv=Arxiv().without("2606.06514v1"))
     unconfigured = fetch(tmp_path / "new", *asked, "--dir", "originals", arxiv=Arxiv().without("2606.06514v1"))
     assert (ran.code, ran.requests, ran.pauses) == (unconfigured.code, unconfigured.requests, unconfigured.pauses)
     assert ran.lines[0]["path"] == str(ran.folder / "originals" / "2606.06038v1" / "arxiv.html")
@@ -90,7 +91,7 @@ def test_a_target_without_a_version_is_requested_at_the_latest_version_the_catal
     fetch(tmp_path, "2606.06038v1")
     second = PAGE.replace(WATERMARK, b"arXiv:2606.06038v2 [cs.CL] 20 Jun 2026")
     arxiv = Arxiv(**{HTML + "2606.06038v2": (200, second, "")})
-    ran = fetch(tmp_path, "2606.06038", arxiv=arxiv, config=f'[catalog]\ndir = "{listing_later_version(tmp_path)}"\n')
+    ran = fetch(tmp_path, "2606.06038", arxiv=arxiv, config={"catalog": {"dir": listing_later_version(tmp_path)}})
     assert (ran.code, ran.requests) == (0, [HTML + "2606.06038v2"])
     assert [(line["target"], line["version"], line["cached"]) for line in ran.lines] == [("2606.06038", 2, False)]
     assert kept(ran) == ["2606.06038v1/arxiv.html", "2606.06038v2/arxiv.html"]
@@ -114,7 +115,7 @@ def test_a_target_without_a_version_that_the_catalog_does_not_list_ends_the_run_
 
 
 def test_targets_with_their_versions_need_no_catalog(tmp_path):
-    ran = fetch(tmp_path, "2606.06038v1", config='[catalog]\ndir = "nowhere"\n')
+    ran = fetch(tmp_path, "2606.06038v1", config={"catalog": {"dir": "nowhere"}})
     assert (ran.code, ran.requests) == (0, [HTML + "2606.06038v1"])
 
 

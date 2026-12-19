@@ -4,6 +4,7 @@ import json
 from contextlib import contextmanager
 from pathlib import Path
 
+from support.configs import written_config
 from support.programs import calls_of, faked
 from support.running import run
 from support.served import Arxiv
@@ -16,7 +17,7 @@ AGENT_LOGS = Path(__file__).parent.parent / "fixtures" / "pipeline" / "runtime" 
 IDS = [json.loads(line)["id"] for line in (FIXTURES / "chunk" / "papers.jsonl").read_text().splitlines()]
 LABEL = "papers-" + hashlib.sha256(" ".join(sorted(IDS)).encode()).hexdigest()[:8]
 RUN = f"{LABEL}/20261214T093000Z"
-CONFIG = f'[pipeline]\ndir = "."\n\n[recall.abstract]\nchunk_size = 6\n\n[catalog]\ndir = "{CATALOG}"\n'
+SETTINGS = {"pipeline": {"dir": "."}, "recall": {"abstract": {"chunk_size": 6}}, "catalog": {"dir": CATALOG}}
 
 
 @contextmanager
@@ -65,7 +66,7 @@ def recall(tmp_path, plan, *arguments, asked=IDS, command="abstract", arxiv=None
     if plan is not None:
         fake_agentrun(tmp_path, plan)
     if not (tmp_path / "axv.toml").exists():
-        (tmp_path / "axv.toml").write_text(CONFIG)
+        written_config(tmp_path / "axv.toml", SETTINGS)
     words = [command] if command in ("curate", "reading") else ["recall", command]
     ran = ran_in(tmp_path, *words, *asked, "--concurrency", "1", *arguments, arxiv=arxiv)
     return ran.code, ran.stdout, ran.stderr, agentrun_calls(tmp_path)

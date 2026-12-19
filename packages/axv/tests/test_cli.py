@@ -2,15 +2,17 @@ import io
 import json
 import subprocess
 import sys
+from datetime import date
 
 import pyarrow.parquet as pq
 import pytest
 from support import oai_pages, running
+from support.configs import merged, written_config
 from support.running import NOW
 
 from axv.cli import main, parser
 
-CONFIG = '[catalog]\ncategories = ["cs.LG"]\nstart = 2026-01-01\n'
+SETTINGS = {"catalog": {"categories": ["cs.LG"], "start": date(2026, 1, 1)}}
 
 
 def record(**changes):
@@ -32,11 +34,11 @@ def record(**changes):
 IMPORT = ["catalog", "import", "kaggle", "snapshot.json", "--dir", "built"]
 
 
-def run(tmp_path, arguments, records=(), config: str | None = CONFIG, responses=(), **variables: str):
+def run(tmp_path, arguments, records=(), config: dict | None = SETTINGS, responses=(), **variables: str):
     folder = tmp_path / "repo" / "packages" / "axv"
     folder.mkdir(parents=True, exist_ok=True)
     if config is not None:
-        (tmp_path / "repo" / "axv.toml").write_text(config)
+        written_config(tmp_path / "repo" / "axv.toml", config)
     (folder / "snapshot.json").write_text("".join(json.dumps(each, separators=(",", ":")) + "\n" for each in records))
     return running.run(arguments, folder, tmp_path / "home", site=oai_pages.Oai(responses), variables=variables)
 
@@ -90,7 +92,7 @@ def test_invalid_records_are_left_out_and_summed_up_and_the_exit_code_is_3(tmp_p
 
 
 def test_config_can_be_named_on_the_command_line(tmp_path):
-    (tmp_path / "other.toml").write_text('[catalog]\ncategories = ["math.OC"]\nstart = 2026-01-01\n')
+    written_config(tmp_path / "other.toml", merged(SETTINGS, {"catalog": {"categories": ["math.OC"]}}))
     ran = run(tmp_path, [*IMPORT, "--config", str(tmp_path / "other.toml")], [record(categories="math.OC")], config=None)
     assert ran.code == 0
     assert json.loads(ran.stdout)["records"] == 1
@@ -109,9 +111,9 @@ def failed(ran, complaint):
     ("arguments", "config", "complaint"),
     [
         (IMPORT, None, "axv: no axv.toml in "),
-        (IMPORT, "[catalog]\nstart = 2026-01-01\n", "axv.toml: [catalog] categories must be a list"),
-        (["catalog", "import", "kaggle", "absent.json", "--dir", "built"], CONFIG, "absent.json"),
-        (IMPORT, '[catalog]\ncategories = ["cs.CV"]\nstart = 2026-01-01\n', "snapshot.json: no valid record is in scope"),
+        (IMPORT, {"catalog": {"start": date(2026, 1, 1)}}, "axv.toml: [catalog] categories must be a list"),
+        (["catalog", "import", "kaggle", "absent.json", "--dir", "built"], SETTINGS, "absent.json"),
+        (IMPORT, merged(SETTINGS, {"catalog": {"categories": ["cs.CV"]}}), "snapshot.json: no valid record is in scope"),
     ],
 )
 def test_failures_are_one_line_on_stderr_and_exit_with_1_and_build_nothing(tmp_path, arguments, config, complaint):
@@ -169,7 +171,7 @@ def test_sql_draws_a_table_unless_told_otherwise(tmp_path):
 
 
 def test_sql_finds_the_folder_in_the_config_and_then_in_the_cache(tmp_path):
-    configured = CONFIG + 'dir = "packages/axv/built"\n'
+    configured = merged(SETTINGS, {"catalog": {"dir": "packages/axv/built"}})
     run(tmp_path, IMPORT, [record()], config=configured)
     assert run(tmp_path, ["catalog", "sql", "--format", "csv", "select count(*) as papers from catalog"], [], config=configured).stdout == "papers\n1\n"
     failed(run(tmp_path, ["catalog", "sql", "select 1"], []), f"{tmp_path / 'home' / '.cache' / 'axv' / 'catalog' / 'v2026-12-14'} holds no catalog")
@@ -403,7 +405,7 @@ def test_incomplete_commands_are_usage_errors(tmp_path, arguments, capsys):
     assert "usage: axv" in capsys.readouterr().err
 
 
-REMOTE_CONFIG = CONFIG + '\n[catalog.remote]\nbucket = "papers"\n'
+REMOTE_SETTINGS = merged(SETTINGS, {"catalog": {"remote": {"bucket": "papers"}}})
 PULL = ["catalog", "pull", "--dir", "copy"]
 
 
@@ -418,7 +420,7 @@ def published(tmp_path):
 
 
 def pulled(tmp_path, variables, arguments=PULL):
-    return run(tmp_path, arguments, config=REMOTE_CONFIG, **variables)
+    return run(tmp_path, arguments, config=REMOTE_SETTINGS, **variables)
 
 
 def test_pull_downloads_the_whole_catalog_into_an_empty_folder(tmp_path):
@@ -533,7 +535,7 @@ LATER = oai_pages.record("2612.20002", versions=oai_pages.FIRST, categories="cs.
 def test_harvest_remote_reads_and_writes_the_bucket_and_nothing_local(tmp_path):
     variables = published(tmp_path)
     remote = tmp_path / "remote" / "papers" / "v2026-12-14"
-    ran = run(tmp_path, REMOTE_HARVEST, config=REMOTE_CONFIG, responses=[oai_pages.page(UNSEEN, LATER)], **variables)
+    ran = run(tmp_path, REMOTE_HARVEST, config=REMOTE_SETTINGS, responses=[oai_pages.page(UNSEEN, LATER)], **variables)
     summary = json.loads(ran.stdout)
     steps = [
         "Reading what papers/v2026-12-14 holds",
@@ -554,7 +556,7 @@ def test_harvest_remote_reads_and_writes_the_bucket_and_nothing_local(tmp_path):
 def test_harvest_remote_without_anything_new_writes_only_the_state(tmp_path):
     variables = published(tmp_path)
     remote = tmp_path / "remote" / "papers" / "v2026-12-14"
-    ran = run(tmp_path, REMOTE_HARVEST, config=REMOTE_CONFIG, responses=[oai_pages.page(UNSEEN)], **variables)
+    ran = run(tmp_path, REMOTE_HARVEST, config=REMOTE_SETTINGS, responses=[oai_pages.page(UNSEEN)], **variables)
     assert (ran.code, json.loads(ran.stdout)["files"]) == (0, ["papers/v2026-12-14/state.json"])
     assert sorted(path.name for path in (remote / "data" / "daily").iterdir()) == ["2026-12-14-1.parquet"]
     assert json.loads((remote / "state.json").read_text())["last_run"]["at"] == NOW.isoformat(timespec="seconds")
@@ -564,7 +566,7 @@ def test_harvest_remote_dry_run_asks_arxiv_nothing_and_writes_nothing(tmp_path):
     variables = published(tmp_path)
     remote = tmp_path / "remote" / "papers" / "v2026-12-14"
     before = (remote / "state.json").read_text()
-    ran = run(tmp_path, [*REMOTE_HARVEST, "--dry-run"], config=REMOTE_CONFIG, **variables)
+    ran = run(tmp_path, [*REMOTE_HARVEST, "--dry-run"], config=REMOTE_SETTINGS, **variables)
     expected = {
         "requested_from": "2026-12-15",
         "dry_run": True,
@@ -576,8 +578,8 @@ def test_harvest_remote_dry_run_asks_arxiv_nothing_and_writes_nothing(tmp_path):
 
 def test_harvest_remote_needs_a_catalog_in_the_bucket_and_the_way_to_reach_it(tmp_path):
     empty = {"AXV_CATALOG_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
-    failed(run(tmp_path, REMOTE_HARVEST, config=REMOTE_CONFIG, **empty), "papers/v2026-12-14 holds no catalog; harvest continues one that exists.")
-    failed(run(tmp_path, REMOTE_HARVEST, config=REMOTE_CONFIG), "the remote catalog needs the environment variables AXV_CATALOG_S3_ENDPOINT")
+    failed(run(tmp_path, REMOTE_HARVEST, config=REMOTE_SETTINGS, **empty), "papers/v2026-12-14 holds no catalog; harvest continues one that exists.")
+    failed(run(tmp_path, REMOTE_HARVEST, config=REMOTE_SETTINGS), "the remote catalog needs the environment variables AXV_CATALOG_S3_ENDPOINT")
     failed(run(tmp_path, REMOTE_HARVEST, **empty), "[catalog.remote] bucket must name the bucket that holds the catalog")
 
 
@@ -599,7 +601,7 @@ def built_locally(tmp_path):
 
 def test_push_uploads_the_whole_catalog_to_a_bucket_that_holds_none(tmp_path):
     variables = built_locally(tmp_path)
-    ran = run(tmp_path, PUSH, config=REMOTE_CONFIG, **variables)
+    ran = run(tmp_path, PUSH, config=REMOTE_SETTINGS, **variables)
     built, remote = ran.folder / "built", tmp_path / "remote" / "papers" / "v2026-12-14"
     names = ["data/base-2026-06-04.parquet", "data/daily/2026-12-14-1.parquet"]
     assert (ran.code, ran.stderr) == (0, "")
@@ -617,16 +619,16 @@ def test_push_uploads_the_whole_catalog_to_a_bucket_that_holds_none(tmp_path):
 
 def test_push_again_uploads_only_what_was_added_and_writes_nothing_when_nothing_was(tmp_path):
     variables = built_locally(tmp_path)
-    run(tmp_path, PUSH, config=REMOTE_CONFIG, **variables)
+    run(tmp_path, PUSH, config=REMOTE_SETTINGS, **variables)
     remote = tmp_path / "remote" / "papers" / "v2026-12-14"
     state = (remote / "state.json").read_text()
     quiet = run(tmp_path, ["catalog", "harvest", "--dir", "built"], responses=[oai_pages.page(UNSEEN)])
     assert json.loads(quiet.stdout)["written"] == {}
-    nothing = json.loads(run(tmp_path, PUSH, config=REMOTE_CONFIG, **variables).stdout)
+    nothing = json.loads(run(tmp_path, PUSH, config=REMOTE_SETTINGS, **variables).stdout)
     assert (nothing["uploaded"], nothing["already_there"], nothing["files"]) == (0, 2, [])
     assert (remote / "state.json").read_text() == state
     run(tmp_path, ["catalog", "harvest", "--dir", "built"], responses=[oai_pages.page(UNSEEN, LATER)])
-    added = json.loads(run(tmp_path, PUSH, config=REMOTE_CONFIG, **variables).stdout)
+    added = json.loads(run(tmp_path, PUSH, config=REMOTE_SETTINGS, **variables).stdout)
     assert (added["uploaded"], added["already_there"]) == (1, 2)
     assert added["files"] == ["papers/v2026-12-14/data/daily/2026-12-14-2.parquet", "papers/v2026-12-14/state.json"]
     assert (remote / "state.json").read_text() == (quiet.folder / "built" / "state.json").read_text()
@@ -634,7 +636,7 @@ def test_push_again_uploads_only_what_was_added_and_writes_nothing_when_nothing_
 
 def test_push_dry_run_names_the_files_and_uploads_nothing(tmp_path):
     variables = built_locally(tmp_path)
-    ran = run(tmp_path, [*PUSH, "--dry-run"], config=REMOTE_CONFIG, **variables)
+    ran = run(tmp_path, [*PUSH, "--dry-run"], config=REMOTE_SETTINGS, **variables)
     summary = json.loads(ran.stdout)
     assert (ran.code, summary["dry_run"], summary["uploaded"], len(summary["files"])) == (0, True, 2, 3)
     assert not (tmp_path / "remote").exists()
@@ -642,30 +644,30 @@ def test_push_dry_run_names_the_files_and_uploads_nothing(tmp_path):
 
 def test_push_stops_when_both_sides_wrote_a_file_of_the_same_name(tmp_path):
     variables = built_locally(tmp_path)
-    run(tmp_path, PUSH, config=REMOTE_CONFIG, **variables)
-    assert run(tmp_path, REMOTE_HARVEST, config=REMOTE_CONFIG, responses=[oai_pages.page(UNSEEN, LATER)], **variables).code == 0
+    run(tmp_path, PUSH, config=REMOTE_SETTINGS, **variables)
+    assert run(tmp_path, REMOTE_HARVEST, config=REMOTE_SETTINGS, responses=[oai_pages.page(UNSEEN, LATER)], **variables).code == 0
     later = oai_pages.record("2612.20003", versions=oai_pages.FIRST, categories="cs.LG", title="A much longer title than the other one has " * 20)
     run(tmp_path, ["catalog", "harvest", "--dir", "built"], responses=[oai_pages.page(UNSEEN, later)])
     remote = tmp_path / "remote" / "papers" / "v2026-12-14"
     before = {path.name: path.read_bytes() for path in (remote / "data" / "daily").iterdir()}
-    ran = run(tmp_path, PUSH, config=REMOTE_CONFIG, **variables)
+    ran = run(tmp_path, PUSH, config=REMOTE_SETTINGS, **variables)
     failed(ran, "these files differ between papers/v2026-12-14 and the local folder, though a data file never changes: data/daily/2026-12-14-2.parquet")
     assert {path.name: path.read_bytes() for path in (remote / "data" / "daily").iterdir()} == before
 
 
 def test_push_after_a_remote_harvest_asks_for_a_pull_first_and_then_has_nothing_to_upload(tmp_path):
     variables = built_locally(tmp_path)
-    run(tmp_path, PUSH, config=REMOTE_CONFIG, **variables)
-    run(tmp_path, REMOTE_HARVEST, config=REMOTE_CONFIG, responses=[oai_pages.page(UNSEEN, LATER)], **variables)
-    ran = run(tmp_path, PUSH, config=REMOTE_CONFIG, **variables)
+    run(tmp_path, PUSH, config=REMOTE_SETTINGS, **variables)
+    run(tmp_path, REMOTE_HARVEST, config=REMOTE_SETTINGS, responses=[oai_pages.page(UNSEEN, LATER)], **variables)
+    ran = run(tmp_path, PUSH, config=REMOTE_SETTINGS, **variables)
     failed(ran, "lacks files that papers/v2026-12-14 holds, so it is not the whole catalog: data/daily/2026-12-14-2.parquet. Run axv catalog pull first")
-    assert run(tmp_path, ["catalog", "pull", "--dir", "built"], config=REMOTE_CONFIG, **variables).code == 0
-    assert json.loads(run(tmp_path, PUSH, config=REMOTE_CONFIG, **variables).stdout)["uploaded"] == 0
+    assert run(tmp_path, ["catalog", "pull", "--dir", "built"], config=REMOTE_SETTINGS, **variables).code == 0
+    assert json.loads(run(tmp_path, PUSH, config=REMOTE_SETTINGS, **variables).stdout)["uploaded"] == 0
 
 
 def test_push_needs_a_local_catalog(tmp_path):
     variables = {"AXV_CATALOG_S3_ENDPOINT": (tmp_path / "remote").as_uri()}
-    ran = run(tmp_path, PUSH, config=REMOTE_CONFIG, **variables)
+    ran = run(tmp_path, PUSH, config=REMOTE_SETTINGS, **variables)
     failed(ran, f"{ran.folder / 'built'} holds no catalog")
 
 

@@ -2,7 +2,8 @@ import json
 import re
 from pathlib import Path
 
-from support.recalling import FIXTURES, fake_agentrun, ran_in, recall, still_at_work, text
+from support.configs import merged, written_config
+from support.recalling import FIXTURES, SETTINGS, fake_agentrun, ran_in, recall, still_at_work, text
 from support.running import Terminal, plain_lines
 from support.served import Arxiv
 from support.upstream import UNSURE, WANTED, curated
@@ -44,8 +45,7 @@ def interested_answer():
 
 def curated_with_a_glossary(tmp_path):
     origin = curated(tmp_path)
-    with (tmp_path / "axv.toml").open("a") as config:
-        config.write(f'\n[reading]\nglossary = "{GLOSSARY}"\n')
+    written_config(tmp_path / "axv.toml", merged(SETTINGS, {"reading": {"glossary": GLOSSARY}}))
     return origin
 
 

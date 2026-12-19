@@ -2,8 +2,9 @@ import json
 import os
 from datetime import UTC, datetime
 
+from support.configs import written_config
 from support.running import run
-from support.served import CATALOG_CONFIG, FOLDER, HTML, PAGE, PDF, PDFS, Arxiv
+from support.served import CATALOG_SETTINGS, FOLDER, HTML, PAGE, PDF, PDFS, Arxiv
 
 KEPT_AT = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 EXPECTED = FOLDER / "2606.06038v1"
@@ -13,7 +14,7 @@ EXPECTED_PDF = FOLDER / "2606.02755"
 def to_md(tmp_path, *arguments, arxiv=None, stdin=""):
     folder = tmp_path / "work"
     folder.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "axv.toml").write_text(CATALOG_CONFIG)
+    written_config(tmp_path / "axv.toml", CATALOG_SETTINGS)
     ran = run(["to", "md", *arguments], folder, tmp_path / "home", site=arxiv or Arxiv(), stdin=stdin)
     for kept in (tmp_path / "home").rglob("arxiv.*"):
         os.utime(kept, (KEPT_AT.timestamp(), KEPT_AT.timestamp()))
