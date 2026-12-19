@@ -15,6 +15,7 @@ from axv.pipeline.runtime.config import read_settings
 
 FOLDERS = {"catalog": (local_directory, Path("catalog") / "v2026-12-14"), "papers": (cache_folder, Path("papers"))}
 of_each_part = pytest.mark.parametrize("part", FOLDERS)
+SHARED = "catalog"
 EXAMPLE = Path(__file__).parents[2] / "axv.example.toml"
 SHIPPED = Path(__file__).parents[4] / "axv.toml"
 
@@ -81,29 +82,34 @@ def test_finding_nothing_says_where_it_looked(tmp_path):
         find_config(None, environment(tmp_path))
 
 
-@of_each_part
-def test_the_folder_named_on_the_command_line_wins(tmp_path, part):
-    placed(tmp_path, "repo", "axv.toml").write_text(f'[{part}]\ndir = "data/kept"\n')
-    assert folder_of(part, Path("here"), None, environment(tmp_path)) == tmp_path / "repo" / "packages" / "axv" / "here"
+def test_the_folder_named_on_the_command_line_wins(tmp_path):
+    placed(tmp_path, "repo", "axv.toml").write_text(f'[{SHARED}]\ndir = "data/kept"\n')
+    assert folder_of(SHARED, Path("here"), None, environment(tmp_path)) == tmp_path / "repo" / "packages" / "axv" / "here"
 
 
-@of_each_part
-def test_the_configured_folder_is_relative_to_the_config_file(tmp_path, part):
-    placed(tmp_path, "repo", "axv.toml").write_text(f'[{part}]\ndir = "data/kept"\n')
-    assert folder_of(part, None, None, environment(tmp_path)) == tmp_path / "repo" / "data" / "kept"
+def test_the_configured_folder_is_relative_to_the_config_file(tmp_path):
+    placed(tmp_path, "repo", "axv.toml").write_text(f'[{SHARED}]\ndir = "data/kept"\n')
+    assert folder_of(SHARED, None, None, environment(tmp_path)) == tmp_path / "repo" / "data" / "kept"
 
 
-@of_each_part
-def test_the_configured_folder_may_be_absolute(tmp_path, part):
-    placed(tmp_path, "repo", "axv.toml").write_text(f'[{part}]\ndir = "{tmp_path / "elsewhere"}"\n')
-    assert folder_of(part, None, None, environment(tmp_path)) == tmp_path / "elsewhere"
+def test_the_configured_folder_may_be_absolute(tmp_path):
+    placed(tmp_path, "repo", "axv.toml").write_text(f'[{SHARED}]\ndir = "{tmp_path / "elsewhere"}"\n')
+    assert folder_of(SHARED, None, None, environment(tmp_path)) == tmp_path / "elsewhere"
 
 
-@of_each_part
-@pytest.mark.parametrize("config", [None, "", "[{part}]\ncategories = []\n", "[other]\ndir = 'x'\n"])
-def test_without_a_configured_folder_the_cache_is_used(tmp_path, part, config):
+@pytest.mark.parametrize("config", [None, "", f"[{SHARED}]\ncategories = []\n", "[other]\ndir = 'x'\n"])
+def test_without_a_configured_folder_the_cache_is_used(tmp_path, config):
     if config is not None:
-        placed(tmp_path, "repo", "axv.toml").write_text(config.replace("{part}", part))
+        placed(tmp_path, "repo", "axv.toml").write_text(config)
+    assert folder_of(SHARED, None, None, environment(tmp_path)) == tmp_path / "home" / ".cache" / "axv" / FOLDERS[SHARED][1]
+
+
+@of_each_part
+def test_each_part_takes_the_folder_named_the_config_named_and_the_cache_of_the_environment(tmp_path, part):
+    named_config = placed(tmp_path, "elsewhere", "chosen.toml")
+    named_config.write_text(f'[{part}]\ndir = "kept"\n')
+    assert folder_of(part, Path("here"), named_config, environment(tmp_path)) == tmp_path / "repo" / "packages" / "axv" / "here"
+    assert folder_of(part, None, named_config, environment(tmp_path)) == tmp_path / "elsewhere" / "kept"
     assert folder_of(part, None, None, environment(tmp_path)) == tmp_path / "home" / ".cache" / "axv" / FOLDERS[part][1]
 
 
@@ -113,18 +119,16 @@ def test_a_folder_configured_for_one_part_is_not_used_for_the_other(tmp_path):
     assert local_directory(None, None, environment(tmp_path)) == tmp_path / "repo" / "data" / "catalog"
 
 
-@of_each_part
 @pytest.mark.parametrize("value", ["3", '""', '"  "', '["a"]'])
-def test_a_configured_folder_that_is_not_a_path_is_refused(tmp_path, part, value):
-    placed(tmp_path, "repo", "axv.toml").write_text(f"[{part}]\ndir = {value}\n")
-    with pytest.raises(ConfigError, match=re.escape(f"axv.toml: [{part}] dir must be a folder path")):
-        folder_of(part, None, None, environment(tmp_path))
+def test_a_configured_folder_that_is_not_a_path_is_refused(tmp_path, value):
+    placed(tmp_path, "repo", "axv.toml").write_text(f"[{SHARED}]\ndir = {value}\n")
+    with pytest.raises(ConfigError, match=re.escape(f"axv.toml: [{SHARED}] dir must be a folder path")):
+        folder_of(SHARED, None, None, environment(tmp_path))
 
 
-@of_each_part
-def test_a_config_named_for_its_folder_must_exist(tmp_path, part):
+def test_a_config_named_for_its_folder_must_exist(tmp_path):
     with pytest.raises(ConfigError, match=re.escape("missing.toml: no such config file")):
-        folder_of(part, None, tmp_path / "missing.toml", environment(tmp_path))
+        folder_of(SHARED, None, tmp_path / "missing.toml", environment(tmp_path))
 
 
 def test_the_example_is_read_as_a_config():
