@@ -5,6 +5,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from support import running
+
 
 def merged(settings: Mapping[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
     both = dict(settings)
@@ -49,3 +51,14 @@ def plain_values(settings: Mapping[str, Any]) -> dict[str, Any]:
 def written_config(path: Path, settings: Mapping[str, Any]) -> Path:
     path.write_text(config_text(settings))
     return path
+
+
+def placed(tmp_path: Path, *parts: str) -> Path:
+    path = tmp_path.joinpath(*parts)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("")
+    return path
+
+
+def in_repo(tmp_path: Path, variables: dict[str, str] | None = None):
+    return running.environment(tmp_path / "repo" / "packages" / "axv", tmp_path / "home", variables=variables or {})
