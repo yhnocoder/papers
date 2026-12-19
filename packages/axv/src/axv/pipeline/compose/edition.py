@@ -1,29 +1,33 @@
 import hashlib
 import json
+import os
 import re
 import shutil
 import struct
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
 import pymupdf
 
 from axv.common.errors import AxvError
+from axv.common.files import replace_with
 from axv.papers.figures import FIGURES
-from axv.pipeline.compose.assembly import EDITION_FILE, Composed
+from axv.pipeline.compose.assembly import EDITION_FILE, Caches, Composed
 from axv.pipeline.compose.day import Day, Noted
 from axv.pipeline.compose.terms import handle
 from axv.pipeline.compose.tex import unicode_of
 from axv.pipeline.tiers import FEATURED_TIER, INTERESTED, RELATED
 from axv.skills.reading.katex import failure
 from axv.skills.reading.note import FORMULA, IMAGE, MARK, parsed
-from axv.skills.reading.render import png_of
+from axv.skills.reading.render import DPI_FOR_POINT_SIZES, WIDEST, ZOOM, png_of
 
 SCHEMA = 1
 DRAWN = "drawn"
 PNG = ".png"
+RENDERINGS_KEPT_UNUSED = timedelta(days=30)
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 ARXIV_FIGURE = re.compile(r"https://arxiv\.org/html/(?P<name>[^/\s]+)/(?P<file>[^\s)]+)")
 MENTION = re.compile(r"\[\[@(?P<id>[^\]|]*)(?:\|(?P<shown>[^\]]*))?\]\]")
@@ -37,7 +41,8 @@ class EditionError(AxvError):
 @dataclass(slots=True)
 class Pictures:
     folder: Path
-    papers_cache: Path
+    caches: Caches
+    used_at: datetime
     problems: list[str] = field(default_factory=list[str])
 
     def source_of(self, noted: Noted, src: str) -> tuple[Path, str, bool] | None:
@@ -47,7 +52,7 @@ class Pictures:
         if found is None:
             self.problems.append(f"the note of {noted.paper} ({noted.tier}) has a figure that is neither drawn nor from arXiv HTML: {src}")
             return None
-        return self.papers_cache / found["name"] / FIGURES / found["file"], f"{noted.paper}-{PurePosixPath(found['file']).stem}{PNG}", False
+        return self.caches.papers / found["name"] / FIGURES / found["file"], f"{noted.paper}-{PurePosixPath(found['file']).stem}{PNG}", False
 
     def kept(self, noted: Noted, src: str) -> tuple[str, dict[str, Any]] | None:
         found = self.source_of(noted, src)
@@ -57,7 +62,7 @@ class Pictures:
         if not source.is_file():
             self.problems.append(f"the figure {src} of the note of {noted.paper} ({noted.tier}) is not at {source}")
             return None
-        picture = png_bytes(source)
+        picture = self.png_bytes(source)
         target = self.folder / name
         if target.is_file() and target.read_bytes() != picture:
             self.problems.append(f"two figures of {noted.paper} are both kept as {name}")
@@ -66,14 +71,29 @@ class Pictures:
         width, height = png_size(picture)
         return name, {"sha256": hashlib.sha256(picture).hexdigest(), "width": width, "height": height, "drawn": drawn}
 
+    def png_bytes(self, source: Path) -> bytes:
+        content = source.read_bytes()
+        if source.suffix.lower() == ".svg":
+            rendering = self.caches.renderings / rendering_name(content)
+            if not rendering.is_file():
+                replace_with(rendering, png_of(source))
+            os.utime(rendering, (self.used_at.timestamp(), self.used_at.timestamp()))
+            return rendering.read_bytes()
+        if content.startswith(PNG_SIGNATURE):
+            return content
+        return cast("bytes", pymupdf.Pixmap(content).tobytes("png"))  # pyright: ignore[reportUnknownMemberType]
 
-def png_bytes(source: Path) -> bytes:
-    if source.suffix.lower() == ".svg":
-        return png_of(source)
-    content = source.read_bytes()
-    if content.startswith(PNG_SIGNATURE):
-        return content
-    return cast("bytes", pymupdf.Pixmap(content).tobytes("png"))  # pyright: ignore[reportUnknownMemberType]
+
+def forget_unused(renderings: Path, now: datetime) -> None:
+    oldest_kept = (now - RENDERINGS_KEPT_UNUSED).timestamp()
+    for rendering in renderings.glob(f"*{PNG}"):
+        if rendering.stat().st_mtime < oldest_kept:
+            rendering.unlink(missing_ok=True)
+
+
+def rendering_name(svg: bytes) -> str:
+    drawn_as = f"{DPI_FOR_POINT_SIZES} {ZOOM} {WIDEST}".encode()
+    return hashlib.sha256(drawn_as + b"\n" + svg).hexdigest() + PNG
 
 
 def png_size(picture: bytes) -> tuple[int, int]:
@@ -195,10 +215,10 @@ def used_terms(texts: Sequence[Marked], glossary: Mapping[str, Mapping[str, str]
     return {term: {name: glossary[term][name] for name in ("term", "en", "def")} for term in marked if term in glossary}
 
 
-def assemble(day: Day, composed: Composed, folder: Path, papers_cache: Path) -> dict[str, Any]:
+def assemble(day: Day, composed: Composed, folder: Path, caches: Caches) -> dict[str, Any]:
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    pictures = Pictures(folder, papers_cache)
+    pictures = Pictures(folder, caches, composed.built_at)
     edition: dict[str, Any] = {
         "schema": SCHEMA,
         "date": day.date,
@@ -209,6 +229,7 @@ def assemble(day: Day, composed: Composed, folder: Path, papers_cache: Path) -> 
         "terms": {},
         "papers": [paper_of(day, basic, composed, pictures) for basic in day.papers],
     }
+    forget_unused(caches.renderings, composed.built_at)
     edition["terms"] = used_terms(marked_texts(edition), composed.glossary)
     if problems := pictures.problems + edition_problems(day, edition):
         raise EditionError(f"the edition of {day.date} cannot be put together:\n" + "\n".join(f"  {problem}" for problem in problems))

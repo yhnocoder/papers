@@ -32,6 +32,7 @@ ATTEMPTS = 2
 AGENT_FINISHED = "finished"
 LIMIT = "limit"
 INTERRUPTED = "interrupted"
+CHECK_SECONDS = 120
 EXIT_STATUSES = {0: AGENT_FINISHED, 1: "failed", 2: "rejected", 3: "timeout", 4: LIMIT}
 REJECTED = "rejected"
 UNKNOWN_MODEL = "unknown_model"
@@ -120,7 +121,10 @@ def install_python(folder: Path) -> Path:
 
 
 def check_problems(script: Path, *arguments: str) -> list[str]:
-    finished = subprocess.run([sys.executable, "-B", str(script), *arguments], capture_output=True, text=True, check=False)  # noqa: S603
+    try:
+        finished = subprocess.run([sys.executable, "-B", str(script), *arguments], capture_output=True, text=True, check=False, timeout=CHECK_SECONDS)  # noqa: S603
+    except subprocess.TimeoutExpired:
+        return [f"{CHECK} did not finish within {CHECK_SECONDS} seconds"]
     if finished.returncode == 0:
         return []
     return [line for line in (finished.stderr or finished.stdout).splitlines() if line.strip()] or [f"{CHECK} exited with {finished.returncode}"]

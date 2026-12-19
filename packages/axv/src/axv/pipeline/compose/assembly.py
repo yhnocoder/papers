@@ -27,10 +27,16 @@ class Composed:
     built_at: datetime
 
 
-def assembler() -> Callable[[Day, Composed, Path, Path], dict[str, Any]]:
+@dataclass(frozen=True, slots=True)
+class Caches:
+    papers: Path
+    renderings: Path
+
+
+def assembler() -> Callable[[Day, Composed, Path, Caches], dict[str, Any]]:
     if any(importlib.util.find_spec(package) is None for package in EDITION_PACKAGES):
         raise AxvError('putting an edition together needs more packages; install axv with its "papers" extra, written axv[papers]')
-    return cast("Callable[[Day, Composed, Path, Path], dict[str, Any]]", importlib.import_module("axv.pipeline.compose.edition").assemble)
+    return cast("Callable[[Day, Composed, Path, Caches], dict[str, Any]]", importlib.import_module("axv.pipeline.compose.edition").assemble)
 
 
 def described(edition: Mapping[str, Any], folder: Path) -> dict[str, Any]:

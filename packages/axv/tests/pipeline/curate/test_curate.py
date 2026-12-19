@@ -3,7 +3,7 @@ import re
 import shutil
 from pathlib import Path
 
-from support.recalling import FIXTURES, Terminal, cached_at_catalog_version, environment, recall, text
+from support.recalling import FIXTURES, Terminal, cached_at_catalog_version, environment, made_once, recall, text
 from support.served import Arxiv
 
 from axv.cli import main
@@ -27,11 +27,25 @@ CHOSEN = next(row for row in PICKED if row["tier"] == "featured") | {"id": UNSUR
 
 
 def judged_through_main_text(tmp_path, rows):
-    cached_at_catalog_version(tmp_path, UNSURE, WANTED)
-    plan = {"abstract/01": [text([FIRST_STEP[UNSURE], FIRST_STEP[WANTED]])], "main-text/01": [text(rows)]}
-    code, stdout, _stderr, _calls = recall(tmp_path, plan, asked=[UNSURE, WANTED], command="run")
-    assert code == 0
-    return Path(json.loads(stdout)["result"])
+    def judge(folder):
+        cached_at_catalog_version(folder, UNSURE, WANTED)
+        plan = {"abstract/01": [text([FIRST_STEP[UNSURE], FIRST_STEP[WANTED]])], "main-text/01": [text(rows)]}
+        code, stdout, _stderr, _calls = recall(folder, plan, asked=[UNSURE, WANTED], command="run")
+        assert code == 0
+        return Path(json.loads(stdout)["result"])
+
+    return made_once(tmp_path, f"main text {text(rows)}", judge)
+
+
+def curated(tmp_path):
+    def promote(folder):
+        judged_through_main_text(folder, [INTERESTED, CANDIDATE])
+        answers = {"curate/review": [text([PROMOTED])], "curate/pick": [text([KEPT])]}
+        code, stdout, _stderr, _calls = recall(folder, answers, asked=[UNSURE, WANTED], command="curate")
+        assert code == 0
+        return Path(json.loads(stdout)["result"])
+
+    return made_once(tmp_path, "curated", promote)
 
 
 def curate(tmp_path, plan, *arguments, arxiv=None):

@@ -1,3 +1,4 @@
+import atexit
 import json
 from functools import cache
 from pathlib import Path
@@ -20,6 +21,7 @@ def engine() -> MiniRacer:
     loaded = MiniRacer()
     loaded.eval(KATEX.read_text(encoding="utf-8"))
     loaded.eval(RENDERED)
+    atexit.register(loaded.close)
     return loaded
 
 

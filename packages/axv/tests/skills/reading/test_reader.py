@@ -1,6 +1,7 @@
 import json
 import re
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,8 @@ READING = "reading"
 DRAFTED = Path(__file__).parents[2] / "fixtures" / "skills" / "reading" / "2612.17319"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 FIGURE_SOURCE = re.compile(r"!\[[^\]]*\]\(([^)\s]*)\)")
+DRAWN_WIDTH = 900
+WIDEST = 2400
 PAPER_PNG = "https://arxiv.org/html/2612.17319v1/qwen3_fig3_v3.png"
 
 
@@ -50,6 +53,8 @@ def test_the_reader_gets_the_draft_its_figures_as_pictures_and_every_marked_term
         "qwen3_not_stopping_early.svg.png",
     }
     assert all((reader / source).read_bytes().startswith(PNG_SIGNATURE) for source in shown)
+    widths = {Path(source).name: struct.unpack(">I", (reader / source).read_bytes()[16:20])[0] for source in shown}
+    assert (widths["opsd_mechanism.svg.png"], widths["qwen3_aime24_zebra_merged_rclen_v2.svg.png"]) == (2 * DRAWN_WIDTH, WIDEST)
     assert sorted(path.name for path in (reader / "figures").iterdir()) == sorted(Path(source).name for source in shown)
     assert FIGURE_SOURCE.sub("", (reader / "note.md").read_text()) == FIGURE_SOURCE.sub("", draft)
     new_terms = json.loads((chunk / "judged.jsonl").read_text())["terms"]
@@ -76,7 +81,7 @@ def test_a_picture_the_paper_already_has_as_png_is_given_as_it_is_and_glossary_t
         (lambda chunk: (chunk / "drafts" / "draft.md").write_text(draft_of(chunk).split("\n", 1)[1]), "drafts/draft.md 的第一行要是「# 标题」"),
         (lambda chunk: (chunk / "figures" / "opsd_mechanism.svg").unlink(), "（figures/opsd_mechanism.svg）找不到文件 figures/opsd_mechanism.svg"),
         (lambda chunk: (chunk / "judged.jsonl").unlink(), "[[on-policy-self-distillation]]"),
-        (lambda chunk: (chunk / "drafts" / "draft.md").write_text(draft_of(chunk).replace("early.svg", "late.svg")), "不是 papers.md 列出的图"),
+        (lambda chunk: (chunk / "drafts" / "draft.md").write_text(draft_of(chunk).replace("rclen_v2.svg", "rclen_v3.svg")), "不是 papers.md 列出的图"),
     ],
 )
 def test_a_draft_that_cannot_be_given_to_the_reader_is_named_and_leaves_no_reader_folder(chunk, spoil, complaint):

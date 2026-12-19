@@ -2,7 +2,7 @@ import json
 import re
 from pathlib import Path
 
-from pipeline.curate.test_curate import CANDIDATE, INTERESTED, KEPT, PROMOTED, UNSURE, WANTED, judged_through_main_text
+from pipeline.curate.test_curate import UNSURE, WANTED, curated
 from support.recalling import FIXTURES, recall, text
 from support.served import Arxiv
 
@@ -37,15 +37,11 @@ def interested_answer():
     return {"files": files, "judged": text([row])}
 
 
-def curated(tmp_path):
-    judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
-    code, stdout, _stderr, _calls = recall(
-        tmp_path, {"curate/review": [text([PROMOTED])], "curate/pick": [text([KEPT])]}, asked=[UNSURE, WANTED], command="curate"
-    )
-    assert code == 0
+def curated_with_a_glossary(tmp_path):
+    origin = curated(tmp_path)
     with (tmp_path / "axv.toml").open("a") as config:
         config.write(f'\n[reading]\nglossary = "{GLOSSARY}"\n')
-    return Path(json.loads(stdout)["result"])
+    return origin
 
 
 def reading(tmp_path, plan, *arguments, asked=(UNSURE, WANTED), arxiv=None):
@@ -53,7 +49,7 @@ def reading(tmp_path, plan, *arguments, asked=(UNSURE, WANTED), arxiv=None):
 
 
 def test_each_paper_gets_an_agent_of_its_tier_with_the_figures_axv_obtained_and_its_note_is_kept(tmp_path):
-    curated(tmp_path)
+    curated_with_a_glossary(tmp_path)
     arxiv = Arxiv(**SERVED)
     code, stdout, stderr, calls = reading(tmp_path, {WANTED: [featured_answer()], UNSURE: [interested_answer()]}, arxiv=arxiv)
     summary = json.loads(stdout)
@@ -84,7 +80,7 @@ def test_each_paper_gets_an_agent_of_its_tier_with_the_figures_axv_obtained_and_
 
 
 def test_ids_narrow_a_day_to_the_papers_named_and_a_paper_curate_put_lower_is_refused(tmp_path):
-    origin = curated(tmp_path)
+    origin = curated_with_a_glossary(tmp_path)
     narrowed = ("2026-06-04",)
     code, stdout, _stderr, calls = reading(
         tmp_path, {WANTED: [featured_answer()]}, "--from", str(origin), "--ids", WANTED, asked=narrowed, arxiv=Arxiv(**SERVED)
@@ -100,7 +96,7 @@ def test_ids_narrow_a_day_to_the_papers_named_and_a_paper_curate_put_lower_is_re
 
 
 def test_a_note_that_fails_the_check_is_written_again_and_its_attempts_stay_numbered_when_the_run_goes_on(tmp_path):
-    curated(tmp_path)
+    curated_with_a_glossary(tmp_path)
     broken = interested_answer()
     broken["files"] = {**broken["files"], "note.md": broken["files"]["note.md"].replace("[[nvfp4|NVFP4]]", "[[fp4-format|NVFP4]]")}
     plan = {WANTED: [featured_answer()], UNSURE: [broken, broken]}
