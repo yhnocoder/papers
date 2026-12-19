@@ -8,6 +8,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 from support import oai_pages, offline
+from support.boundary import unprepared
 from support.offline import NOW
 
 from axv.cli import main, parser
@@ -59,6 +60,8 @@ def run(tmp_path, arguments, records=(), config: str | None = CONFIG, responses=
     def fetch(url, seconds):
         requests.append(url)
         allowed.add(seconds)
+        if not waiting:
+            raise unprepared(f"arXiv was asked for {url} after every prepared answer was used")
         answer = waiting.pop(0)
         return answer if isinstance(answer, Reply) else Reply(url, 200, answer)
 

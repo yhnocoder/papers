@@ -1,6 +1,8 @@
 from email import message_from_string
 from pathlib import Path
 
+from support.boundary import unprepared
+
 from axv.common.web import Reply, WebError
 
 FOLDER = Path(__file__).parent.parent / "fixtures" / "papers"
@@ -30,6 +32,15 @@ class Arxiv:
         self.answers = AS_ARXIV_SERVED | {address: answer if isinstance(answer, tuple | list) else (answer, b"", "") for address, answer in changed.items()}
         self.requests = []
         self.allowed = {}
+        self.lacking = []
+
+    def without(self, *papers):
+        self.answers |= {where + paper: NO_PAGE for paper in papers for where in (HTML, PDFS)}
+        return self
+
+    def without_anything_under(self, address):
+        self.lacking.append(address)
+        return self
 
     def serving(self, address, *answers):
         self.answers[address] = list(answers)
@@ -41,7 +52,12 @@ class Arxiv:
 
     def get(self, url):
         self.requests.append(url)
-        answer = self.answers.get(url, (404, b"", ""))
+        if url in self.answers:
+            answer = self.answers[url]
+        elif any(url.startswith(address) for address in self.lacking):
+            answer = NO_PAGE
+        else:
+            raise unprepared(f"arXiv was asked for {url}, which the test did not prepare")
         if isinstance(answer, list):
             answer = answer.pop(0) if len(answer) > 1 else answer[0]
         if answer == "unreachable":

@@ -1,6 +1,8 @@
 import io
 from datetime import UTC, datetime
 
+from support.boundary import unprepared
+
 from axv.common.environment import Environment
 from axv.common.web import Reply
 
@@ -8,7 +10,7 @@ NOW = datetime(2026, 12, 14, 9, 30, tzinfo=UTC)
 
 
 def no_fetch(url: str, _seconds: float) -> Reply:
-    raise AssertionError(f"unexpected request for {url}")
+    raise unprepared(f"{url} was requested in a test that prepared no answer for it")
 
 
 def no_pause(_seconds: float) -> None:

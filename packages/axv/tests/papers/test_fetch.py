@@ -77,7 +77,7 @@ def test_each_target_is_downloaded_into_the_cache_and_told_on_its_own_line(tmp_p
 
 
 def test_requests_to_export_go_three_at_a_time_with_a_second_of_rest_and_the_turns_are_recorded(tmp_path):
-    ran = fetch(tmp_path, "2606.06038v1", "2606.02755", "2606.06514v1")
+    ran = fetch(tmp_path, "2606.06038v1", "2606.02755", "2606.06514v1", arxiv=Arxiv().without("2606.06514v1"))
     assert ran.requests == [HTML + "2606.06038v1", HTML + "2606.02755v1", PDFS + "2606.02755v1", HTML + "2606.06514v1", PDFS + "2606.06514v1"]
     assert ran.pauses == [1.0, 1.0]
     record = json.loads((ran.home / ".cache" / "axv" / "pacing.json").read_text())
@@ -86,8 +86,8 @@ def test_requests_to_export_go_three_at_a_time_with_a_second_of_rest_and_the_tur
 
 def test_the_configured_folder_is_used_and_an_interval_left_in_an_old_config_changes_nothing(tmp_path):
     asked = ("2606.06038v1", "2606.02755", "2606.06514v1")
-    ran = fetch(tmp_path / "old", *asked, config='[papers]\ninterval = 4\ndir = "originals"\n')
-    unconfigured = fetch(tmp_path / "new", *asked, "--dir", "originals")
+    ran = fetch(tmp_path / "old", *asked, config='[papers]\ninterval = 4\ndir = "originals"\n', arxiv=Arxiv().without("2606.06514v1"))
+    unconfigured = fetch(tmp_path / "new", *asked, "--dir", "originals", arxiv=Arxiv().without("2606.06514v1"))
     assert (ran.code, ran.requests, ran.pauses) == (unconfigured.code, unconfigured.requests, unconfigured.pauses)
     assert ran.lines[0]["path"] == str(ran.folder / "originals" / "2606.06038v1" / "arxiv.html")
     assert kept(ran) == []
@@ -178,7 +178,7 @@ def test_a_source_that_does_not_exist_is_a_mistake_in_the_command(tmp_path, name
 
 
 def test_a_paper_arxiv_does_not_offer_is_told_as_missed_and_the_rest_is_still_obtained(tmp_path):
-    ran = fetch(tmp_path, "2606.09999v2", "2606.06038v1")
+    ran = fetch(tmp_path, "2606.09999v2", "2606.06038v1", arxiv=Arxiv().without("2606.09999v2"))
     assert ran.code == 3
     assert ran.lines[0] == {
         "target": "2606.09999v2",

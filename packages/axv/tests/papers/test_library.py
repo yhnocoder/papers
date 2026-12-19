@@ -68,7 +68,7 @@ def test_only_the_sources_allowed_are_asked_and_only_their_copies_are_used(tmp_p
 
 
 def test_a_paper_that_arxiv_has_in_no_form_is_absent_and_nothing_is_kept(tmp_path):
-    arxiv = Arxiv()
+    arxiv = Arxiv().without("2606.09999v3")
     with pytest.raises(AbsentError, match=r"^arXiv does not offer 2606\.09999v3: it has no html of it and it has no pdf of it$"):
         library(tmp_path, arxiv).obtain(NOWHERE, refresh=False)
     assert arxiv.requests == [HTML + "2606.09999v3", PDFS + "2606.09999v3"]

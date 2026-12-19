@@ -224,7 +224,7 @@ def test_papers_that_abstract_filtered_out_are_skipped_with_a_word_and_a_paper_w
         "abstract/01": [text([FIRST_STEP[UNSURE], FIRST_STEP[WANTED], FIRST_STEP[without_text], day[filtered]])],
         "main-text/01": [text([INTERESTED, CANDIDATE])],
     }
-    code, stdout, _stderr, _calls = recall(tmp_path, plan, asked=asked, command="run")
+    code, stdout, _stderr, _calls = recall(tmp_path, plan, asked=asked, command="run", arxiv=Arxiv().without(f"{without_text}v1"))
     origin = json.loads(stdout)["result"]
     assert code == 0
     plan = {"curate/review": [text([PROMOTED])], "curate/pick": [text([KEPT])]}

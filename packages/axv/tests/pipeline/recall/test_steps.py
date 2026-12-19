@@ -15,6 +15,7 @@ PDF_ROW = json.loads((FIXTURES / "main-text-chunk" / "judged.jsonl").read_text()
 DAY = [json.loads(line) for line in (FIXTURES / "batch-2026-06-04.judged.jsonl").read_text().splitlines()]
 UNSURE, WANTED, UNCACHED = "2606.05769", "2606.06477", "2606.05489"
 HTML, PDFS = "https://export.arxiv.org/html/", "https://export.arxiv.org/pdf/"
+LETTING_IN = ("2606.05489v1", "2606.05769v2", "2606.06477v1", "2606.05817v1", "2606.06492v2", "2606.05342v2")
 FIRST = {"abstract/01": [text([FIRST_STEP[UNSURE], FIRST_STEP[WANTED]])]}
 SECOND = text([SECOND_STEP[UNSURE], SECOND_STEP[WANTED]])
 BROKEN_SECOND = text([SECOND_STEP[UNSURE] | {"answer": None}, SECOND_STEP[WANTED]])
@@ -72,7 +73,7 @@ def test_a_paper_converted_from_a_pdf_is_read_with_the_note_that_its_appendix_an
 
 def test_a_paper_whose_main_text_cannot_be_obtained_is_named_and_left_unjudged(tmp_path):
     cached(tmp_path, f"{WANTED}v1")
-    arxiv = Arxiv()
+    arxiv = Arxiv().without(f"{UNCACHED}v1")
     plan = {"main-text/01": [text([SECOND_STEP[WANTED]])]}
     code, stdout, stderr, calls = recall(tmp_path, plan, asked=[UNCACHED, WANTED], command="main-text", arxiv=arxiv)
     _result, work = folders(stdout, "main-text")
@@ -179,7 +180,7 @@ def test_main_text_of_a_day_reads_the_papers_let_in_by_the_latest_run_that_judge
     assert code == 0
     code, _stdout, _stderr, _calls = recall(tmp_path, {"abstract/01": [REJECTED]}, asked=["2026-06-04"])
     assert code == 5
-    code, stdout, _stderr, calls = recall(tmp_path, {}, asked=["2026-06-04"], command="main-text")
+    code, stdout, _stderr, calls = recall(tmp_path, {}, asked=["2026-06-04"], command="main-text", arxiv=Arxiv().without(*LETTING_IN))
     summary = json.loads(stdout)
     result, _work = folders(stdout, "main-text")
     assert (code, calls, summary["from"]) == (0, [], finished)
@@ -194,7 +195,7 @@ def test_from_names_the_run_as_status_does_or_by_its_folder(tmp_path):
     finished = Path(json.loads(stdout)["result"])
     named = f"{finished.parent.name}/{finished.name}"
     for given in (named, finished.name, str(finished), str(finished.relative_to(tmp_path))):
-        code, stdout, stderr, _calls = recall(tmp_path, {}, "--from", given, asked=["2026-06-04"], command="main-text")
+        code, stdout, stderr, _calls = recall(tmp_path, {}, "--from", given, asked=["2026-06-04"], command="main-text", arxiv=Arxiv().without(*LETTING_IN))
         assert (code, json.loads(stdout)["from"]) == (0, str(finished)), stderr
     code, _stdout, stderr, _calls = recall(tmp_path, {}, "--from", "date-2026-06-04/20990101T000000Z", asked=["2026-06-04"], command="main-text")
     assert code == 1

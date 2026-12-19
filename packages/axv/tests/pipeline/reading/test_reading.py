@@ -18,6 +18,10 @@ CITED = [f"https://arxiv.org/html/{WANTED}v1/{name}" for name in FIGURE_FILES]
 INTERESTED_NOTE, FEATURED_NOTE = "2612.16928", "2612.16829"
 
 
+def served():
+    return Arxiv(**SERVED).without_anything_under(f"https://export.arxiv.org/html/{UNSURE}v1/")
+
+
 def written(paper):
     return {name: (READING_FIXTURES / paper / name).read_text() for name in ("note.md", "process.md", "drafts/draft.md", "drafts/reader-report.md")}
 
@@ -51,7 +55,7 @@ def reading(tmp_path, plan, *arguments, asked=(UNSURE, WANTED), arxiv=None):
 
 def test_each_paper_gets_an_agent_of_its_tier_with_the_figures_axv_obtained_and_its_note_is_kept(tmp_path):
     curated_with_a_glossary(tmp_path)
-    arxiv = Arxiv(**SERVED)
+    arxiv = served()
     code, stdout, stderr, calls = reading(tmp_path, {WANTED: [featured_answer()], UNSURE: [interested_answer()]}, arxiv=arxiv)
     summary = json.loads(stdout)
     assert code == 0
@@ -75,7 +79,7 @@ def test_each_paper_gets_an_agent_of_its_tier_with_the_figures_axv_obtained_and_
     assert (kept / "note.md").read_text() == featured_answer()["files"]["note.md"]
     assert (kept / "drafts" / "draft.md").is_file()
     assert summary["reading"]["statistics"]["counts"]["by_tier"] == {"featured": 1, "interested": 1}
-    arxiv = Arxiv(**SERVED)
+    arxiv = served()
     code, _stdout, _stderr, _calls = reading(tmp_path, {WANTED: [featured_answer()], UNSURE: [interested_answer()]}, arxiv=arxiv)
     assert (code, [url for url in arxiv.requests if WANTED in url]) == (0, [])
 
@@ -83,9 +87,7 @@ def test_each_paper_gets_an_agent_of_its_tier_with_the_figures_axv_obtained_and_
 def test_ids_narrow_a_day_to_the_papers_named_and_a_paper_curate_put_lower_is_refused(tmp_path):
     origin = curated_with_a_glossary(tmp_path)
     narrowed = ("2026-06-04",)
-    code, stdout, _stderr, calls = reading(
-        tmp_path, {WANTED: [featured_answer()]}, "--from", str(origin), "--ids", WANTED, asked=narrowed, arxiv=Arxiv(**SERVED)
-    )
+    code, stdout, _stderr, calls = reading(tmp_path, {WANTED: [featured_answer()]}, "--from", str(origin), "--ids", WANTED, asked=narrowed, arxiv=served())
     summary = json.loads(stdout)
     assert (code, [call["chunk"] for call in calls]) == (0, [WANTED])
     assert (summary["date"], summary["ids"], summary["result"].split("/runs/")[1].split("/")[0]) == ("2026-06-04", [WANTED], "date-2026-06-04")
@@ -101,7 +103,7 @@ def test_a_note_that_fails_the_check_is_written_again_and_its_attempts_stay_numb
     broken = interested_answer()
     broken["files"] = {**broken["files"], "note.md": broken["files"]["note.md"].replace("[[nvfp4|NVFP4]]", "[[fp4-format|NVFP4]]")}
     plan = {WANTED: [featured_answer()], UNSURE: [broken, broken]}
-    code, stdout, _stderr, _calls = reading(tmp_path, plan, "--interested-model", "haiku", arxiv=Arxiv(**SERVED))
+    code, stdout, _stderr, _calls = reading(tmp_path, plan, "--interested-model", "haiku", arxiv=served())
     first = json.loads(stdout)
     assert code == 3
     assert "[[fp4-format]] 既不在术语表里" in first["reading"]["attempts"][UNSURE][0]["problems"][0]
@@ -120,7 +122,7 @@ def test_on_a_terminal_reading_sums_up_the_notes_of_each_tier_with_their_figures
     answered = {WANTED: featured_answer(), UNSURE: interested_answer()}
     fake_agentrun(tmp_path, {f"reading/{paper}": [answer] for paper, answer in answered.items()})
     stdout = Terminal()
-    code = main(["reading", UNSURE, WANTED, "--concurrency", "1"], environment(tmp_path, stdout=stdout, arxiv=Arxiv(**SERVED)))
+    code = main(["reading", UNSURE, WANTED, "--concurrency", "1"], environment(tmp_path, stdout=stdout, arxiv=served()))
     lines = plain_lines(stdout.getvalue())
     notes = {paper: answer["files"]["note.md"] for paper, answer in answered.items()}
     figures = {paper: re.findall(r"^!\[[^\]]*\]\(([^)]+)\)", note, re.MULTILINE) for paper, note in notes.items()}
