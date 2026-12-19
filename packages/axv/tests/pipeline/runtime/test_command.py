@@ -220,7 +220,7 @@ def test_each_attempt_names_the_session_that_agentrun_kept_in_the_work_folder(tm
     summary = json.loads(ran.stdout)["abstract"]
     argv = ran.calls[0]["argv"]
     sessions = tmp_path / "recall" / "work" / RUN / "abstract" / "sessions"
-    assert argv[argv.index("--session-dir") + 1] == summary["sessions"] == str(sessions)
+    assert (argv[argv.index("--session-dir") + 1], tmp_path / summary["sessions"]) == (str(sessions), sessions)
     assert [each["session"] for each in summary["attempts"]["01"]] == [end["session_id"]]
 
 
@@ -343,7 +343,7 @@ def test_the_taste_and_instructions_named_on_the_command_line_are_the_ones_the_a
     assert (chunk / ".skills" / "recall" / "taste.md").read_text() == taste.read_text()
     assert (chunk / ".skills" / "recall" / "instructions.md").read_text() == instructions.read_text()
     described = json.loads((result_of(tmp_path) / "run.json").read_text())
-    assert (described["taste"], described["abstract"]["instructions"]) == (str(taste), str(instructions))
+    assert (tmp_path / described["taste"], tmp_path / described["abstract"]["instructions"]) == (taste, instructions)
     ran = recall(tmp_path, {}, "--resume", "20261214T093000Z", "--instructions", "other.md")
     assert (ran.code, ran.calls) == (1, [])
     assert "a resumed run keeps it, so leave the option out" in ran.stderr

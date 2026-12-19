@@ -55,7 +55,7 @@ class RunFolders:
 
 def judged_run_through_main_text(tmp_path, rows):
     folders = made_once(tmp_path, judge_through_main_text, [FIRST_STEP[UNSURE], FIRST_STEP[WANTED]], rows)
-    return RunFolders(Path(folders["result"]), Path(folders["work"]))
+    return RunFolders(tmp_path / folders["result"], tmp_path / folders["work"])
 
 
 def judged_through_main_text(tmp_path, rows):
@@ -71,4 +71,4 @@ def curate_after_main_text(folder, main_text_rows, reviewed, picked):
 
 
 def curated(tmp_path):
-    return Path(made_once(tmp_path, curate_after_main_text, [INTERESTED, CANDIDATE], [PROMOTED], [KEPT]))
+    return tmp_path / made_once(tmp_path, curate_after_main_text, [INTERESTED, CANDIDATE], [PROMOTED], [KEPT])

@@ -39,10 +39,10 @@ def assembler() -> Callable[[Day, Composed, Path, Caches], dict[str, Any]]:
     return cast("Callable[[Day, Composed, Path, Caches], dict[str, Any]]", importlib.import_module("axv.pipeline.compose.edition").assemble)
 
 
-def described(edition: Mapping[str, Any], folder: Path) -> dict[str, Any]:
+def described(edition: Mapping[str, Any], path: str) -> dict[str, Any]:
     tiers = [paper["tier"] for paper in edition["papers"]]
     return {
-        "path": str(folder),
+        "path": path,
         "papers": len(tiers),
         "by_tier": {tier: tiers.count(tier) for tier in TIERS},
         "feedback_seq": edition["feedback_seq"],

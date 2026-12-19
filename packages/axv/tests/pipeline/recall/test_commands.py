@@ -1,7 +1,6 @@
 import json
 import re
 import shutil
-from pathlib import Path
 
 from support.edits import rows_in
 from support.recalling import FIXTURES, REJECTED, cached, cached_at_catalog_version, ran_in, recall, text
@@ -23,16 +22,16 @@ def two_steps(tmp_path, plan, *arguments, arxiv=None):
     return recall(tmp_path, plan, *arguments, asked=[UNSURE, WANTED], command="run", arxiv=arxiv)
 
 
-def folders(stdout, step):
+def folders(tmp_path, stdout, step):
     summary = json.loads(stdout)
-    return Path(summary["result"]) / step, Path(summary["work"]) / step
+    return tmp_path / summary["result"] / step, tmp_path / summary["work"] / step
 
 
 def test_a_run_reads_the_main_text_of_the_papers_let_in_with_the_question_left_but_not_the_judgment(tmp_path):
     arxiv = Arxiv()
     ran = two_steps(tmp_path, FIRST | {"main-text/01": [SECOND]}, arxiv=arxiv)
     summary = json.loads(ran.stdout)
-    _result, work = folders(ran.stdout, "main-text")
+    _result, work = folders(tmp_path, ran.stdout, "main-text")
     assert (ran.code, [call["step"] for call in ran.calls], arxiv.requests) == (0, ["abstract", "main-text"], [])
     reading = set(ran.calls[1]["files"])
     assert {f"papers/{UNSURE}/paper.md", f"papers/{UNSURE}/appendix.md", f"papers/{WANTED}/paper.md", "papers.md", "papers.jsonl"} <= reading
@@ -56,7 +55,7 @@ def test_a_run_reads_the_main_text_of_the_papers_let_in_with_the_question_left_b
 def test_a_paper_converted_from_a_pdf_is_read_with_the_note_that_its_appendix_and_references_are_at_its_end(tmp_path):
     cached(tmp_path, "2606.06201v1")
     ran = recall(tmp_path, {"main-text/01": [text([PDF_ROW])]}, asked=["2606.06201"], command="main-text")
-    _result, work = folders(ran.stdout, "main-text")
+    _result, work = folders(tmp_path, ran.stdout, "main-text")
     chunk = work / "chunks" / "01"
     assert ran.code == 0
     assert "papers/2606.06201/appendix.md" not in ran.calls[0]["files"]
@@ -69,7 +68,7 @@ def test_a_paper_whose_main_text_cannot_be_obtained_is_named_and_left_unjudged(t
     arxiv = Arxiv().without(f"{UNCACHED}v1")
     plan = {"main-text/01": [text([SECOND_STEP[WANTED]])]}
     ran = recall(tmp_path, plan, asked=[UNCACHED, WANTED], command="main-text", arxiv=arxiv)
-    _result, work = folders(ran.stdout, "main-text")
+    _result, work = folders(tmp_path, ran.stdout, "main-text")
     statistics = json.loads(ran.stdout)["main-text"]["statistics"]
     assert (ran.code, len(ran.calls)) == (0, 1)
     assert arxiv.requests == [HTML + f"{UNCACHED}v1", PDFS + f"{UNCACHED}v1"]
@@ -116,7 +115,7 @@ def test_the_main_text_step_does_not_start_while_the_abstract_step_is_unfinished
     summary = json.loads(ran.stdout)
     assert (ran.code, [call["step"] for call in ran.calls]) == (5, ["abstract"])
     assert summary["main-text"]["ended"] == "not_started"
-    assert not folders(ran.stdout, "main-text")[1].exists()
+    assert not folders(tmp_path, ran.stdout, "main-text")[1].exists()
     assert "in its Abstract step" in ran.stderr
 
 
@@ -173,7 +172,7 @@ def test_main_text_of_a_day_reads_the_papers_let_in_by_the_latest_run_that_judge
     assert ran.code == 5
     ran = recall(tmp_path, {}, asked=["2026-06-04"], command="main-text", arxiv=Arxiv().without(*LETTING_IN))
     summary = json.loads(ran.stdout)
-    result, _work = folders(ran.stdout, "main-text")
+    result, _work = folders(tmp_path, ran.stdout, "main-text")
     assert (ran.code, ran.calls, summary["from"]) == (0, [], finished)
     letting_in = [row["id"] for row in DAY if row["interest"] != "no"]
     assert [paper["id"] for paper in rows_in(result / "papers.jsonl")] == letting_in
@@ -183,11 +182,11 @@ def test_main_text_of_a_day_reads_the_papers_let_in_by_the_latest_run_that_judge
 def test_from_names_the_run_as_status_does_or_by_its_folder(tmp_path):
     plan = {f"abstract/{number:02d}": [text(DAY[start : start + 6])] for number, start in enumerate(range(0, len(DAY), 6), 1)}
     ran = recall(tmp_path, plan, asked=["2026-06-04"])
-    finished = Path(json.loads(ran.stdout)["result"])
+    finished = tmp_path / json.loads(ran.stdout)["result"]
     named = f"{finished.parent.name}/{finished.name}"
     for given in (named, finished.name, str(finished), str(finished.relative_to(tmp_path))):
         ran = recall(tmp_path, {}, "--from", given, asked=["2026-06-04"], command="main-text", arxiv=Arxiv().without(*LETTING_IN))
-        assert (ran.code, json.loads(ran.stdout)["from"]) == (0, str(finished)), ran.stderr
+        assert (ran.code, tmp_path / json.loads(ran.stdout)["from"]) == (0, finished), ran.stderr
     ran = recall(tmp_path, {}, "--from", "date-2026-06-04/20990101T000000Z", asked=["2026-06-04"], command="main-text")
     assert ran.code == 1
     assert "no run named date-2026-06-04/20990101T000000Z is in" in ran.stderr
@@ -213,7 +212,7 @@ def test_main_text_reads_the_version_abstract_judged_even_when_the_cache_holds_a
     shutil.copytree(later.with_name(f"{WANTED}v1"), later)
     arxiv = Arxiv()
     ran = recall(tmp_path, FIRST | {"main-text/01": [SECOND]}, asked=[UNSURE, WANTED], command="run", arxiv=arxiv)
-    result = Path(json.loads(ran.stdout)["result"])
+    result = tmp_path / json.loads(ran.stdout)["result"]
     assert (ran.code, arxiv.requests) == (0, [])
     assert {row["id"]: row["version"] for row in rows_in(result / "abstract" / "papers.jsonl")} == {UNSURE: 2, WANTED: 1}
     assert {row["id"]: row["version"] for row in rows_in(result / "main-text" / "papers.jsonl")} == {UNSURE: 2, WANTED: 1}
@@ -222,7 +221,7 @@ def test_main_text_reads_the_version_abstract_judged_even_when_the_cache_holds_a
 def test_main_text_refuses_an_abstract_run_that_did_not_record_the_version_it_judged(tmp_path):
     plan = {f"abstract/{number:02d}": [text(DAY[start : start + 6])] for number, start in enumerate(range(0, len(DAY), 6), 1)}
     ran = recall(tmp_path, plan, asked=["2026-06-04"])
-    papers = Path(json.loads(ran.stdout)["result"]) / "abstract" / "papers.jsonl"
+    papers = tmp_path / json.loads(ran.stdout)["result"] / "abstract" / "papers.jsonl"
     papers.write_text(text({name: value for name, value in row.items() if name != "version"} for row in rows_in(papers)))
     ran = recall(tmp_path, {}, asked=["2026-06-04"], command="main-text")
     assert (ran.code, ran.calls) == (1, [])

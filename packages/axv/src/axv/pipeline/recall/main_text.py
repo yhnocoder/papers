@@ -150,7 +150,7 @@ def marks(row: Mapping[str, Any]) -> list[str]:
     return [*(["featured candidate"] if row.get(CANDIDATE) else []), *row.get("directions", []), *filter(None, [row.get("reason")])]
 
 
-def shown(statistics: Mapping[str, Any]) -> list[RenderableType]:
+def shown(statistics: Mapping[str, Any], _folder: Path) -> list[RenderableType]:
     counts = statistics["counts"]
     parts: list[RenderableType] = []
     if counts["judged"]:

@@ -58,11 +58,12 @@ def abstracts_answer(papers=RELATED):
     return text([row for row in map(json.loads, abstracts.splitlines()) if row["id"] in papers])
 
 
-def laid_out(tmp_path, glossary=None):
+def laid_out(tmp_path, glossary=None, *, relative=False):
     data = tmp_path / "data"
     shutil.copytree(SAVED / "data", data)
     runs = sorted(data.rglob("run.json"))
-    moved = strings_edited([json.loads(run.read_text()) for run in runs], SAVED_DATA, str(data))
+    old, new = (f"{SAVED_DATA}/", "") if relative else (SAVED_DATA, str(data))
+    moved = strings_edited([json.loads(run.read_text()) for run in runs], old, new)
     for run, content in zip(runs, moved, strict=True):
         run.write_text(json.dumps(content, ensure_ascii=False, indent=1))
     papers = tmp_path / "papers"
@@ -81,8 +82,8 @@ def compose(tmp_path, plan, *arguments):
     return replace(ran, calls=agentrun_calls(tmp_path))
 
 
-def edition_of(summary):
-    return json.loads((Path(summary["result"]) / "edition" / "edition.json").read_text())
+def edition_of(tmp_path, summary):
+    return json.loads((tmp_path / "data" / summary["result"] / "edition" / "edition.json").read_text())
 
 
 def papers_of(edition):
@@ -106,7 +107,7 @@ def test_an_edition_holds_every_paper_of_the_day_with_the_latest_note_of_each_an
     summary, calls = first_run(tmp_path)
     models = {call["chunk"]: call["argv"][call["argv"].index("--model") + 1] for call in calls}
     assert models == {"editing": "opus", "related": "sonnet", "abstracts-01": "haiku"}
-    edition = edition_of(summary)
+    edition = edition_of(tmp_path, summary)
     abstract_rows = rows_in(SAVED / "data" / f"recall/runs/date-{DAY}/20261217T023543Z/abstract/papers.jsonl")
     assert [paper["basic"]["id"] for paper in edition["papers"]] == sorted(row["id"] for row in abstract_rows)
     assert (edition["schema"], edition["date"], edition["feedback_seq"]) == (1, DAY, 0)
@@ -123,7 +124,7 @@ def test_an_edition_holds_every_paper_of_the_day_with_the_latest_note_of_each_an
     assert sorted(note["figures"]) == [f"{FEATURED}-drawn-mechanism.png", f"{FEATURED}-terminal_bench_heuristics.png"]
     assert "https://arxiv.org" not in note["body"]
     assert f"]({FEATURED}-drawn-mechanism.png)" in note["body"]
-    folder = Path(summary["result"]) / "edition"
+    folder = tmp_path / "data" / summary["result"] / "edition"
     assert [path for path in folder.iterdir() if not path.is_file()] == []
     for path, figure in {**note["figures"], **papers[OTHER_FEATURED]["featured"]["note"]["figures"]}.items():
         picture = (folder / path).read_bytes()
@@ -166,7 +167,7 @@ def test_each_agent_reads_only_its_own_instructions_and_the_guides_are_written_f
     for call in calls:
         skill = sorted(name.removeprefix(".skills/compose/") for name in call["files"] if name.startswith(".skills/"))
         assert skill == tools
-    chunks = Path(summary["work"]) / "compose" / "chunks"
+    chunks = tmp_path / "data" / summary["work"] / "compose" / "chunks"
     for chunk in ("editing", "related", "abstracts-01"):
         kept = (chunks / chunk / ".skills" / "compose" / "instructions.md").read_text()
         assert kept == packaged_instructions("compose", chunk.removesuffix("-01")).read_text()
@@ -225,21 +226,24 @@ def test_a_second_run_with_the_same_papers_asks_no_agent_and_keeps_the_guides_an
     ran = compose(tmp_path, {})
     second = json.loads(ran.stdout)
     assert (ran.code, ran.calls) == (0, [])
-    assert edition_of(second)["guides"] == edition_of(first)["guides"]
-    assert papers_of(edition_of(second))[RELATED[0]]["related"]["abstract_zh"] == papers_of(edition_of(first))[RELATED[0]]["related"]["abstract_zh"]
-    assert edition_of(second)["sources"]["compose"] == sorted([first["run"], second["run"]])
+    assert edition_of(tmp_path, second)["guides"] == edition_of(tmp_path, first)["guides"]
+    assert (
+        papers_of(edition_of(tmp_path, second))[RELATED[0]]["related"]["abstract_zh"]
+        == papers_of(edition_of(tmp_path, first))[RELATED[0]]["related"]["abstract_zh"]
+    )
+    assert edition_of(tmp_path, second)["sources"]["compose"] == sorted([first["run"], second["run"]])
     ran = compose(tmp_path, {"compose/related": [related_answer()]}, "--rewrite", "related")
     assert ran.code == 0
     assert [call["chunk"] for call in ran.calls] == ["related"]
     ran = compose(tmp_path, {"compose/editing": [editing_answer(("interested",))]}, "--rewrite", "interested")
     assert ran.code == 0
     assert [call["chunk"] for call in ran.calls] == ["editing"]
-    asked = json.loads((Path(json.loads(ran.stdout)["work"]) / "compose" / "chunks" / "editing" / "papers.jsonl").read_text())
+    asked = json.loads((tmp_path / "data" / json.loads(ran.stdout)["work"] / "compose" / "chunks" / "editing" / "papers.jsonl").read_text())
     assert list(asked["guides"]) == ["interested"]
 
 
-def figure_of(summary, paper, tier, name):
-    return papers_of(edition_of(summary))[paper][tier]["note"]["figures"][name]
+def figure_of(tmp_path, summary, paper, tier, name):
+    return papers_of(edition_of(tmp_path, summary))[paper][tier]["note"]["figures"][name]
 
 
 def test_a_resumed_run_asks_again_only_the_agent_that_did_not_finish_and_then_puts_the_edition_together(tmp_path):
@@ -247,14 +251,29 @@ def test_a_resumed_run_asks_again_only_the_agent_that_did_not_finish_and_then_pu
     unfinished = abstracts_answer(RELATED[1:])
     ran = compose(tmp_path, first_plan() | {"compose/abstracts-01": [unfinished, unfinished]})
     first = json.loads(ran.stdout)
-    assert (ran.code, (Path(first["result"]) / "edition").exists()) == (3, False)
+    assert (ran.code, (tmp_path / "data" / first["result"] / "edition").exists()) == (3, False)
     ran = compose(tmp_path, {"compose/abstracts-01": [abstracts_answer()]}, "--resume", first["run"])
     resumed = json.loads(ran.stdout)
     assert (ran.code, [call["chunk"] for call in ran.calls], resumed["result"]) == (0, ["abstracts-01"], first["result"])
     translated = {row["id"]: row["abstract_zh"] for row in map(json.loads, abstracts_answer().splitlines())}
-    assert {paper: papers_of(edition_of(resumed))[paper]["related"]["abstract_zh"] for paper in RELATED} == translated
+    assert {paper: papers_of(edition_of(tmp_path, resumed))[paper]["related"]["abstract_zh"] for paper in RELATED} == translated
     guides, _abstracts = answers()
-    assert edition_of(resumed)["guides"] == {tier: guides[tier].strip() + "\n" for tier in guides}
+    assert edition_of(tmp_path, resumed)["guides"] == {tier: guides[tier].strip() + "\n" for tier in guides}
+
+
+def test_a_run_stopped_halfway_goes_on_after_the_whole_data_folder_is_moved(tmp_path):
+    laid_out(tmp_path, relative=True)
+    unfinished = abstracts_answer(RELATED[1:])
+    ran = compose(tmp_path, first_plan() | {"compose/abstracts-01": [unfinished, unfinished]})
+    first = json.loads(ran.stdout)
+    assert ran.code == 3
+    (tmp_path / "data").rename(tmp_path / "moved")
+    written_config(tmp_path / "axv.toml", {"pipeline": {"dir": "moved"}, "papers": {"dir": tmp_path / "papers"}})
+    ran = compose(tmp_path, {"compose/abstracts-01": [abstracts_answer()]}, "--resume", first["run"])
+    assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, ["abstracts-01"])
+    edition = json.loads((tmp_path / "moved" / json.loads(ran.stdout)["result"] / "edition" / "edition.json").read_text())
+    translated = {row["id"]: row["abstract_zh"] for row in map(json.loads, abstracts_answer().splitlines())}
+    assert {paper: papers_of(edition)[paper]["related"]["abstract_zh"] for paper in RELATED} == translated
 
 
 def test_a_run_is_resumed_only_by_its_own_name_and_with_what_it_was_started_with(tmp_path):
@@ -279,12 +298,12 @@ def test_a_figure_that_changed_since_the_last_run_is_drawn_again_and_the_others_
     shutil.copyfile(figures / "2612.16928v1" / "figures" / "latency.svg", figures / f"{FEATURED}v1" / "figures" / "terminal_bench_heuristics.svg")
     ran = compose(tmp_path, {})
     second = json.loads(ran.stdout)
-    replaced = figure_of(second, FEATURED, "featured", f"{FEATURED}-terminal_bench_heuristics.png")
+    replaced = figure_of(tmp_path, second, FEATURED, "featured", f"{FEATURED}-terminal_bench_heuristics.png")
     assert ran.code == 0
-    assert replaced == figure_of(first, "2612.16928", "interested", "2612.16928-latency.png")
-    assert (Path(second["result"]) / "edition" / f"{FEATURED}-terminal_bench_heuristics.png").read_bytes().startswith(b"\x89PNG")
+    assert replaced == figure_of(tmp_path, first, "2612.16928", "interested", "2612.16928-latency.png")
+    assert (tmp_path / "data" / second["result"] / "edition" / f"{FEATURED}-terminal_bench_heuristics.png").read_bytes().startswith(b"\x89PNG")
     kept = f"{FEATURED}-drawn-mechanism.png"
-    assert figure_of(second, FEATURED, "featured", kept) == figure_of(first, FEATURED, "featured", kept)
+    assert figure_of(tmp_path, second, FEATURED, "featured", kept) == figure_of(tmp_path, first, FEATURED, "featured", kept)
 
 
 def feedback_line(seq, paper, tier, created_at, kind="tier"):
@@ -308,15 +327,15 @@ def test_feedback_that_moves_a_paper_rewrites_only_the_guides_whose_papers_chang
     ran = compose(tmp_path, {"compose/editing": [editing]}, "--feedback", str(feedback))
     summary = json.loads(ran.stdout)
     assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, ["editing"])
-    asked = json.loads((Path(summary["work"]) / "compose" / "chunks" / "editing" / "papers.jsonl").read_text())
+    asked = json.loads((tmp_path / "data" / summary["work"] / "compose" / "chunks" / "editing" / "papers.jsonl").read_text())
     assert sorted(asked["guides"]) == ["featured", "interested"]
     assert [paper["id"] for paper in asked["guides"]["featured"]] == sorted([FEATURED, OTHER_FEATURED, moved])
-    edition = edition_of(summary)
+    edition = edition_of(tmp_path, summary)
     paper = papers_of(edition)[moved]
     assert (paper["tier"], paper["pipeline"]["tier"], paper["featured"], edition["feedback_seq"]) == ("featured", "interested", None, 11)
     assert paper["interested"]["note"]["title"]
     assert paper["related"]["abstract_zh"] is None
-    assert edition["guides"]["related"] == edition_of(first)["guides"]["related"]
+    assert edition["guides"]["related"] == edition_of(tmp_path, first)["guides"]["related"]
 
 
 def test_feedback_that_moves_only_a_related_paper_asks_only_the_agent_of_the_related_guide(tmp_path):
@@ -327,11 +346,11 @@ def test_feedback_that_moves_only_a_related_paper_asks_only_the_agent_of_the_rel
     ran = compose(tmp_path, {"compose/related": [related_answer()]}, "--feedback", str(feedback))
     summary = json.loads(ran.stdout)
     assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, ["related"])
-    asked = json.loads((Path(summary["work"]) / "compose" / "chunks" / "related" / "papers.jsonl").read_text())
+    asked = json.loads((tmp_path / "data" / summary["work"] / "compose" / "chunks" / "related" / "papers.jsonl").read_text())
     assert [paper["id"] for paper in asked["papers"]] == list(RELATED[1:])
-    edition = edition_of(summary)
+    edition = edition_of(tmp_path, summary)
     assert {tier: edition["guides"][tier] for tier in ("featured", "interested")} == {
-        tier: edition_of(first)["guides"][tier] for tier in ("featured", "interested")
+        tier: edition_of(tmp_path, first)["guides"][tier] for tier in ("featured", "interested")
     }
     assert all(edition["guides"].values())
 
@@ -356,7 +375,7 @@ def test_a_new_term_that_means_a_glossary_term_takes_its_id_in_the_notes_and_the
     ran = compose(tmp_path, plan)
     summary = json.loads(ran.stdout)
     assert ran.code == 0
-    body = papers_of(edition_of(summary))[OTHER_FEATURED]["featured"]["note"]["body"]
+    body = papers_of(edition_of(tmp_path, summary))[OTHER_FEATURED]["featured"]["note"]["body"]
     assert "[[opsd" not in body
     assert "[[on-policy-self-distillation" in body
     glossary = {term["id"]: term for term in json.loads(cached.read_text())["terms"]}
@@ -367,7 +386,7 @@ def test_a_new_term_that_means_a_glossary_term_takes_its_id_in_the_notes_and_the
     assert better == [{"id": "on-policy-self-distillation", "old": known["def"], "new": opsd["def"], "from": f"{OTHER_FEATURED}/opsd"}]
     ran = compose(tmp_path, {})
     assert (ran.code, ran.calls) == (0, [])
-    assert "[[on-policy-self-distillation" in papers_of(edition_of(json.loads(ran.stdout)))[OTHER_FEATURED]["featured"]["note"]["body"]
+    assert "[[on-policy-self-distillation" in papers_of(edition_of(tmp_path, json.loads(ran.stdout)))[OTHER_FEATURED]["featured"]["note"]["body"]
 
 
 def test_an_edition_is_refused_when_a_note_marks_a_term_the_glossary_does_not_hold(tmp_path):

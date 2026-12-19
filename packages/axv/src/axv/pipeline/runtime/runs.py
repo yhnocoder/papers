@@ -1,7 +1,7 @@
 import json
 import os
 import shutil
-from collections.abc import Generator, Iterable
+from collections.abc import Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,10 +27,11 @@ class Run:
     stage: str
     result: Path
     work: Path
+    folder: Path
 
     @classmethod
     def at(cls, folder: Path, stage: str, label: str, name: str) -> "Run":
-        return cls(name, stage, folder / stage / RESULTS / label / name, folder / stage / WORK / label / name)
+        return cls(name, stage, folder / stage / RESULTS / label / name, folder / stage / WORK / label / name, folder)
 
     @classmethod
     def of(cls, result: Path) -> "Run":
@@ -45,7 +46,23 @@ class Run:
         return f"{self.stage}/{self.label}/{self.name}"
 
     def part(self, step: str) -> "Run":
-        return Run(self.name, self.stage, self.result / step, self.work / step)
+        return Run(self.name, self.stage, self.result / step, self.work / step, self.folder)
+
+
+def recorded(path: Path, folder: Path) -> str:
+    return path.relative_to(folder).as_posix() if path.is_relative_to(folder) else str(path)
+
+
+def located(value: str, folder: Path) -> Path:
+    return folder / value
+
+
+def recorded_paths(values: Mapping[str, Any], names: Iterable[str], folder: Path) -> dict[str, Any]:
+    return {**values, **{name: recorded(Path(values[name]), folder) for name in names if values.get(name) is not None}}
+
+
+def located_paths(values: Mapping[str, Any], names: Iterable[str], folder: Path) -> dict[str, Any]:
+    return {**values, **{name: str(located(values[name], folder)) for name in names if values.get(name) is not None}}
 
 
 def read_jsonl(path: Path) -> list[Any]:

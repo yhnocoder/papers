@@ -7,7 +7,7 @@ from axv.common.errors import AxvError
 from axv.pipeline.curate import step as curate
 from axv.pipeline.reading import step as reading
 from axv.pipeline.recall import abstract, main_text
-from axv.pipeline.runtime.runs import RESULTS, RUN, Run, read_json, read_jsonl
+from axv.pipeline.runtime.runs import RESULTS, RUN, Run, located, read_json, read_jsonl
 from axv.pipeline.runtime.summary import JUDGMENTS
 from axv.pipeline.tiers import INTERESTED, OUT, RELATED
 from axv.pipeline.translate import step as translate
@@ -76,7 +76,7 @@ def went_on_from(run: Path) -> Path:
     named = read_json(run / RUN).get("from")
     if not named:
         raise DayError(f"{run} does not name the run it went on from")
-    return Path(named)
+    return located(named, Run.of(run).folder)
 
 
 def run_holding(run: Path, step: str) -> Path:

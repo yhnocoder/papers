@@ -1,6 +1,5 @@
 import json
 import re
-from pathlib import Path
 
 from support.configs import merged, written_config
 from support.edits import edited, edited_by_pattern, rows_changed, rows_in
@@ -63,7 +62,7 @@ def test_each_paper_gets_an_agent_of_its_tier_with_the_figures_axv_obtained_and_
     models = {call["chunk"]: call["argv"][call["argv"].index("--model") + 1] for call in ran.calls}
     assert models == {WANTED: "opus", UNSURE: "sonnet"}
     assert all("--no-subagents" not in call["argv"] for call in ran.calls)
-    work = Path(summary["work"]) / "reading" / "chunks"
+    work = tmp_path / summary["work"] / "reading" / "chunks"
     for paper, tier in ((WANTED, "featured"), (UNSURE, "interested")):
         assert (work / paper / ".skills" / "reading" / "instructions.md").read_text() == (SKILLS / "reading" / tier / "instructions.md").read_text()
         assert (work / paper / "glossary.json").read_text() == GLOSSARY.read_text()
@@ -71,12 +70,12 @@ def test_each_paper_gets_an_agent_of_its_tier_with_the_figures_axv_obtained_and_
     assert all(f"`{url}`" in listing for url in CITED)
     assert sorted(path.name for path in (work / WANTED / "papers" / WANTED / "figures").glob("*.svg")) == sorted(FIGURE_FILES)
     assert "Left out 15 figures that could not be obtained" in ran.stderr
-    notes = {row["id"]: row for row in rows_in(Path(summary["reading"]["notes"]))}
+    notes = {row["id"]: row for row in rows_in(tmp_path / summary["reading"]["notes"])}
     assert {paper: row["tier"] for paper, row in notes.items()} == {UNSURE: "interested", WANTED: "featured"}
     assert [figure["src"] for figure in notes[WANTED]["figures"]] == CITED
     assert notes[UNSURE]["terms"][0]["id"] == "contraction-dimension"
     assert notes[UNSURE]["title"] == written(INTERESTED_NOTE)["note.md"].splitlines()[0].removeprefix("# ")
-    kept = Path(summary["result"]) / "reading" / "notes" / WANTED
+    kept = tmp_path / summary["result"] / "reading" / "notes" / WANTED
     assert (kept / "note.md").read_text() == featured_answer()["files"]["note.md"]
     assert (kept / "drafts" / "draft.md").is_file()
     assert summary["reading"]["statistics"]["counts"]["by_tier"] == {"featured": 1, "interested": 1}
@@ -91,7 +90,7 @@ def test_ids_narrow_a_day_to_the_papers_named_and_a_paper_curate_put_lower_is_re
     ran = reading(tmp_path, {WANTED: [featured_answer()]}, "--from", str(origin), "--ids", WANTED, asked=narrowed, arxiv=served())
     summary = json.loads(ran.stdout)
     assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, [WANTED])
-    assert (summary["date"], summary["ids"], Path(summary["result"]).parent.name) == ("2026-06-04", [WANTED], "date-2026-06-04")
+    assert (summary["date"], summary["ids"], (tmp_path / summary["result"]).parent.name) == ("2026-06-04", [WANTED], "date-2026-06-04")
     tiers = origin / "curate" / "tiers.jsonl"
     rows_changed(tiers, lambda row: row | {"tier": "related"} if row["tier"] == "interested" else row)
     ran = reading(tmp_path, {}, "--from", str(origin), "--ids", UNSURE, asked=narrowed)
@@ -113,7 +112,7 @@ def test_a_note_that_fails_the_check_is_written_again_and_its_attempts_stay_numb
     assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, [UNSURE])
     assert ran.calls[0]["argv"][ran.calls[0]["argv"].index("--model") + 1] == "haiku"
     assert [(each["number"], each["passed"]) for each in summary["attempts"][UNSURE]] == [(1, False), (2, False), (3, True)]
-    described = json.loads((Path(first["result"]) / "run.json").read_text())
+    described = json.loads((tmp_path / first["result"] / "run.json").read_text())
     assert (described["reading"]["interested_model"], described["reading"]["featured_model"], "model" in described) == ("haiku", "opus", False)
 
 

@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from rich.console import Group, RenderableType
@@ -8,21 +9,24 @@ from rich.table import Table
 from rich.text import Text
 
 from axv.pipeline.runtime.phrases import counted
+from axv.pipeline.runtime.runs import located
 from axv.pipeline.runtime.status.tables import INDENT, counts_table, spaced
 from axv.pipeline.runtime.step import Flow, Step
 from axv.pipeline.runtime.summary import NOT_STARTED, PASSED, SUMMARY
 
 
-def readable(flow: Flow, summary: Mapping[str, Any]) -> RenderableType:
+def readable(flow: Flow, folder: Path, summary: Mapping[str, Any]) -> RenderableType:
     steps = [flow.step_named(name) for name in summary["steps"]]
     parts: list[RenderableType] = [heading(summary)]
     if summary.get("withdrawn"):
         parts.append(withdrawn_table(summary["withdrawn"]))
     if "expectations" in summary:
         parts.append(expectations_part(flow, summary["expectations"]))
-    parts += [Group(Rule(Text(step.title, style="bold"), align="left", style="dim"), *spaced(step_parts(step, summary[step.name], steps))) for step in steps]
+    parts += [
+        Group(Rule(Text(step.title, style="bold"), align="left", style="dim"), *spaced(step_parts(step, summary[step.name], steps, folder))) for step in steps
+    ]
     parts.append(cost_line(summary, steps))
-    parts.append(Text.assemble("Results: ", (summary["result"], "cyan")))
+    parts.append(Text.assemble("Results: ", (str(located(summary["result"], folder)), "cyan")))
     return Group(*spaced(parts))
 
 
@@ -32,7 +36,7 @@ def heading(summary: Mapping[str, Any]) -> Text:
     return Text(f"Run {summary['run']} is incomplete", style="bold yellow")
 
 
-def step_parts(step: Step, part: Mapping[str, Any], steps: Sequence[Step]) -> list[RenderableType]:
+def step_parts(step: Step, part: Mapping[str, Any], steps: Sequence[Step], folder: Path) -> list[RenderableType]:
     if part["ended"] == NOT_STARTED:
         before = steps[steps.index(step) - 1].title
         return [Text(f"Not started, since {before} is unfinished", style="yellow")]
@@ -44,9 +48,9 @@ def step_parts(step: Step, part: Mapping[str, Any], steps: Sequence[Step]) -> li
             opening = Text(f"Judged all {counted(judged, 'paper')}", style="green")
         else:
             opening = Text(f"Judged {judged} of {counted(part['papers'], 'paper')}, so the step is incomplete", style="yellow")
-        parts: list[RenderableType] = [opening, *step.shown(statistics)]
+        parts: list[RenderableType] = [opening, *step.shown(statistics, folder)]
     else:
-        parts = [Text(f"Summed up by an earlier axv, so its statistics are shown only in {part['result']}/{SUMMARY}", style="yellow")]
+        parts = [Text(f"Summed up by an earlier axv, so its statistics are shown only in {located(part['result'], folder) / SUMMARY}", style="yellow")]
     if unfinished := {name: state for name, state in part["states"].items() if state != PASSED}:
         parts.append(counts_table("Unfinished chunks", unfinished, style="red"))
     if cannot := part.get("cannot_run"):

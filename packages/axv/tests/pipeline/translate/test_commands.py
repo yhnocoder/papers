@@ -1,6 +1,5 @@
 import json
 from dataclasses import replace
-from pathlib import Path
 
 from support.edits import rows_in, strings_edited
 from support.programs import calls_of, faked
@@ -73,8 +72,8 @@ def translate(tmp_path, plan, *arguments):
     return replace(ran, calls=calls_of(tmp_path / "bin", "tongtu"))
 
 
-def rows_of(summary):
-    return {row["id"]: row for row in rows_in(Path(summary["translate"]["translations"]))}
+def rows_of(tmp_path, summary):
+    return {row["id"]: row for row in rows_in(tmp_path / summary["translate"]["translations"])}
 
 
 def commands_of(calls):
@@ -87,15 +86,16 @@ def test_only_the_featured_papers_are_translated_from_their_source_and_the_pdf_a
     summary = json.loads(ran.stdout)
     assert ran.code == 0
     assert {call["paper"] for call in ran.calls} == {WANTED}
-    workdir = Path(summary["work"]) / "translate" / "chunks" / WANTED
+    workdir = tmp_path / summary["work"] / "translate" / "chunks" / WANTED
     assert [call["argv"] for call in ran.calls if call["argv"][0] != "status"] == [
         ["stage", "fetch", f"{WANTED}v1", "--workdir", str(workdir)],
         ["run", f"{WANTED}v1", "--workdir", str(workdir), "--agent-timeout", "3600"],
     ]
-    row = rows_of(summary)[WANTED]
+    row = rows_of(tmp_path, summary)[WANTED]
     assert (row["translated"], row["reason"], row["pages"]) == (True, None, STATUS["pages"])
-    assert Path(row["pdf"]) == Path(summary["result"]) / "translate" / "pdf" / f"{WANTED}v1.zh.pdf"
-    assert Path(row["pdf"]).read_bytes() == PDF_BYTES
+    pdf = tmp_path / row["pdf"]
+    assert pdf == tmp_path / summary["result"] / "translate" / "pdf" / f"{WANTED}v1.zh.pdf"
+    assert pdf.read_bytes() == PDF_BYTES
     assert (row["usage"]["cost_usd"], summary["usage"]["cost_usd"]) == (SESSIONS_COST, SESSIONS_COST)
     assert summary["translate"]["statistics"]["counts"] == {"judged": 1, "translated": 1, "not_translated": 0}
 
@@ -104,11 +104,11 @@ def test_a_paper_that_arxiv_holds_only_as_a_pdf_is_not_translated_and_a_resumed_
     origin = curated(tmp_path)
     ran = translate(tmp_path, {WANTED: [fetched_pdf_only()]}, DAY, "--from", str(origin), "--ids", WANTED)
     summary = json.loads(ran.stdout)
-    row = rows_of(summary)[WANTED]
+    row = rows_of(tmp_path, summary)[WANTED]
     assert (ran.code, commands_of(ran.calls)) == (0, ["stage fetch"])
     assert (row["translated"], row["pdf"]) == (False, None)
     assert "only a PDF" in row["reason"]
-    assert not (Path(summary["result"]) / "translate" / "pdf").exists()
+    assert not (tmp_path / summary["result"] / "translate" / "pdf").exists()
     ran = translate(tmp_path, {}, DAY, "--ids", WANTED, "--resume", summary["run"])
     assert (ran.code, ran.calls) == (0, [])
     assert f"not tried again: {WANTED}" in ran.stderr
@@ -119,7 +119,7 @@ def test_a_paper_that_tongtu_fails_on_keeps_the_reason_tongtu_gave_and_what_its_
     failed, message = failed_to_compile()
     ran = translate(tmp_path, {WANTED: [fetched_source(), failed]}, DAY, "--from", str(origin))
     summary = json.loads(ran.stdout)
-    row = rows_of(summary)[WANTED]
+    row = rows_of(tmp_path, summary)[WANTED]
     assert (ran.code, row["translated"], row["pdf"]) == (0, False, None)
     assert row["reason"] == f"tongtu compile ended as compile_failed: {message}"
     assert summary["usage"]["cost_usd"] == SESSIONS_COST
@@ -177,7 +177,7 @@ def recorded_by_curate(origin, change):
 def test_a_paper_is_translated_at_the_version_main_text_read_even_when_the_catalog_lists_a_later_one(tmp_path):
     judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
     ran = recall(tmp_path, {"curate/review": [text([PROMOTED])], "curate/pick": [text([CHOSEN])]}, asked=[UNSURE, WANTED], command="curate")
-    origin = Path(json.loads(ran.stdout)["result"])
+    origin = tmp_path / json.loads(ran.stdout)["result"]
     recorded_by_curate(origin, lambda row: row | {"version": 1} if row["id"] == UNSURE else row)
     ran = translate(tmp_path, {UNSURE: [fetched_pdf_only()]}, DAY, "--from", str(origin), "--ids", UNSURE)
     assert ran.code == 0

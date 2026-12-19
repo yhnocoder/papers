@@ -10,7 +10,7 @@ from axv.pipeline.curate import step as curate
 from axv.pipeline.runtime.agents.chunks import CHUNKS
 from axv.pipeline.runtime.expectations import Outcome
 from axv.pipeline.runtime.phrases import counted
-from axv.pipeline.runtime.runs import Run, jsonl_text, read_jsonl
+from axv.pipeline.runtime.runs import Run, jsonl_text, located, read_jsonl, recorded
 from axv.pipeline.runtime.status.tables import papers_table
 from axv.pipeline.runtime.step import Given, Papers, Step, Taken
 from axv.pipeline.tiers import FEATURED_TIER, LABELS
@@ -76,23 +76,27 @@ def statistics(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def sum_up(part: Run, rows: Sequence[Mapping[str, Any]], _papers: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    return {"translations": str(part.result / TRANSLATIONS), "statistics": statistics(rows)}
+    return {"translations": recorded(part.result / TRANSLATIONS, part.folder), "statistics": statistics(rows)}
 
 
 def outcomes(part: Run, _last: bool) -> dict[str, Outcome]:  # noqa: FBT001
     papers = read_jsonl(part.result / PAPERS) if (part.result / PAPERS).is_file() else []
     return {
-        row["id"]: Outcome(NAME, "translated" if row["translated"] else "not translated", {"judged": "", "why": row["reason"] or row["pdf"], "note": None})
+        row["id"]: Outcome(
+            NAME,
+            "translated" if row["translated"] else "not translated",
+            {"judged": "", "why": row["reason"] or str(located(row["pdf"], part.folder)), "note": None},
+        )
         for row in translations(part, papers)
     }
 
 
-def shown(statistics: Mapping[str, Any]) -> list[RenderableType]:
+def shown(statistics: Mapping[str, Any], folder: Path) -> list[RenderableType]:
     counts = statistics["counts"]
     parts: list[RenderableType] = [Text(f"{counts['translated']} translated, {counts['not_translated']} not translated")]
     done = [paper for paper in statistics["papers"] if paper["translated"]]
     if done:
-        rows = [{**paper, "pdf": f"{counted(paper['pages'], 'page')}, ${paper['cost_usd']:.2f}: {paper['pdf']}"} for paper in done]
+        rows = [{**paper, "pdf": f"{counted(paper['pages'], 'page')}, ${paper['cost_usd']:.2f}: {located(paper['pdf'], folder)}"} for paper in done]
         parts.append(papers_table("Translated", rows, "pdf"))
     if failed := [paper for paper in statistics["papers"] if not paper["translated"]]:
         parts.append(papers_table("Not translated", failed, "reason", style="bold yellow"))
