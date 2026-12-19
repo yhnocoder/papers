@@ -1,6 +1,5 @@
 import re
 import tomllib
-from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -138,12 +137,12 @@ def test_the_example_is_read_as_a_config():
 
 @of_each_part
 def test_the_example_names_the_folder_that_is_used_when_none_is_configured(tmp_path, part):
-    at_home = replace(environment(tmp_path), home=Path.home())
+    at_home = environment(tmp_path)
     assert folder_of(part, None, EXAMPLE, at_home) == folder_of(part, None, None, at_home)
 
 
 def test_the_example_names_the_recall_settings_that_are_used_when_none_are_configured(tmp_path):
-    at_home = replace(environment(tmp_path), home=Path.home())
+    at_home = environment(tmp_path)
     assert read_settings(EXAMPLE, at_home, FLOW) == read_settings(None, at_home, FLOW)
 
 
