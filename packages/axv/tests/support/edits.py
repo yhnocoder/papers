@@ -16,6 +16,12 @@ def edited_by_pattern(text: str, pattern: str, replacement: str | Callable[[re.M
     return changed
 
 
+def fields_changed(row: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
+    unchanged = [name for name, value in changes.items() if name in row and row[name] == value]
+    assert not unchanged, f"{unchanged} already hold those values in the data they should change"
+    return row | changes
+
+
 def rows_in(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines()]
 
