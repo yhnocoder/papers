@@ -8,7 +8,8 @@
     "./engine": "./src/engine.ts",
     "./driver": "./src/driver.ts",
     "./galley": "./src/galley.ts",
-    "./pages": "./src/pages.ts"
+    "./pages": "./src/pages.ts",
+    "./columns": "./src/columns.ts"
   },
   "scripts": {
     "check": "tsc && node --test"

@@ -8,6 +8,7 @@ export const MEDIA: Record<string, string> = {
   ".woff2": "font/woff2",
   ".html": "text/html; charset=utf-8",
   ".png": "image/png",
+  ".webp": "image/webp",
 };
 
 export interface Served {

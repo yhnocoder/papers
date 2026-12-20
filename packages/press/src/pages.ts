@@ -115,6 +115,10 @@ export function paginate(flow: Flow, box: PageBox): Leaf[] {
     if (best === null) return { span: { from, to: from }, next: li };
     return { span: { from, to: lines[best]!.bottom }, next: best + 1 };
   };
+  const startOf = (li: number, after: number) => {
+    const line = lines[li];
+    return line && (line.kind !== "text" || line.index === 0) ? Math.max(after, line.top) : after;
+  };
   const fillPage = (from: number, li: number, room: number) => {
     const spans: Span[] = [];
     let at = from;
@@ -123,7 +127,7 @@ export function paginate(flow: Flow, box: PageBox): Leaf[] {
       const filled = fillColumn(at, next, room);
       spans.push(filled.span);
       next = filled.next;
-      if (filled.span.to > filled.span.from) at = filled.span.to;
+      if (filled.span.to > filled.span.from) at = startOf(filled.next, filled.span.to);
     }
     return { spans, next, from: at };
   };
