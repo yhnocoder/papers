@@ -26,6 +26,7 @@ export interface Head {
   kicker: string;
   title: string;
   en: string;
+  deck: string;
   by: string;
 }
 
@@ -69,7 +70,6 @@ export interface BookSpec {
   style: BookStyle;
   front: string;
   guide: string;
-  toc: string | null;
   stories: StorySpec[];
   running: Running;
   end: string;
@@ -87,3 +87,64 @@ export interface LayoutInput {
 }
 
 export type LayoutOutput = Record<string, string[]>;
+
+export type BookItem = { kind: "h" | "p"; html: string } | { kind: "fig"; src: string; width: number; height: number; alt: string; caption: string };
+
+export interface BookStory {
+  id: string;
+  title: string;
+  en: string;
+  authors: string;
+  directions: string;
+  summary: string;
+  links: string;
+  items: BookItem[];
+}
+
+export interface BookRelated {
+  id: string;
+  en: string;
+  directions: string;
+  summary: string;
+  links: string;
+}
+
+export interface Counts {
+  featured: number;
+  interested: number;
+  related: number;
+  out: number;
+}
+
+export interface BookSource {
+  label: string;
+  guide: string;
+  guides: { interested: string; related: string };
+  stories: BookStory[];
+  notes: BookStory[];
+  related: BookRelated[];
+  dropped: string[];
+  droppedPage: string;
+  counts: Counts;
+}
+
+export interface Titled {
+  id: string;
+  page: number;
+  title: string;
+}
+
+export interface BookPlan {
+  pages: number;
+  stories: Titled[];
+  notes: Titled[];
+  interested: number | null;
+  related: number | null;
+  last: number;
+  refs: Record<string, number>;
+}
+
+export interface BookLayout {
+  pages: string[];
+  plan: BookPlan;
+}

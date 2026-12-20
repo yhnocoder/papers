@@ -110,7 +110,7 @@ export class Renderer {
         figures.push({
           at: atoms.length,
           file: item.path,
-          src: `/editions/${this.#edition.date}/${encodeURIComponent(item.path)}?v=${figure.sha256.slice(0, 16)}`,
+          src: figureSrc(this.#edition.date, item.path, figure.sha256),
           width: figure.width,
           height: figure.height,
           alt: plain(item.caption),
@@ -125,6 +125,10 @@ export class Renderer {
     }
     return { atoms, figures };
   }
+}
+
+export function figureSrc(date: string, path: string, sha256: string): string {
+  return `/editions/${date}/${encodeURIComponent(path)}?v=${sha256.slice(0, 16)}`;
 }
 
 export function arxiv(paper: Paper): string {
@@ -161,8 +165,8 @@ export function head(renderer: Renderer, paper: Paper, note: Note | null, pendin
   const by = `<span class="au" title="${esc(paper.basic.authors)}">${esc(paper.basic.authors)}</span><span class="links">${links(paper)}</span>`;
   const english = `<a href="${esc(link)}" target="_blank" rel="noopener">${renderer.title(paper)}</a>`;
   return note
-    ? { kicker, title: headline(note.title), en: `<p class="en" lang="en">${english}</p>`, by: `<p class="by">${by}</p>` }
-    : { kicker, title: `<span lang="en">${english}</span>`, en: "", by: `<p class="by">${by}</p>` };
+    ? { kicker, title: headline(note.title), en: `<p class="en" lang="en">${english}</p>`, deck: "", by: `<p class="by">${by}</p>` }
+    : { kicker, title: `<span lang="en">${english}</span>`, en: "", deck: "", by: `<p class="by">${by}</p>` };
 }
 
 const FEEDBACK_TIERS: Tier[] = ["featured", "interested", "related", "out"];

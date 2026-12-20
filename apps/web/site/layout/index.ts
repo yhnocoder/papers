@@ -21,8 +21,8 @@ function sampleOf(spec: ModuleSpec): string {
     case "story": {
       const atoms = spec.atoms.map((atom) => (atom.kind === "h" ? `<h4${atom.long ? ' class="long"' : ""}>${atom.html}</h4>` : `<p class="lead-p">${atom.html}</p>`)).join("");
       const captions = spec.figures.map((figure) => `<figure class="fig"><figcaption>${figure.caption}</figcaption></figure>`).join("");
-      const { kicker, title, en, by } = spec.head;
-      return `<article class="story tier-${spec.tier}"><header class="st-head h-xl">${kicker}<h2>${title}</h2>${en}${by}</header><div class="st-text"><div class="galley">${atoms}${captions}</div>${spec.foot}${spec.footMax}</div></article>`;
+      const { kicker, title, en, deck, by } = spec.head;
+      return `<article class="story tier-${spec.tier}"><header class="st-head h-xl">${kicker}<h2>${title}</h2>${en}${deck}${by}</header><div class="st-text"><div class="galley">${atoms}${captions}</div>${spec.foot}${spec.footMax}</div></article>`;
     }
     case "guide":
       return `<section class="guide"><h2 class="kick">今日导读</h2><div class="guide-text">${spec.html}</div></section>`;
@@ -33,10 +33,11 @@ function sampleOf(spec: ModuleSpec): string {
 
 function bookSample(book: BookSpec): string[] {
   const wrap = (html: string) => `<div class="bk-${book.style}">${html}</div>`;
+  const labels = [book.running.title, book.running.count, book.running.date].map((text) => `<span>${text}</span>`).join("");
   return [
-    wrap(`<div class="front guide">${book.front}<div class="guide-text">${book.guide}</div></div>`),
-    ...(book.toc ? [wrap(`<div class="toc">${book.toc}</div>`)] : []),
-    ...book.stories.map((story) => wrap(sampleOf(story).replace('<p class="lead-p">', '<p class="lead-p"><b class="fno">图 1</b>'))),
+    wrap(`<section class="leaf"><header class="rh"><span class="rh-n">0123456789</span><span class="rh-t">${labels}</span></header></section>`),
+    wrap(`<div class="front guide">${book.front}<div class="galley">${book.guide}</div></div>`),
+    ...book.stories.map((story) => wrap(sampleOf(story).replace("<figcaption>", '<figcaption><b class="fl">图 0123456789</b>'))),
     wrap(book.end),
   ];
 }
@@ -54,7 +55,7 @@ serve<LayoutInput, LayoutOutput>({
     const out: LayoutOutput = {};
     for (const spec of input.pages) {
       if (spec.book) {
-        const { html } = layBook(spec.book, bookGeometry(spec.book.style, input.frame as Frame));
+        const { html } = layBook(spec.book, bookGeometry(input.frame as Frame));
         host.innerHTML = html;
         checkBook(host);
         out[spec.tier] = [html];

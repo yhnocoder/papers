@@ -61,7 +61,7 @@ function framedHTML(edition: Edition, pages: PageSpec[], layout: LayoutOutput, c
   return pages
     .map((page, i) => {
       if (page.book)
-        return `<section class="page" data-page="${page.tier}" data-framed data-book hidden><div class="stage">${(layout[page.tier] ?? []).join("")}<button type="button" class="flip flip-prev" aria-label="上一个对开"><span aria-hidden="true">‹</span></button><button type="button" class="flip flip-next" aria-label="下一个对开"><span aria-hidden="true">›</span></button></div></section>`;
+        return `<section class="page" data-page="${page.tier}" data-framed data-book="${page.book.style}" hidden><div class="stage">${(layout[page.tier] ?? []).join("")}<button type="button" class="flip flip-prev" aria-label="上一个对开"><span aria-hidden="true">‹</span></button><button type="button" class="flip flip-next" aria-label="下一个对开"><span aria-hidden="true">›</span></button><nav class="dots" aria-label="对开"></nav></div></section>`;
       const header = i === 0 ? "" : `<header class="ph"><span class="pht">${TIER_NAME[page.tier]}</span><span>${counts[page.tier]} 篇</span><span class="phd">${dateText(edition.date)}</span></header>`;
       const rows = (layout[page.tier] ?? []).join('<hr class="sec-rule">');
       const toDropped =

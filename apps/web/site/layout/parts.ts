@@ -17,14 +17,14 @@ export function naturalWidth(f: FigureSpec, cap: number): number {
   return Math.min(f.width * MAX_SCALE, cap * (f.width / f.height));
 }
 
-export function figureMarkup(id: string, f: FigureSpec, w: number, label = "", pad = 0): string {
+export function figureMarkup(id: string, f: FigureSpec, w: number, label = ""): string {
   const width = Math.round(w);
   const h = Math.round(w / (f.width / f.height));
-  return `<figure class="fig" style="width:${width + pad}px"><button type="button" class="plate" data-zoom="${esc(id)}" data-file="${esc(f.file)}" aria-label="放大图片" style="width:${width + pad}px;height:${h + pad}px"><img src="${esc(f.src)}" alt="${esc(f.alt)}" width="${f.width}" height="${f.height}" style="width:${width}px;height:${h}px" loading="lazy" decoding="async"></button><figcaption>${label}${f.caption}</figcaption></figure>`;
+  return `<figure class="fig" style="width:${width}px"><button type="button" class="plate" data-zoom="${esc(id)}" data-file="${esc(f.file)}" aria-label="放大图片" style="width:${width}px;height:${h}px"><img src="${esc(f.src)}" alt="${esc(f.alt)}" width="${f.width}" height="${f.height}" style="width:${width}px;height:${h}px" loading="lazy" decoding="async"></button><figcaption>${label}${f.caption}</figcaption></figure>`;
 }
 
 export function headMarkup(spec: Pick<StorySpec, "tier" | "role" | "head">, span: number): string {
-  return `<header class="st-head ${headSize(spec.tier, span, spec.role)}">${spec.head.kicker}<h2>${spec.head.title}</h2>${spec.head.en}${spec.head.by}</header>`;
+  return `<header class="st-head ${headSize(spec.tier, span, spec.role)}">${spec.head.kicker}<h2>${spec.head.title}</h2>${spec.head.en}${spec.head.deck}${spec.head.by}</header>`;
 }
 
 export function blockStarts(atoms: readonly Atom[]): number[] {

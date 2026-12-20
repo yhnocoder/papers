@@ -3,7 +3,7 @@ import { DIRECTION_NAME, DROP_GROUP_NAME, STEP_NAME, TIER_NAME, type DropGroup }
 import type { BookSpec, GuideSpec, ModuleSpec, PageSpec, RelatedSpec, ShownTier, StorySpec } from "./layout/spec.ts";
 import type { BookStyle } from "./frame.ts";
 import { dateText, mastHTML } from "./masthead.ts";
-import { arxiv, erratum, feedback, footMax, head, headline, links, Renderer } from "./render.ts";
+import { arxiv, erratum, feedback, footMax, head, links, Renderer } from "./render.ts";
 
 const SHOWN: ShownTier[] = ["featured", "interested", "related"];
 
@@ -117,22 +117,20 @@ function railed(section: ModuleSpec[]): ModuleSpec[] {
   });
 }
 
-export type FeaturedLayout = "long" | BookStyle;
+export type FeaturedLayout = "long" | BookStyle | "magazine";
 
 function bookSpec(edition: Edition, renderer: Renderer, style: BookStyle, papers: readonly Paper[]): BookSpec {
   const counts = { featured: papers.length, interested: byTier(edition, "interested").length, related: byTier(edition, "related").length };
   const text = edition.guides.featured;
-  const row = (href: string, tier: ShownTier, title: string) => `<li class="toc-${tier}"><a href="${href}"><span class="toc-t tier-${tier}">${TIER_NAME[tier]}</span><span class="toc-n">${title}</span></a></li>`;
-  const later = (["interested", "related"] as const).filter((tier) => counts[tier]).map((tier) => row(`#/${tier}`, tier, `${counts[tier]} 篇，在长页里读 →`));
-  const next = later.length ? `<a href="#/${counts.interested ? "interested" : "related"}">${TIER_NAME[counts.interested ? "interested" : "related"]} →</a>` : "";
+  const dropped = droppedGroups(edition.papers).reduce((n, group) => n + group.items.length, 0);
+  const elsewhere = [...(["interested", "related"] as const).filter((tier) => counts[tier]).map((tier) => ({ tier, name: TIER_NAME[tier], count: counts[tier] })), { tier: "dropped", name: "Dropped", count: dropped }];
+  const entry = `<nav class="ent" aria-label="其他版次">${elsewhere.map(({ tier, name, count }) => `<a href="#/${tier}">${name}<b>${count}</b></a>`).join("")}</nav>`;
+  const next = counts.interested || counts.related ? `<a href="#/${counts.interested ? "interested" : "related"}">${TIER_NAME[counts.interested ? "interested" : "related"]} →</a>` : "";
+  const kick = text ? '<h2 class="kick">今日导读</h2>' : "";
   return {
     style,
-    front: `${mastHTML(edition, counts, counts.related > 0, false)}${text ? '<h2 class="kick">今日导读</h2>' : ""}`,
+    front: `${mastHTML(edition, counts, counts.related > 0, false)}${entry}${kick}`,
     guide: text ? renderer.markdown(text) : "",
-    toc:
-      style === "magazine"
-        ? `<h2 class="toc-h">目 录</h2><ol class="toc-l">${papers.map((paper) => row(`#/featured/${esc(paper.basic.id)}`, "featured", headline(shownNote(paper).note?.title ?? renderer.text(paper)))).join("")}${later.join("")}</ol>`
-        : null,
     stories: papers.map((paper) => storySpec(renderer, paper, "featured", "lead", 2)),
     running: { title: TIER_NAME.featured, count: `${papers.length} 篇`, date: dateText(edition.date) },
     end: `<div class="book-end"><p>Featured 到此为止</p>${next ? `<p>${next}</p>` : ""}</div>`,
@@ -144,8 +142,8 @@ export function pageSpecs(edition: Edition, renderer: Renderer, featured: Featur
   for (const tier of SHOWN) {
     const papers = byTier(edition, tier);
     if (!papers.length) continue;
-    if (tier === "featured" && featured !== "long") {
-      pages.push({ tier, sections: [], book: bookSpec(edition, renderer, featured, papers) });
+    if (tier === "featured" && featured === "broadsheet") {
+      pages.push({ tier, sections: [], book: bookSpec(edition, renderer, "broadsheet", papers) });
       continue;
     }
     const text = edition.guides[tier];

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { blocks, readEdition, type Edition, type Inline } from "@papers/press";
+import { readEdition } from "@papers/press";
 import { readDocument } from "@papers/press/driver";
 import { buildPages } from "../build.ts";
+import { noteText } from "./notes.ts";
 
 const FIXTURE = new URL("../../../../packages/press/test/fixtures/edition-2026-12-10.json", import.meta.url);
 const MAX_SCALE = 0.62;
@@ -11,7 +12,7 @@ const WIDEST_COLUMN = 365;
 
 test("a built page shows no figure wider than 0.62 of its pixels, spreads wide figures over several columns, and refers only to assets it ships", async () => {
   const raw = JSON.parse(readFileSync(FIXTURE, "utf8"));
-  const built = await buildPages(raw);
+  const built = await buildPages(raw, "long");
   const figures = [...built.html.matchAll(/<img [^>]*width="(\d+)"[^>]*style="width:(\d+)px/g)];
   assert.ok(figures.length > 0);
   for (const [tag, natural, shown] of figures) assert.ok(Number(shown) <= Number(natural) * MAX_SCALE + 0.5, tag);
@@ -23,32 +24,6 @@ test("a built page shows no figure wider than 0.62 of its pixels, spreads wide f
   for (const path of assets) assert.ok(built.assets.served(path), path);
   for (const frame of [1512, 1880]) assert.match(built.html, new RegExp(`<template id="frame-${frame}">.*?class="row`, "s"));
 });
-
-function noteText(edition: Edition, body: string): string {
-  const inline = (items: readonly Inline[]): string =>
-    items
-      .map((item) => {
-        switch (item.type) {
-          case "text":
-          case "code":
-            return item.text;
-          case "strong":
-          case "mark":
-            return inline(item.children);
-          case "term":
-            return item.label ?? edition.terms[item.id]?.term ?? item.id;
-          case "paper":
-            return item.label ?? item.id;
-          case "math":
-            return "";
-        }
-      })
-      .join("");
-  return blocks(body)
-    .map((block) => (block.type === "paragraph" || block.type === "heading" ? inline(block.content) : block.type === "list" ? block.items.map(inline).join("") : ""))
-    .join("")
-    .replace(/\s+/g, "");
-}
 
 test("a Featured paper split across the pages of the spread layout loses no text and repeats none", async () => {
   const raw = JSON.parse(readFileSync(FIXTURE, "utf8"));

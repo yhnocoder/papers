@@ -1,9 +1,10 @@
 import { cameThroughAccess } from "./access.ts";
-import { publishedDates } from "./dates.ts";
+import { issues, publishedDates } from "./dates.ts";
 import { ofDate, record, undecided } from "./feedback.ts";
 import { notFound, revalidated, stored, unchanging } from "./stored.ts";
 
-const page = /^\/(\d{4}-\d{2}-\d{2})\/?$/;
+const published = /^\/(\d{4}-\d{2}-\d{2}(?:\/[\w-][\w.-]*)*)\/?$/;
+const named = /\.\w+$/;
 const asset = /^\/assets\/([\w.-]+)$/;
 const figure = /^\/editions\/(\d{4}-\d{2}-\d{2})\/([\w.-]+\.png)$/;
 const translation = /^\/translations\/(\d{4}\.\d{4,5}v\d+)\.zh\.pdf$/;
@@ -22,7 +23,7 @@ async function answer(request: Request, env: Env): Promise<Response> {
     return latest ? Response.redirect(new URL(`/${latest}`, url).href, 302) : notFound();
   }
   if (path === "/api/dates") {
-    return Response.json({ dates: await publishedDates(env.POOL) });
+    return Response.json(await issues(env.POOL));
   }
   if (path === "/api/feedback") {
     return ofDate(url.searchParams.get("date"), env.FEEDBACK);
@@ -30,9 +31,10 @@ async function answer(request: Request, env: Env): Promise<Response> {
   if (path === "/api/feedback/undecided") {
     return undecided(env.FEEDBACK);
   }
-  let found = page.exec(path);
+  let found = published.exec(path);
   if (found) {
-    return stored(request, env.POOL, `pages/${found[1]}/index.html`, revalidated);
+    const file = named.test(found[1]!) ? found[1] : `${found[1]}/index.html`;
+    return stored(request, env.POOL, `pages/${file}`, revalidated);
   }
   found = asset.exec(path);
   if (found) {

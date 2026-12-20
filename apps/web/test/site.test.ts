@@ -103,13 +103,17 @@ test("a deployment whose Access settings were never filled in serves nobody", as
   assert.equal((await worker.fetch(new Request("http://localhost:8787/2026-12-10"), unconfigured)).status, 200);
 });
 
-test("the front door leads to the latest published day, and the dates are the days that have a page", async () => {
+test("the front door leads to the latest published day, the dates are the days that have a page, and each day built with its counts brings them along", async () => {
   await platform.env.POOL.put("pages/2026-12-10/index.html", "<!doctype html><title>10</title>");
+  await platform.env.POOL.put("pages/2026-12-10/counts.json", '{"featured":2,"interested":40,"related":77,"out":593}');
   await platform.env.POOL.put("pages/2026-12-11/index.html", "<!doctype html><title>11</title>");
   await platform.env.POOL.put("pages/_assets/site.3f9a1c0b7d2e4a65.css", "body{}");
   await platform.env.POOL.put("editions/2026-12-14/edition.json", "{}");
 
-  assert.deepEqual(await (await ask("/api/dates")).json(), { dates: ["2026-12-10", "2026-12-11"] });
+  assert.deepEqual(await (await ask("/api/dates")).json(), {
+    dates: ["2026-12-10", "2026-12-11"],
+    counts: { "2026-12-10": { featured: 2, interested: 40, related: 77, out: 593 } },
+  });
   const front = await ask("/");
   assert.equal(front.status, 302);
   assert.equal(front.headers.get("Location"), `${site}/2026-12-11`);
@@ -135,6 +139,35 @@ test("a page is fetched again only when it was rebuilt, while hashed assets are 
   const asset = await ask("/assets/site.3f9a1c0b7d2e4a65.css");
   assert.match(asset.headers.get("Cache-Control") ?? "", /immutable/);
   assert.match(asset.headers.get("Content-Type") ?? "", /^text\/css/);
+});
+
+const registeredTypes: Record<string, string> = {
+  html: "text/html",
+  css: "text/css",
+  js: "text/javascript",
+  json: "application/json",
+  woff2: "font/woff2",
+  webp: "image/webp",
+};
+
+function addressOf(built: string): string {
+  return `/${built.replace(/^_assets\//, "assets/").replace(/\/?index\.html$/, "")}`;
+}
+
+test("every file a magazine build writes is served at the address its pages ask for, as its registered type", async () => {
+  const built = (await readFile(join(import.meta.dirname, "fixtures/magazine-build-2026-12-10.txt"), "utf8")).split("\n").filter(Boolean);
+  for (const file of built) await platform.env.POOL.put(`pages/${file}`, file);
+
+  const unserved: string[] = [];
+  for (const file of built) {
+    const response = await ask(addressOf(file));
+    const type = (response.headers.get("Content-Type") ?? "").split(";")[0];
+    const body = await response.text();
+    if (response.status !== 200 || body !== file || type !== registeredTypes[file.slice(file.lastIndexOf(".") + 1)]) {
+      unserved.push(`${addressOf(file)} → ${response.status} ${type}`);
+    }
+  }
+  assert.deepEqual(unserved, []);
 });
 
 test("figures come from the edition of their day and translations from the bucket of translations", async () => {

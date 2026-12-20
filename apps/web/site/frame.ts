@@ -17,7 +17,7 @@ export function setFrame(root: HTMLElement, frame: Frame): void {
   root.style.setProperty("--pad", `${Math.max(MIN_PAD, frame * PAD_SHARE)}px`);
 }
 
-export type BookStyle = "broadsheet" | "magazine";
+export type BookStyle = "broadsheet";
 
 export interface BookGeometry {
   width: number;
@@ -34,23 +34,17 @@ export interface BookGeometry {
   page: number;
 }
 
-const SHEET_HEIGHT: Record<Frame, number> = { 1512: 820, 1880: 880 };
-const BOOK_SPACING: Record<BookStyle, { top: number; head: number; headGap: number; bottom: number }> = {
-  broadsheet: { top: 20, head: 24, headGap: 16, bottom: 22 },
-  magazine: { top: 26, head: 26, headGap: 22, bottom: 30 },
-};
-const MAGAZINE_MARGINS: Record<Frame, { margin: number; gutter: number; gap: number }> = {
-  1512: { margin: 56, gutter: 96, gap: 40 },
-  1880: { margin: 62, gutter: 108, gap: 44 },
-};
+const BROADSHEET_HEIGHT: Record<Frame, number> = { 1512: 946, 1880: 945 };
+const BROADSHEET_SPACING = { top: 20, head: 24, headGap: 16, bottom: 22 };
 
-export function bookGeometry(style: BookStyle, frame: Frame): BookGeometry {
-  const width = Math.min(frame, MAX_SHEET);
-  const height = SHEET_HEIGHT[frame];
-  const pad = Math.max(MIN_PAD, frame * PAD_SHARE);
-  const rows = width - 2 * pad;
-  const { margin, gutter, gap } = style === "broadsheet" ? { margin: pad, gutter: geometry(rows).gap, gap: geometry(rows).gap } : MAGAZINE_MARGINS[frame];
+function assemble(width: number, height: number, margin: number, gutter: number, gap: number, spacing: { top: number; head: number; headGap: number; bottom: number }): BookGeometry {
   const column = (width - 2 * margin - gutter - 2 * gap) / 4;
-  const spacing = BOOK_SPACING[style];
   return { width, height, margin, gutter, column, gap, ...spacing, body: height - spacing.top - spacing.head - spacing.headGap - spacing.bottom, page: 2 * column + gap };
+}
+
+export function bookGeometry(frame: Frame): BookGeometry {
+  const width = Math.min(frame, MAX_SHEET);
+  const pad = Math.max(MIN_PAD, frame * PAD_SHARE);
+  const { gap } = geometry(width - 2 * pad);
+  return assemble(width, BROADSHEET_HEIGHT[frame], pad, gap, gap, BROADSHEET_SPACING);
 }
