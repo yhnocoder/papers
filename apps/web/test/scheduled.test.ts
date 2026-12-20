@@ -22,7 +22,7 @@ async function runCron(): Promise<void> {
   const controller = { cron: "30 6 * * *", scheduledTime: Date.now(), noRetry() {} };
   await worker.scheduled(controller as unknown as ScheduledController, {
     GITHUB_TOKEN: "github_pat_example",
-  });
+  } as Env);
 }
 
 test("the cron asks GitHub to dispatch the catalog harvest workflow on main", async () => {
