@@ -1,14 +1,14 @@
 import { Assets, katexStylesheet, readEdition, type Edition } from "@papers/press";
-import { measure, shoot, type Shot } from "@papers/press/driver";
+import { contactSheet, measure } from "@papers/press/driver";
 import { build as bundle } from "esbuild";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, extname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { droppedHTML, pageSpecs, type FeaturedLayout } from "./content.ts";
 import { FRAMES } from "./frame.ts";
 import type { BookLayout, BookSource, LayoutInput, LayoutOutput } from "./layout/spec.ts";
-import { bookHTML, bookSource, countsOf, COUNTS, droppedBookHTML, DROPPED, measureHTML, PRINT_TYPE, PRINTS, printHTML, SHEET } from "./magazine.ts";
+import { bookHTML, bookSource, countsOf, COUNTS, droppedBookHTML, DROPPED, measureHTML, printHTML, SHEET } from "./magazine.ts";
 import { Renderer } from "./render.ts";
 import { shellHTML } from "./template.ts";
 
@@ -47,7 +47,7 @@ async function stylesheet(assets: Assets, file: string, name: string): Promise<s
     parts.push(await assets.stylesheet(css, dirname(path)));
   }
   parts.push(await assets.stylesheetFile(katexStylesheet()));
-  parts.push(await readFile(join(HERE, file), "utf8"));
+  parts.push(await assets.stylesheetFile(join(HERE, file)));
   return assets.add(name, parts.join("\n"));
 }
 
@@ -55,20 +55,18 @@ export interface Built {
   date: string;
   html: string;
   assets: Assets;
-  prints: string | null;
+  sheet: string | null;
   extra: Record<string, string>;
 }
 
-const PRINT_SCALE = 2;
-const PRINT_QUALITY = 0.82;
 const MEASURE_WIDTH = 1600;
 const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 
-export async function printPages(built: Built, editionFolder: string): Promise<Shot | null> {
-  if (!built.prints) return null;
+export async function sheetOfPages(built: Built, editionFolder: string): Promise<Buffer | null> {
+  if (!built.sheet) return null;
   const figures = `/editions/${built.date}/`;
-  return shoot({
-    document: built.prints,
+  return contactSheet({
+    document: built.sheet,
     resolve: async (path) => {
       const served = built.assets.served(path);
       if (served || !path.startsWith(figures)) return served;
@@ -76,9 +74,10 @@ export async function printPages(built: Built, editionFolder: string): Promise<S
       return { body: await readFile(join(editionFolder, file)), type: IMAGE_TYPES[extname(file)] ?? "application/octet-stream" };
     },
     selector: ".page",
-    scale: PRINT_SCALE,
-    quality: PRINT_QUALITY,
-    sheet: { columns: SHEET.columns, tile: SHEET.tile },
+    scale: SHEET.scale,
+    quality: SHEET.quality,
+    columns: SHEET.columns,
+    tile: SHEET.tile,
   });
 }
 
@@ -98,7 +97,7 @@ async function buildBook(edition: Edition, renderer: Renderer): Promise<Built> {
     date: edition.date,
     html: bookHTML({ edition, layout, stylesheet: css, script: runtime, backdrop }),
     assets,
-    prints: printHTML(css, layout.pages),
+    sheet: printHTML(css, layout.pages),
     extra: { [join(DROPPED, "index.html")]: droppedBookHTML(edition, css), [COUNTS]: JSON.stringify(countsOf(edition)) },
   };
 }
@@ -119,7 +118,7 @@ export async function buildPages(raw: unknown, featured: FeaturedLayout = "magaz
     resolve: (path) => assets.served(path),
     inputs: new Map(FRAMES.map((frame) => [frame, { frame, pages }])),
   });
-  return { date: edition.date, html: shellHTML({ ...shell, script: runtime, frames }), assets, prints: null, extra: {} };
+  return { date: edition.date, html: shellHTML({ ...shell, script: runtime, frames }), assets, sheet: null, extra: {} };
 }
 
 async function main(): Promise<void> {
@@ -135,14 +134,8 @@ async function main(): Promise<void> {
     await writeFile(join(values.out, built.date, path), html);
   }
   await built.assets.write(join(values.out, ASSET_FOLDER));
-  const shot = await printPages(built, values.edition);
-  if (shot) {
-    const folder = join(values.out, built.date, PRINTS);
-    await rm(folder, { recursive: true, force: true });
-    await mkdir(folder, { recursive: true });
-    await Promise.all(shot.prints.map((print, i) => writeFile(join(folder, `${i + 1}.${PRINT_TYPE}`), print)));
-    if (shot.sheet) await writeFile(join(folder, `${SHEET.name}.${PRINT_TYPE}`), shot.sheet);
-  }
+  const sheet = await sheetOfPages(built, values.edition);
+  if (sheet) await writeFile(join(values.out, built.date, SHEET.file), sheet);
   console.log(`${built.date}：${join(values.out, built.date, "index.html")}，${built.assets.size} 个资源，用时 ${((performance.now() - started) / 1000).toFixed(1)} 秒`);
 }
 

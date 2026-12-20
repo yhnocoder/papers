@@ -1,6 +1,6 @@
 import { backdrop } from "./backdrop.ts";
 import { createFlip, ease, invEase, params } from "./flip.ts";
-import { stackSVG } from "./stack.ts";
+import { SPREAD_PX, stackSVG } from "./stack.ts";
 
 interface Titled {
   id: string;
@@ -10,8 +10,7 @@ interface Titled {
 
 interface Data {
   date: string;
-  prints: string;
-  sheet: { name: string; columns: number; rows: number };
+  sheet: { url: string; columns: number; rows: number };
   counts: { featured: number; interested: number; related: number; out: number };
   pages: number;
   stories: Titled[];
@@ -45,6 +44,8 @@ interface Air {
   dir: number;
   dur: number;
   twist: number;
+  flex: number;
+  lag: number;
   drag: boolean;
 }
 
@@ -71,7 +72,13 @@ const LAND_GAP = 60;
 const RIFFLE_FROM = 3;
 const KEEP_NEAR = 2;
 const DROP_FAR = 3;
-const GHOST_NEAR = 3;
+const GHOST_NEAR = 2;
+const INK_RETRY_MS = 400;
+const INK_TIMEOUT_MS = 3000;
+const SETTLE_MS = 350;
+const STACK_SHRINK = 0.62;
+const STACK_INSET = 0.6;
+const STACK_BELOW = 5.4;
 const ARM_MS = 1600;
 const FLICK = 0.35;
 const FLICK_WINDOW = 90;
@@ -132,9 +139,9 @@ let busy = false;
 let armAt = 0;
 let flew = false;
 
-const printOf = (n: number) => `${data.prints}${n}.webp`;
 const pageNo = (p: Element) => pages.indexOf(p as HTMLElement) + 1;
 const spreadOf = (page: number) => (page - 1) >> 1;
+const backOf = (n: number) => (n % 2 ? n - 1 : n + 1);
 
 let V = ID;
 let rest: number[] = new Array(Math.max(0, N - 1)).fill(0);
@@ -147,36 +154,97 @@ let prevAt = 0;
 let samples: number[] = [];
 let hudOn = false;
 let planOn = false;
+let frames = "翻一页后显示帧间隔";
 
 const leafPages = (j: number) => [pageNo(spreads[V[j]!]!.children[1]!), pageNo(spreads[V[j + 1]!]!.children[0]!)] as const;
 const failed = new Set<number>();
+function copyOf(n: number): () => HTMLElement {
+  return () => {
+    const copy = pages[n - 1]!.cloneNode(true) as HTMLElement;
+    copy.querySelector(".ghost")?.remove();
+    return copy;
+  };
+}
+const take = (n: number) => glf!.load(n, copyOf(n));
 const want = (i: number) => {
   if (!glf || i < 0 || i >= N) return;
   for (const p of spreads[i]!.children) {
     const n = pageNo(p);
-    glf.load(n, printOf(n)).catch(() => failed.add(n));
+    take(n).catch(() => failed.add(n));
   }
 };
+
+const inks = new Map<HTMLElement, number>();
+const whenIdle = (f: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(f, { timeout: INK_TIMEOUT_MS }) : setTimeout(f, INK_RETRY_MS));
+let inking = false;
+let inkWait = false;
+function later(): void {
+  if (inking || inkWait || !inks.size) return;
+  inkWait = true;
+  whenIdle(ink);
+}
+function ink(): void {
+  inkWait = false;
+  if (inking || !inks.size || !glf) return;
+  if (air.size || drag) {
+    inkWait = true;
+    setTimeout(() => {
+      inkWait = false;
+      later();
+    }, INK_RETRY_MS);
+    return;
+  }
+  const [g, n] = inks.entries().next().value!;
+  inks.delete(g);
+  const image = glf.shrink(n);
+  if (!image) {
+    later();
+    return;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  canvas.getContext("2d")!.putImageData(image, 0, 0);
+  inking = true;
+  canvas.toBlob((blob) => {
+    inking = false;
+    if (blob) {
+      const url = URL.createObjectURL(blob);
+      const was = g.dataset.url;
+      g.dataset.url = url;
+      g.style.backgroundImage = `url(${url})`;
+      if (was) URL.revokeObjectURL(was);
+      requestAnimationFrame(() => g.classList.add("in"));
+    }
+    later();
+  }, "image/webp");
+}
 function ghostOf(pg: HTMLElement): void {
   const g = pg.querySelector<HTMLElement>(".ghost");
-  const n = pageNo(pg);
-  const back = n % 2 ? n - 1 : n + 1;
-  if (!g || g.dataset.on || back < 1 || back >= pages.length) return;
+  const back = backOf(pageNo(pg));
+  if (!glf || !g || g.dataset.on || back < 1 || back >= pages.length) return;
   g.dataset.on = "1";
-  const image = new Image();
-  image.src = printOf(back);
-  image.decode().then(
+  take(back).then(
     () => {
-      g.style.backgroundImage = `url(${printOf(back)})`;
-      requestAnimationFrame(() => g.classList.add("in"));
+      inks.set(g, back);
+      later();
     },
     () => delete g.dataset.on,
   );
 }
+if (glf)
+  glf.onupload = (n, again) => {
+    const m = backOf(n);
+    const g = again && m >= 1 && m <= pages.length ? pages[m - 1]!.querySelector<HTMLElement>(".ghost") : null;
+    if (g?.dataset.on) {
+      inks.set(g, n);
+      later();
+    }
+  };
 
 const keep = (c: number) => {
-  for (let i = Math.max(0, c - GHOST_NEAR); i <= Math.min(N - 1, c + GHOST_NEAR); i++) for (const pg of spreads[i]!.children) ghostOf(pg as HTMLElement);
   if (!glf) return;
+  for (let i = Math.max(0, c - GHOST_NEAR); i <= Math.min(N - 1, c + GHOST_NEAR); i++) for (const pg of spreads[i]!.children) ghostOf(pg as HTMLElement);
   for (let i = c - KEEP_NEAR; i <= c + KEEP_NEAR; i++) want(i);
   spreads.forEach((sp, i) => {
     if (Math.abs(i - c) > DROP_FAR) for (const p of sp.children) glf.drop(pageNo(p));
@@ -188,6 +256,23 @@ const stackR = el("i", "stack r");
 book.append(stackL, stackR);
 stackR.innerHTML = stackSVG(STACK_SEED.right);
 stackL.innerHTML = stackSVG(STACK_SEED.left);
+
+let thick: readonly [number, number] = [0, 1];
+let thickNow: readonly [number, number] | null = null;
+let thickTimer = 0;
+const reach = (side: number) => SPREAD_PX * (STACK_SHRINK + (1 - STACK_SHRINK) * side) - STACK_INSET;
+function setThick(): void {
+  if (thickNow && thickNow[0] === thick[0] && thickNow[1] === thick[1]) return;
+  thickNow = thick;
+  const [sl, sr] = thick;
+  book.style.setProperty("--sl", String(sl));
+  book.style.setProperty("--sr", String(sr));
+  glf?.reach(reach(sl), reach(sr), STACK_BELOW);
+}
+function settleThick(): void {
+  if (air.size) thickTimer = window.setTimeout(settleThick, SETTLE_MS);
+  else setThick();
+}
 
 function paint(): void {
   const NL = rest.length;
@@ -201,8 +286,10 @@ function paint(): void {
   });
   ghostOf(spreads[V[m]!]!.children[0] as HTMLElement);
   ghostOf(spreads[V[r]!]!.children[1] as HTMLElement);
-  book.style.setProperty("--sl", String(N > 1 ? V[m]! / (N - 1) : 0));
-  book.style.setProperty("--sr", String(N > 1 ? 1 - V[r]! / (N - 1) : 0));
+  thick = [N > 1 ? V[m]! / (N - 1) : 0, N > 1 ? 1 - V[r]! / (N - 1) : 0];
+  clearTimeout(thickTimer);
+  if (thickNow === null) setThick();
+  else thickTimer = window.setTimeout(settleThick, SETTLE_MS);
 }
 
 const SECS = [
@@ -228,7 +315,7 @@ function draw(): void {
     .map((k) => {
       const l = air.get(k)!;
       const [front, back] = leafPages(k);
-      return { front, back, t: l.t, twist: l.twist, dir: l.dir };
+      return { front, back, t: l.t, twist: l.twist, flex: l.flex, lag: l.lag };
     });
   for (let k = 1; k < list.length; k++) list[k]!.t = Math.min(list[k]!.t, list[k - 1]!.t - STACKED);
   if (list.length) glf.render(list);
@@ -270,7 +357,17 @@ function launch(at: number): void {
   }
   let ahead = 0;
   for (const l of air.values()) if (!l.drag) ahead = Math.max(ahead, (1 - l.x) * l.dur);
-  air.set(k, { t: dir > 0 ? 0 : 1, x: 0, dir, dur: Math.max(params.duration * (air.size ? QUEUED_SPEED : 1), ahead + LAND_GAP), twist: params.twist, drag: false });
+  const vary = (m: number) => 1 + (Math.random() * 2 - 1) * m;
+  air.set(k, {
+    t: dir > 0 ? 0 : 1,
+    x: 0,
+    dir,
+    dur: Math.max(params.duration * (air.size ? QUEUED_SPEED : 1), ahead + LAND_GAP),
+    twist: params.twist * vary(params.rTwist),
+    flex: vary(params.rBend),
+    lag: (Math.random() * 2 - 1) * params.rLag,
+    drag: false,
+  });
   lastLaunch = at;
   paint();
 }
@@ -345,9 +442,22 @@ function idle(): void {
   if (hudOn && samples.length > 3) {
     const q = [...samples].sort((a, b) => a - b);
     const at = (f: number) => q[Math.min(q.length - 1, Math.floor(q.length * f))]!;
-    hud.textContent = `帧间隔 p50 ${at(0.5).toFixed(1)} ms · p95 ${at(0.95).toFixed(1)} · 最大 ${q[q.length - 1]!.toFixed(1)} · ${q.length} 帧 · 约 ${Math.round(1000 / at(0.5))} fps`;
+    frames = `帧间隔 p50 ${at(0.5).toFixed(1)} ms · p95 ${at(0.95).toFixed(1)} · 最大 ${q[q.length - 1]!.toFixed(1)} · ${q.length} 帧 · 约 ${Math.round(1000 / at(0.5))} fps`;
   }
+  showHud();
   samples = [];
+}
+
+function showHud(): void {
+  if (!hudOn) return;
+  const taken = glf?.taken;
+  const q = taken ? [...taken.ms].sort((a, b) => a - b) : [];
+  const line = !taken
+    ? "贴图 接口不可用"
+    : q.length
+      ? `贴图 已取 ${taken.n} 张 · 每张 中位 ${q[q.length >> 1]!.toFixed(1)} ms · 最大 ${q[q.length - 1]!.toFixed(1)} ms · ${taken.w}×${taken.h} px`
+      : "贴图 尚未取";
+  hud.textContent = `${frames}\n${line}`;
 }
 
 const noteBox = el("div", "");
@@ -417,7 +527,7 @@ function riffle(i: number): void {
   order.forEach(want);
   const need: number[] = [];
   for (let k = 0; k < 3; k++) need.push(pageNo(spreads[order[k]!]!.children[1]!), pageNo(spreads[order[k + 1]!]!.children[0]!));
-  Promise.all(need.map((n) => glf!.load(n, printOf(n)))).then(
+  Promise.all(need.map(take)).then(
     () => {
       if (V !== ID || tgt !== a || air.size || drag) return;
       V = order;
@@ -502,7 +612,7 @@ addEventListener("pointermove", (e) => {
   if (!drag.moved) {
     if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < GRAB.start) return;
     drag.moved = true;
-    air.set(drag.k, { t: drag.fwd ? 0 : 1, x: 0, dir: drag.fwd ? 1 : -1, dur: params.duration, twist: drag.twist, drag: true });
+    air.set(drag.k, { t: drag.fwd ? 0 : 1, x: 0, dir: drag.fwd ? 1 : -1, dur: params.duration, twist: drag.twist, flex: 1, lag: 0, drag: true });
     paint();
     root.classList.add("dragging");
   }
@@ -630,7 +740,7 @@ addEventListener("pointerdown", (e) => {
 const plan = el("div", "");
 plan.id = "plan";
 plan.hidden = true;
-plan.style.setProperty("--sheet", `url(${data.prints}${data.sheet.name}.webp)`);
+plan.style.setProperty("--sheet", `url(${data.sheet.url})`);
 plan.style.setProperty("--cols", String(data.sheet.columns));
 plan.style.setProperty("--rows", String(data.sheet.rows));
 document.body.append(plan);
@@ -764,7 +874,7 @@ addEventListener("keydown", (e) => {
   else if (e.key === "f" || e.key === "F") {
     hudOn = !hudOn;
     hud.hidden = !hudOn;
-    hud.textContent = "翻一页后显示帧间隔";
+    showHud();
   } else if (planOn) return;
   else if (e.key === "ArrowRight" || e.key === " ") {
     e.preventDefault();
@@ -830,3 +940,14 @@ addEventListener("pagereveal", (e) => {
   entry = null;
 });
 const clock = backdrop(document.getElementById("stage")!, data.backdrop, () => air.size > 0 || !!drag, reduce.matches, entry?.time ?? 0);
+
+if (glf)
+  new MutationObserver((records) => {
+    const hit = new Set<number>();
+    for (const record of records) {
+      const target = record.target instanceof Element ? record.target : record.target.parentElement;
+      const page = target?.closest<HTMLElement>(".page");
+      if (page && !target!.closest(".ghost")) hit.add(pageNo(page));
+    }
+    for (const n of hit) glf.refresh(n);
+  }).observe(book, { subtree: true, childList: true, attributes: true, characterData: true });

@@ -73,7 +73,7 @@ export class Assets {
     const pending = new Map<string, Promise<string>>();
     const text = woff2Only(css);
     for (const [, , target] of text.matchAll(URL_IN_CSS)) {
-      if (!target || /^(data:|[a-z]+:\/\/|#)/i.test(target) || pending.has(target)) continue;
+      if (!target || /^(data:|[a-z]+:\/\/|#|%23)/i.test(target) || pending.has(target)) continue;
       pending.set(target, this.addFile(resolve(from, target.split(/[?#]/)[0]!)));
     }
     const urls = new Map<string, string>();

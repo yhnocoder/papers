@@ -105,10 +105,19 @@ test("a frozen line break leaves a link or highlight that opens the next line wh
   assert.deepEqual(stranded, []);
 });
 
+test("the book's stylesheet refers only to files the build ships, so the paper grain is not left at a path nothing serves", async () => {
+  const built = await book();
+  const sheet = /<link rel="stylesheet" href="([^"]+)">/.exec(built.html)![1]!;
+  const css = built.assets.served(sheet)!.body.toString("utf8");
+  const urls = [...css.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)].map((match) => match[2]!).filter((url) => !url.startsWith("data:"));
+  assert.ok(urls.some((url) => /\/paper\.[0-9a-f]+\.webp$/.test(url)));
+  for (const url of urls) assert.ok(built.assets.served(url), url);
+});
+
 test("building the same edition twice gives the same page", async () => {
   const again = await buildPages(raw(), "magazine");
   const first = await book();
   assert.equal(again.html, first.html);
-  assert.equal(again.prints, first.prints);
+  assert.equal(again.sheet, first.sheet);
   assert.deepEqual(again.extra, first.extra);
 });
