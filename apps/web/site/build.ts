@@ -60,7 +60,7 @@ export interface Built {
 }
 
 const PRINT_SCALE = 2;
-const PRINT_QUALITY = 0.9;
+const PRINT_QUALITY = 0.82;
 const MEASURE_WIDTH = 1600;
 const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 
