@@ -35,12 +35,24 @@ from axv.pipeline.runtime.command import (
     judge_step,
     now,
     positive,
+    read_described,
     sha256_of,
     source_origin,
     sum_up,
+    write_described,
 )
 from axv.pipeline.runtime.config import Settings, read_settings
-from axv.pipeline.runtime.runs import RUN, Run, json_text, new_run, read_json, read_jsonl, removed_unless_whole, write_whole
+from axv.pipeline.runtime.runs import (
+    RUN,
+    Run,
+    json_text,
+    new_run,
+    read_json,
+    read_jsonl,
+    recorded,
+    removed_unless_whole,
+    write_whole,
+)
 from axv.pipeline.runtime.step import Flow, Given, Step
 from axv.pipeline.runtime.summary import SUMMARY
 
@@ -164,7 +176,7 @@ def put_together(day: Day, part: Run, run: Run, assembling: Assembling, built_at
         built_at=built_at,
     )
     folder = run.result / EDITION
-    return described(assembler()(day, composed, folder, assembling.caches), folder)
+    return described(assembler()(day, composed, folder, assembling.caches), recorded(folder, run.folder))
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,7 +208,7 @@ def started(request: Request, step: Step, asked: Asked) -> Opened:
         keep_skills(part, step, chosen)
         described = {**asked.source, "steps": [step.name], "extra": None}
         described |= {"started_at": began.isoformat(timespec="seconds"), "papers": len(day.papers), "from": str(origin), step.name: chosen}
-        (run.result / RUN).write_text(json_text(described), encoding="utf-8")
+        write_described(run, described, [step])
         held = {**plan.as_json(), "tiers": tiers, "feedback_seq": last_seq(feedback), "glossary": glossary}
         (part.result / PLAN_FILE).write_text(json_text(held), encoding="utf-8")
         step.prepare(part, work_of(day, plan), chosen, Given(asked, options.config, environment, origin))
@@ -211,7 +223,7 @@ def resumed(request: Request, step: Step, asked: Asked) -> Opened:
     run = Run.at(settings.folder, STAGE, asked.label, options.resume.removeprefix(f"{STAGE}/").removeprefix(f"{asked.label}/"))
     if not (run.result / RUN).is_file() or not run.work.is_dir():
         raise RunCommandError(f"no run named {options.resume} is in {run.result.parent}")
-    described = read_json(run.result / RUN)
+    described = read_described(run, [step])
     held = read_json(run.part(step.name).result / PLAN_FILE)
     announce(run, "Going on with", request.environment)
     return Opened(run, described, day_of(Path(described["from"]), described["date"]), held["tiers"], held["feedback_seq"])

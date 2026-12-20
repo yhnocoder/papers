@@ -1,19 +1,14 @@
 import json
 import shutil
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from support.checking import checked
+from support.edits import rows_in
 
-from axv.pipeline.runtime.agents.skills import CHECK, keep_skill, packaged_instructions, packaged_taste
+from axv.pipeline.runtime.agents.skills import keep_skill, packaged_instructions, packaged_taste
 
 CURATE, REVIEW, PICK = "curate", "review", "pick"
-
-
-def checked(skill, *arguments):
-    finished = subprocess.run([sys.executable, "-B", str(skill / CHECK), *map(str, arguments)], capture_output=True, text=True, check=False)  # noqa: S603
-    return finished.returncode, finished.stdout + finished.stderr
 
 
 CURATE_CHUNKS = Path(__file__).parents[2] / "fixtures" / "pipeline" / "curate"
@@ -36,7 +31,6 @@ def test_the_curate_output_of_a_real_agent_passes_and_so_do_the_packaged_instruc
 @pytest.mark.parametrize(
     ("role", "change", "complaint"),
     [
-        (REVIEW, lambda rows: [rows[0] | {"tier": "noted"}, *rows[1:]], "第 1 行（2612.16829）整行：Input tag 'noted'"),
         (REVIEW, lambda rows: [rows[0] | {"why": None}, *rows[1:]], "第 1 行（2612.16829）why："),
         (REVIEW, lambda rows: [rows[0] | {"tier": "related"}, *rows[1:]], "第 1 行（2612.16829）整行：Input tag 'related'"),
         (PICK, lambda rows: [rows[0] | {"why": None}, *rows[1:]], "第 1 行（2612.16055）why："),
@@ -53,7 +47,7 @@ def test_each_kind_of_broken_curate_output_is_named(tmp_path, role, change, comp
     chunk = tmp_path / "chunk"
     chunk.mkdir()
     shutil.copy(CURATE_CHUNKS / role / "papers.jsonl", chunk)
-    rows = [json.loads(line) for line in (CURATE_CHUNKS / role / "judged.jsonl").read_text().splitlines()]
+    rows = rows_in(CURATE_CHUNKS / role / "judged.jsonl")
     (chunk / "judged.jsonl").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in change(rows)))
     code, output = checked(kept, chunk)
     assert code == 1

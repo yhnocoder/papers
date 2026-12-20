@@ -38,18 +38,25 @@ def local_folder(part: str, default: Path, named: Path | None, config: Path | No
     if named is not None:
         return environment.directory / named
     found = nearest_config(config, environment)
-    configured = None if found is None else configured_folder(found, part)
+    configured = None if found is None else configured_folder(found, part, environment.home)
     return configured or environment.cache / default
 
 
-def configured_folder(path: Path, part: str) -> Path | None:
+def configured_folder(path: Path, part: str, home: Path) -> Path | None:
     settings = settings_of(path, part)
     folder: object = settings.get("dir") if isinstance(settings, Mapping) else None
     if folder is None:
         return None
     if not isinstance(folder, str) or not folder.strip():
         raise ConfigError(f"{path}: [{part}] dir must be a folder path")
-    return path.parent / Path(folder).expanduser()
+    return path.parent / expanded(folder, home)
+
+
+def expanded(written: str, home: Path) -> Path:
+    given = Path(written)
+    if given.parts[:1] == ("~",):
+        return home.joinpath(*given.parts[1:])
+    return given.expanduser()
 
 
 def settings_of(path: Path, part: str) -> Mapping[str, Any] | None:

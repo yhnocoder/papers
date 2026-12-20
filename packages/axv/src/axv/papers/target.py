@@ -13,7 +13,6 @@ OLD_STYLE = re.compile(r"[a-z-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?")
 HOSTS = frozenset({"arxiv.org", "www.arxiv.org"})
 PAGES = frozenset({"abs", "pdf", "html"})
 ADDRESS_STARTS = ("http://", "https://")
-CENTURY = 2000
 MONTHS = range(1, 13)
 
 
@@ -25,10 +24,6 @@ class TargetError(AxvError):
 class Paper:
     id: str
     version: int | None = None
-
-    @property
-    def month(self) -> tuple[int, int]:
-        return CENTURY + int(self.id[:2]), int(self.id[2:4])
 
 
 @dataclass(frozen=True, slots=True)

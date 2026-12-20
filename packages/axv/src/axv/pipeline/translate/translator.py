@@ -13,7 +13,7 @@ from axv.pipeline.runtime.agents.history import Attempt, read_attempts, record_a
 from axv.pipeline.runtime.agents.judge import CANNOT_START, INTERRUPTED, LOGS, logged_attempt
 from axv.pipeline.runtime.agents.processes import Children, Ended
 from axv.pipeline.runtime.phrases import one_line
-from axv.pipeline.runtime.runs import Run
+from axv.pipeline.runtime.runs import Run, recorded
 from axv.pipeline.translate.tongtu import (
     FETCH,
     OK,
@@ -79,7 +79,7 @@ class Attempting:
             passed=passed,
             problems=[],
             outside=[],
-            log=str(self.logs / f"{self.name}.jsonl"),
+            log=recorded(self.logs / f"{self.name}.jsonl", self.translator.part.folder),
             detail=detail,
             blocker=blocker,
             usage=usage or {},
@@ -212,11 +212,11 @@ class Translator:
             "title": paper["title"],
             "version": paper["version"],
             "translated": verdict.translated,
-            "pdf": None if kept is None else str(kept),
+            "pdf": None if kept is None else recorded(kept, self.part.folder),
             "reason": verdict.reason,
             "pages": snapshot.pages if verdict.translated else None,
             "mode": snapshot.mode,
-            "workdir": str(self.part.work / CHUNKS / paper["id"]),
+            "workdir": recorded(self.part.work / CHUNKS / paper["id"], self.part.folder),
             "usage": spent(snapshot),
         }
         with self.lock, (self.part.result / TRANSLATIONS).open("a", encoding="utf-8") as rows:

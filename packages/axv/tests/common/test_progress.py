@@ -1,13 +1,9 @@
 import io
 
 from rich.console import Console
+from support.running import Terminal
 
 from axv.common.progress import STEP, progress_bar, status_line, task_board
-
-
-class Terminal(io.StringIO):
-    def isatty(self):
-        return True
 
 
 def test_nothing_is_drawn_when_the_stream_is_not_a_terminal():

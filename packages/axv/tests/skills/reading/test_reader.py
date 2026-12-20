@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from support.edits import edited
 
 from axv.pipeline.runtime.agents.skills import keep_skill, packaged_instructions, packaged_taste
 
@@ -65,7 +66,7 @@ def test_the_reader_gets_the_draft_its_figures_as_pictures_and_every_marked_term
 def test_a_picture_the_paper_already_has_as_png_is_given_as_it_is_and_glossary_terms_come_from_the_glossary(chunk):
     draft = draft_of(chunk)
     first = FIGURE_SOURCE.findall(draft)[1]
-    (chunk / "drafts" / "draft.md").write_text(draft.replace(first, PAPER_PNG))
+    (chunk / "drafts" / "draft.md").write_text(edited(draft, first, PAPER_PNG))
     row = json.loads((chunk / "judged.jsonl").read_text())
     (chunk / "glossary.json").write_text(json.dumps({"terms": row["terms"][:1]}, ensure_ascii=False))
     (chunk / "judged.jsonl").write_text(json.dumps(row | {"terms": row["terms"][1:]}, ensure_ascii=False) + "\n")
@@ -81,7 +82,7 @@ def test_a_picture_the_paper_already_has_as_png_is_given_as_it_is_and_glossary_t
         (lambda chunk: (chunk / "drafts" / "draft.md").write_text(draft_of(chunk).split("\n", 1)[1]), "drafts/draft.md 的第一行要是「# 标题」"),
         (lambda chunk: (chunk / "figures" / "opsd_mechanism.svg").unlink(), "（figures/opsd_mechanism.svg）找不到文件 figures/opsd_mechanism.svg"),
         (lambda chunk: (chunk / "judged.jsonl").unlink(), "[[on-policy-self-distillation]]"),
-        (lambda chunk: (chunk / "drafts" / "draft.md").write_text(draft_of(chunk).replace("rclen_v2.svg", "rclen_v3.svg")), "不是 papers.md 列出的图"),
+        (lambda chunk: (chunk / "drafts" / "draft.md").write_text(edited(draft_of(chunk), "rclen_v2.svg", "rclen_v3.svg")), "不是 papers.md 列出的图"),
     ],
 )
 def test_a_draft_that_cannot_be_given_to_the_reader_is_named_and_leaves_no_reader_folder(chunk, spoil, complaint):

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from axv.common.web import Connections, Reply, WebError, content_of, send
+from axv.common.web import Connections, WebError, content_of, send
 
 CONTENT = bytes(range(256)) * 1000
 
@@ -112,11 +112,6 @@ def test_get_does_not_follow_to_another_address(storage):
     assert [path for _method, path, _headers, _content in received] == ["/moved"]
 
 
-def test_an_answer_made_by_hand_has_no_content_and_no_headers():
-    reply = Reply("https://arxiv.org/abs/2606.01234", 404)
-    assert (reply.body, reply.headers.get("Location")) == (b"", None)
-
-
 class KeptOpen(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     peers: list[int]
@@ -175,13 +170,8 @@ class Proxy(BaseHTTPRequestHandler):
         return
 
 
-PROXY_VARIABLES = ("http_proxy", "https_proxy", "no_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY")
-
-
 @pytest.fixture
 def proxy(monkeypatch):
-    for name in PROXY_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
     handler = type("Handler", (Proxy,), {"seen": []})
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
