@@ -46,6 +46,7 @@ socket.getaddrinfo = resolved_on_this_machine(socket.getaddrinfo)
 @pytest.fixture(autouse=True)
 def closed_environment(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+    monkeypatch.chdir(tmp_path_factory.mktemp("cwd"))
     for name in [*FOREIGN_VARIABLES, *PROXY_VARIABLES, *(name.upper() for name in PROXY_VARIABLES)]:
         monkeypatch.delenv(name, raising=False)
     for name in [name for name in os.environ if name.startswith("AXV_")]:
