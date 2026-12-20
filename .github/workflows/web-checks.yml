@@ -1,0 +1,43 @@
+name: web checks
+
+on:
+  pull_request:
+    paths:
+      - apps/web/**
+      - packages/press/**
+      - .github/workflows/web-checks.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Install the web app and press
+        run: npm ci
+        working-directory: apps/web
+      - name: Install Chromium for press
+        run: npx playwright-core install --with-deps chromium
+        working-directory: packages/press
+      - name: Check press
+        run: npm run check
+        working-directory: packages/press
+      - name: Check the web app
+        run: npm run check
+        working-directory: apps/web
