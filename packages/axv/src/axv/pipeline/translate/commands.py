@@ -21,18 +21,20 @@ from axv.pipeline.runtime.command import (
     Request,
     RunCommandError,
     announce,
-    held_place,
     now,
+    place,
     positive,
+    read_described,
     signals_to,
     source_origin,
     source_run,
     source_text,
     sum_up,
+    write_described,
 )
 from axv.pipeline.runtime.config import read_settings
 from axv.pipeline.runtime.phrases import counted
-from axv.pipeline.runtime.runs import RUN, Run, json_text, new_run, read_json, read_jsonl, recorded, removed_unless_whole, write_whole
+from axv.pipeline.runtime.runs import RUN, Run, json_text, new_run, read_jsonl, recorded, removed_unless_whole, write_whole
 from axv.pipeline.runtime.step import Flow, Given, Step
 from axv.pipeline.runtime.summary import SUMMARY, attempts_part, outcome
 from axv.pipeline.translate import STAGE
@@ -111,7 +113,7 @@ def run_translate(flow: Flow, step: Step, options: argparse.Namespace, environme
     request = Request(flow, [step], options, asked, settings, environment)
     executable = find_tongtu(environment.variables)
     with resumed(request) if options.resume else started(request) as run:
-        described = read_json(run.result / RUN)
+        described = read_described(run, [step])
         judged = Judged(run, described)
         part = run.part(step.name)
         invocations = read_invocations(part.result)
@@ -138,8 +140,8 @@ def started(request: Request) -> Generator[Run]:
         with removed_unless_whole(run):
             chosen = {TIMEOUT: request.settings.steps[step.name].timeout}
             described = {**asked.source, "steps": [step.name], "started_at": began.isoformat(timespec="seconds"), "papers": len(papers), step.name: chosen}
-            described["from"] = None if origin is None else recorded(origin, run.folder)
-            (run.result / RUN).write_text(json_text(described), encoding="utf-8")
+            described["from"] = None if origin is None else str(origin)
+            write_described(run, described, [step])
             step.prepare(run.part(step.name), papers, chosen, given)
         yield run
 
@@ -150,13 +152,13 @@ def resumed(request: Request) -> Generator[Run]:
     run = Run.at(settings.folder, step.stage, asked.label, options.resume.removeprefix(f"{step.stage}/").removeprefix(f"{asked.label}/"))
     if not (run.result / RUN).is_file() or not run.work.is_dir():
         raise RunCommandError(f"no run named {options.resume} is in {run.result.parent}")
-    described = read_json(run.result / RUN)
+    described = read_described(run, [step])
     if described["steps"] != [step.name]:
         raise RunCommandError(f"{run.name} was not made by axv {STAGE}; go on with it by the command that made it")
     if source_text(described) != source_text(asked.source):
         raise RunCommandError(f"{run.name} translated {source_text(described)}, not {source_text(asked.source)}")
     origin = source_run(step.source, options, settings, environment) if step.source is not None else None
-    kept = held_place(described["from"], run)
+    kept = place(described["from"])
     if origin is not None and origin.resolve() != kept:
         raise RunCommandError(f"{run.name} was started with from {kept}; a resumed run keeps it, so leave the option out")
     announce(run, "Going on with", environment)

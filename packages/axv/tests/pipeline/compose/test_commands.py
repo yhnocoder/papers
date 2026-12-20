@@ -58,8 +58,9 @@ def abstracts_answer(papers=RELATED):
     return text([row for row in map(json.loads, abstracts.splitlines()) if row["id"] in papers])
 
 
-def laid_out(tmp_path, glossary=None, *, relative=False):
-    data = tmp_path / "data"
+def laid_out(tmp_path, glossary=None, *, relative=False, default_folders=False):
+    cache = tmp_path / "home" / ".cache" / "axv"
+    data = cache if default_folders else tmp_path / "data"
     shutil.copytree(SAVED / "data", data)
     runs = sorted(data.rglob("run.json"))
     old, new = (f"{SAVED_DATA}/", "") if relative else (SAVED_DATA, str(data))
@@ -69,9 +70,9 @@ def laid_out(tmp_path, glossary=None, *, relative=False):
     papers = tmp_path / "papers"
     shutil.copytree(SAVED / "papers", papers)
     shutil.copytree(OPSD_FIGURES, papers / f"{OTHER_FEATURED}v1" / "figures")
-    written_config(tmp_path / "axv.toml", {"pipeline": {"dir": "data"}, "papers": {"dir": papers}})
-    cached = tmp_path / "home" / ".cache" / "axv" / "glossary.json"
-    cached.parent.mkdir(parents=True)
+    written_config(tmp_path / "axv.toml", {"papers": {"dir": papers}} | ({} if default_folders else {"pipeline": {"dir": "data"}}))
+    cached = cache / "glossary.json"
+    cached.parent.mkdir(parents=True, exist_ok=True)
     cached.write_text(json.dumps({"terms": glossary or []}, ensure_ascii=False))
     return cached
 
@@ -148,13 +149,7 @@ def test_an_edition_holds_every_paper_of_the_day_with_the_latest_note_of_each_an
     assert {paper["basic"]["version"] for paper in edition["papers"]} == {1}
     guides, _abstracts = answers()
     assert edition["guides"] == {tier: guides[tier].strip() + "\n" for tier in guides}
-    coined = {
-        term["id"]
-        for run in READING_RUNS.iterdir()
-        if run.name != "20261217T135200Z"
-        for row in rows_in(SAVED / "data" / f"reading/runs/date-{DAY}/{run.name}/reading/notes.jsonl")
-        for term in row["terms"]
-    }
+    coined = coined_terms()
     assert set(edition["terms"]) == coined
     glossary = json.loads((tmp_path / "home" / ".cache" / "axv" / "glossary.json").read_text())["terms"]
     assert {term["id"] for term in glossary} == coined
@@ -240,6 +235,40 @@ def test_a_second_run_with_the_same_papers_asks_no_agent_and_keeps_the_guides_an
     assert [call["chunk"] for call in ran.calls] == ["editing"]
     asked = json.loads((tmp_path / "data" / json.loads(ran.stdout)["work"] / "compose" / "chunks" / "editing" / "papers.jsonl").read_text())
     assert list(asked["guides"]) == ["interested"]
+
+
+def coined_terms():
+    return {
+        term["id"]
+        for run in READING_RUNS.iterdir()
+        if run.name != "20261217T135200Z"
+        for row in rows_in(SAVED / "data" / f"reading/runs/date-{DAY}/{run.name}/reading/notes.jsonl")
+        for term in row["terms"]
+    }
+
+
+def test_with_the_data_folder_and_the_glossary_both_in_the_default_cache_the_merged_glossary_replaces_the_one_read(tmp_path, monkeypatch):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    cached = laid_out(tmp_path, default_folders=True)
+    ran = compose(tmp_path, first_plan())
+    assert ran.code == 0, ran.stderr
+    assert {term["id"] for term in json.loads(cached.read_text())["terms"]} == coined_terms()
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_a_resumed_run_names_the_glossary_as_the_run_did_when_it_started(tmp_path):
+    cached = laid_out(tmp_path, default_folders=True)
+    unfinished = abstracts_answer(RELATED[1:])
+    ran = compose(tmp_path, first_plan() | {"compose/abstracts-01": [unfinished, unfinished]})
+    first = json.loads(ran.stdout)
+    assert ran.code == 3
+    ran = compose(tmp_path, {"compose/abstracts-01": [abstracts_answer()]}, "--resume", first["run"])
+    resumed = json.loads(ran.stdout)
+    assert ran.code == 0
+    assert resumed["compose"]["glossary"] == first["compose"]["glossary"]
+    assert cached.parent / resumed["compose"]["glossary"] == cached
 
 
 def figure_of(tmp_path, summary, paper, tier, name):

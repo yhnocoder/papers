@@ -34,12 +34,10 @@ from axv.pipeline.runtime.runs import (
     json_text,
     jsonl_text,
     located,
-    located_paths,
     new_run,
     read_json,
     read_jsonl,
     recorded,
-    recorded_paths,
     removed_unless_whole,
     write_whole,
 )
@@ -266,12 +264,12 @@ def run_steps(flow: Flow, steps: Sequence[Step], options: argparse.Namespace, en
     opened = resumed(request) if options.resume else started(request)
     with opened as (run, expected), tempfile.TemporaryDirectory(prefix="axv-pipeline-") as scratch:
         python = install_python(Path(scratch) / "bin")
-        described = read_json(run.result / RUN)
+        described = read_described(run, steps)
         judged = Judged(run, described)
         for number, step in enumerate(steps):
             part = run.part(step.name)
             if not prepared(part):
-                prepare_after(steps[number - 1], step, run, Given(asked, options.config, environment))
+                prepare_after(steps[number - 1], step, run, described, Given(asked, options.config, environment))
             timeout = settings.steps[step.name].timeout
             agents = {
                 skill: Agent(executable, model, described["extra"], timeout, python, copied_skill(step.stage), subagents=step.subagents)
@@ -283,12 +281,11 @@ def run_steps(flow: Flow, steps: Sequence[Step], options: argparse.Namespace, en
         return sum_up(flow, judged, steps, environment, expected)
 
 
-def prepare_after(previous: Step, step: Step, run: Run, given: Given) -> None:
-    described = read_json(run.result / RUN)
+def prepare_after(previous: Step, step: Step, run: Run, described: Mapping[str, Any], given: Given) -> None:
     try:
         if step.entering is None:
             raise RunCommandError(f"{step.title} cannot go on from {previous.title} within one run")
-        step.prepare(run.part(step.name), step.entering(run.part(previous.name)), located_paths(described[step.name], step.path_names, run.folder), given)
+        step.prepare(run.part(step.name), step.entering(run.part(previous.name)), described[step.name], given)
     except AxvError as error:
         raise RunCommandError(f"{error}; the {previous.title} step is done, so go on later with the same command and --resume {run.name}") from None
 
@@ -347,7 +344,8 @@ def step_summary(step: Step, judge: Judge, invocations: list[dict[str, Any]], en
 
 
 def sum_up(flow: Flow, judged: Judged, steps: Sequence[Step], environment: Environment, expected: Expectations | None) -> int:
-    run, described, reports, signalled = judged.run, judged.described, judged.reports, judged.signal
+    run, reports, signalled = judged.run, judged.reports, judged.signal
+    described = recorded_described(judged.described, steps, run.folder)
     names = [step.name for step in steps]
     summary: dict[str, Any] = {"run": run.name, "result": recorded(run.result, run.folder), "work": recorded(run.work, run.folder)}
     summary |= {name: value for name, value in described.items() if name not in names}
@@ -445,17 +443,17 @@ def started(request: Request) -> Generator[tuple[Run, Expectations | None]]:
                 "steps": [step.name for step in steps],
                 **({"model": options.model or settings.steps[first.name].model} if one_model(steps) else {}),
                 "extra": options.extra,
-                "taste": recorded(taste, run.folder),
+                "taste": str(taste),
                 "taste_sha256": sha256_of(taste),
                 "started_at": began.isoformat(timespec="seconds"),
                 "papers": len(papers),
-                **{step.name: recorded_paths(choices[step.name], step.path_names, run.folder) for step in steps},
+                **choices,
             }
             if withdrawn is not None:
                 described["withdrawn"] = [{name: paper.get(name) for name in WITHDRAWN_FIELDS} for paper in withdrawn]
             if first.source is not None:
-                described["from"] = None if origin is None else recorded(origin, run.folder)
-            (run.result / RUN).write_text(json_text(described), encoding="utf-8")
+                described["from"] = None if origin is None else str(origin)
+            write_described(run, described, steps)
             first.prepare(run.part(first.name), papers, choices[first.name], given)
         yield run, expected
 
@@ -511,8 +509,37 @@ def source_run(source: Step, options: argparse.Namespace, settings: Settings, en
         raise RunCommandError(f"{error}; no folder of that name exists either") from None
 
 
-def held_place(value: str | None, run: Run) -> Path | None:
-    return None if value is None else located(value, run.folder).resolve()
+RUN_PATHS = ("from", "taste")
+
+
+def recorded_described(described: Mapping[str, Any], steps: Sequence[Step], folder: Path) -> dict[str, Any]:
+    return described_with(described, steps, lambda value: recorded(Path(value), folder))
+
+
+def located_described(described: Mapping[str, Any], steps: Sequence[Step], folder: Path) -> dict[str, Any]:
+    return described_with(described, steps, lambda value: str(located(value, folder)))
+
+
+def described_with(described: Mapping[str, Any], steps: Sequence[Step], change: Callable[[Any], str]) -> dict[str, Any]:
+    paths = {name: change(described[name]) for name in RUN_PATHS if described.get(name) is not None}
+    parts = {
+        step.name: {**described[step.name], **{key: change(described[step.name][key]) for key in step.path_names if described[step.name].get(key) is not None}}
+        for step in steps
+        if step.name in described
+    }
+    return {**described, **paths, **parts}
+
+
+def write_described(run: Run, described: Mapping[str, Any], steps: Sequence[Step]) -> None:
+    (run.result / RUN).write_text(json_text(recorded_described(described, steps, run.folder)), encoding="utf-8")
+
+
+def read_described(run: Run, steps: Sequence[Step]) -> dict[str, Any]:
+    return located_described(read_json(run.result / RUN), steps, run.folder)
+
+
+def place(value: str | None) -> Path | None:
+    return None if value is None else Path(value).resolve()
 
 
 def announce(run: Run, doing: str, environment: Environment) -> None:
@@ -536,7 +563,7 @@ def resumed_run(request: Request) -> Run:
     run = Run.at(settings.folder, stage, asked.label, options.resume.removeprefix(f"{stage}/").removeprefix(f"{asked.label}/"))
     if not (run.result / RUN).is_file() or not run.work.is_dir():
         raise RunCommandError(f"no run named {options.resume} is in {run.result.parent}")
-    described = read_json(run.result / RUN)
+    described = read_described(run, steps)
     if described["steps"] != [step.name for step in steps]:
         made_by = request.flow.command_of(described["steps"]) or f"an earlier axv, with the steps {', '.join(described['steps'])}"
         raise RunCommandError(f"{run.name} was made by {made_by}; go on with it by the same command")
@@ -545,14 +572,14 @@ def resumed_run(request: Request) -> Run:
     kept: dict[str, tuple[Any, Any]] = {
         "model": (options.model, described.get("model")),
         "extra": (options.extra, described["extra"]),
-        "taste": (given_path(environment, options.taste), held_place(described["taste"], run)),
+        "taste": (given_path(environment, options.taste), place(described["taste"])),
     }
     if described.get("from") is not None:
         origin = source_run(steps[0].source, options, settings, environment) if steps[0].source is not None else None
-        kept["from"] = (origin and origin.resolve(), held_place(described["from"], run))
+        kept["from"] = (origin and origin.resolve(), place(described["from"]))
     for step in steps:
         held = described[step.name]
-        given = {key: (given_path(environment, getattr(options, option(step, key))), held_place(held[key], run)) for key in step.path_names}
+        given = {key: (given_path(environment, getattr(options, option(step, key))), place(held[key])) for key in step.path_names}
         given |= {
             name: (getattr(options, option(step, name)), held[name])
             for name in (*(each.model_key for each in step.own_models), *(size.name for size in step.sizes))

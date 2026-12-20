@@ -1,7 +1,7 @@
 import json
 import os
 import shutil
-from collections.abc import Generator, Iterable, Mapping
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -55,14 +55,6 @@ def recorded(path: Path, folder: Path) -> str:
 
 def located(value: str, folder: Path) -> Path:
     return folder / value
-
-
-def recorded_paths(values: Mapping[str, Any], names: Iterable[str], folder: Path) -> dict[str, Any]:
-    return {**values, **{name: recorded(Path(values[name]), folder) for name in names if values.get(name) is not None}}
-
-
-def located_paths(values: Mapping[str, Any], names: Iterable[str], folder: Path) -> dict[str, Any]:
-    return {**values, **{name: str(located(values[name], folder)) for name in names if values.get(name) is not None}}
 
 
 def read_jsonl(path: Path) -> list[Any]:

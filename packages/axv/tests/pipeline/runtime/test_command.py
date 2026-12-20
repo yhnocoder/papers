@@ -347,6 +347,8 @@ def test_the_taste_and_instructions_named_on_the_command_line_are_the_ones_the_a
     ran = recall(tmp_path, {}, "--resume", "20261214T093000Z", "--instructions", "other.md")
     assert (ran.code, ran.calls) == (1, [])
     assert "a resumed run keeps it, so leave the option out" in ran.stderr
+    ran = recall(tmp_path, {"02": [GOOD_SECOND]}, "--resume", "20261214T093000Z", "--taste", "taste.md", "--instructions", "./abstract.md")
+    assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, ["02"]), ran.stderr
 
 
 def test_instructions_whose_example_breaks_the_schema_are_refused_before_any_agent_starts(tmp_path):
