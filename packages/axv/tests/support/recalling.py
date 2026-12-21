@@ -48,8 +48,8 @@ UNKNOWN_MODEL = {
 }
 
 
-def ran_in(tmp_path, *arguments, arxiv=None, stdout=None):
-    return run(arguments, tmp_path, tmp_path / "home", site=arxiv or Arxiv(), programs=tmp_path / "bin", stdout=stdout)
+def ran_in(tmp_path, *arguments, arxiv=None, stdout=None, **given):
+    return run(arguments, tmp_path, tmp_path / "home", site=arxiv or Arxiv(), programs=tmp_path / "bin", stdout=stdout, **given)
 
 
 def planned(plan):
@@ -69,7 +69,7 @@ def recall(tmp_path, plan, *arguments, asked=IDS, command="abstract", arxiv=None
         fake_agentrun(tmp_path, plan)
     if not (tmp_path / "axv.toml").exists():
         written_config(tmp_path / "axv.toml", SETTINGS)
-    words = [command] if command in ("curate", "reading") else ["recall", command]
+    words = {"run": ["recall"], "abstract": ["recall", "--step", "abstract"], "main-text": ["recall", "--step", "main-text"]}.get(command, [command])
     ran = ran_in(tmp_path, *words, *asked, "--concurrency", "1", *arguments, arxiv=arxiv)
     return replace(ran, calls=agentrun_calls(tmp_path))
 

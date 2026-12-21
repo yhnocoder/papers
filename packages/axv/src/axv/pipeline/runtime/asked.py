@@ -1,10 +1,10 @@
 import hashlib
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 from axv.papers.target import TargetError, named, parse_target
 
@@ -29,8 +29,28 @@ class Asked:
             return {"ids": self.ids}
         return {"date": self.day.isoformat(), **({"ids": self.ids} if self.ids else {})}
 
+    @property
+    def text(self) -> str:
+        return " ".join([*([self.day.isoformat()] if self.day is not None else []), *self.ids])
 
-def asked_of(texts: Iterable[str], stdin: TextIO, directory: Path, narrowed_to: Sequence[str] | None = None) -> Asked:
+    @property
+    def whole_day(self) -> bool:
+        return self.day is not None and not self.ids
+
+    def described(self) -> str:
+        if self.day is None:
+            return f"papers {', '.join(sorted(self.ids))}"
+        if self.ids:
+            return f"papers {', '.join(sorted(self.ids))} of the batch of {self.day.isoformat()}"
+        return f"the batch of {self.day.isoformat()}"
+
+    @classmethod
+    def of(cls, described: Mapping[str, Any]) -> "Asked":
+        day = described.get("date")
+        return cls(None if day is None else date.fromisoformat(day), list(described.get("ids") or []))
+
+
+def asked_of(texts: Iterable[str], stdin: TextIO, directory: Path) -> Asked:
     days: list[date] = []
     ids: list[str] = []
     for text in named(texts, stdin):
@@ -38,15 +58,11 @@ def asked_of(texts: Iterable[str], stdin: TextIO, directory: Path, narrowed_to: 
             days.append(day_of(text))
         else:
             ids += ids_of(text, directory)
-    if days and ids:
-        raise TargetError("name either one DATE, for its batch, or the papers to judge, not both")
     if len(days) > 1:
         raise TargetError(f"name one DATE, not {len(days)}: {', '.join(day.isoformat() for day in days)}")
-    if narrowed_to and not days:
-        raise TargetError("--ids picks papers of one DATE; name the DATE, or name the papers alone without --ids")
-    if narrowed_to:
-        return Asked(days[0], list(dict.fromkeys(parse_target(text).id for text in narrowed_to)))
-    return Asked(days[0], []) if days else Asked(None, list(dict.fromkeys(ids)))
+    if not days and not ids:
+        raise TargetError("name DATE, DATE and the ids of some of its papers, or the ids of papers outside any day")
+    return Asked(days[0] if days else None, list(dict.fromkeys(ids)))
 
 
 def day_of(text: str) -> date:

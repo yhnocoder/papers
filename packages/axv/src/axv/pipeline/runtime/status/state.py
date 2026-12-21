@@ -59,14 +59,30 @@ def found_runs(folder: Path, stages: Sequence[str]) -> list[Found]:
     return found
 
 
-def named_run(folder: Path, stages: Sequence[str], name: str) -> Found:
-    matching = [each for each in found_runs(folder, stages) if name in (each.run.name, f"{each.run.label}/{each.run.name}", each.run.full_name)]
+def named_run(folder: Path, stages: Sequence[str], name: str, directory: Path | None = None) -> Found:
+    if (found := run_in_folder(folder, stages, name, directory)) is not None:
+        return found
+    matching = [each for each in found_runs(folder, stages) if name.rstrip("/") in (each.run.name, f"{each.run.label}/{each.run.name}", each.run.full_name)]
     if not matching:
         searched = ", ".join(str(folder / stage / RESULTS) for stage in stages)
-        raise StatusError(f"no run named {name} is in {searched}; axv status lists the runs at work")
+        raise StatusError(f"no run named {name} is in {searched}, and no folder of that name holds a run")
     if len(matching) > 1:
         raise StatusError(f"{len(matching)} runs are named {name}; name one of them in full: {', '.join(each.run.full_name for each in matching)}")
     return matching[0]
+
+
+def run_in_folder(folder: Path, stages: Sequence[str], name: str, directory: Path | None) -> Found | None:
+    path = ((directory or Path.cwd()) / name).resolve()
+    if not (path / RUN).is_file():
+        return None
+    run = Run.of(path)
+    if run.folder.resolve() != folder.resolve() or run.stage not in stages:
+        where = ", ".join(str(folder / stage / RESULTS) for stage in stages)
+        raise StatusError(f"{path} holds a run, but not one in {where}")
+    described = json_of(path / RUN)
+    if not isinstance(described, dict) or "steps" not in described:
+        raise StatusError(f"{path / RUN} does not describe a run")
+    return Found(Run.at(folder, run.stage, run.label, run.name), cast("dict[str, Any]", described))
 
 
 def since(moment: str, now: datetime) -> float:

@@ -16,6 +16,7 @@ from axv.common.environment import Environment
 from axv.common.web import Reply
 
 NOW = datetime(2026, 12, 14, 9, 30, tzinfo=UTC)
+COMMITTED = {"commit": "c80f14ee0ea594493d9426a59e4c78db4ac1b369", "dirty": False}
 COLORS = re.compile(r"\x1b\[[0-9;]*m")
 
 
@@ -47,8 +48,10 @@ def no_pause(_seconds: float) -> None:
     return None
 
 
-def environment(folder: Path, home: Path, *, site: Site | None = None, programs: Path | None = None, stdin: str = "", **given) -> Environment:
-    variables = {"PATH": str(programs)} if programs is not None else {}
+def environment(  # noqa: PLR0913
+    folder: Path, home: Path, *, site: Site | None = None, programs: Path | None = None, stdin: str = "", variables=None, **given
+) -> Environment:
+    variables = ({"PATH": str(programs)} if programs is not None else {}) | (variables or {})
     closed = {
         "variables": variables,
         "stdin": io.StringIO(stdin),
@@ -57,6 +60,7 @@ def environment(folder: Path, home: Path, *, site: Site | None = None, programs:
         "now": lambda: NOW,
         "pause": no_pause,
         "fetch": no_fetch if site is None else site.fetch,
+        "code": lambda: COMMITTED,
     }
     return Environment(directory=folder, home=home, **closed | given)
 

@@ -212,11 +212,9 @@ class Translator:
             "title": paper["title"],
             "version": paper["version"],
             "translated": verdict.translated,
-            "pdf": None if kept is None else recorded(kept, self.part.folder),
             "reason": verdict.reason,
             "pages": snapshot.pages if verdict.translated else None,
             "mode": snapshot.mode,
-            "workdir": recorded(self.part.work / CHUNKS / paper["id"], self.part.folder),
             "usage": spent(snapshot),
         }
         with self.lock, (self.part.result / TRANSLATIONS).open("a", encoding="utf-8") as rows:

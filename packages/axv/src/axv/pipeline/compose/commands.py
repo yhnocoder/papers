@@ -1,68 +1,88 @@
 import argparse
 import shutil
 import tempfile
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
 
-from axv.common.config import VARIABLE
 from axv.common.environment import Environment
+from axv.common.errors import UsageError
+from axv.common.exits import EXIT_CODES_HELP
+from axv.common.help import DescribedHelpFormatter, filled
 from axv.papers.config import cache_folder
-from axv.papers.target import TargetError
+from axv.papers.figures import figures_in, obtained_figures
 from axv.pipeline.compose import STAGE
 from axv.pipeline.compose.assembly import EDITION, Caches, Composed, assembler, described
-from axv.pipeline.compose.day import Day, day_of
+from axv.pipeline.compose.day import Day, DayRuns, Translated, day_of
 from axv.pipeline.compose.feedback import current_tiers, last_seq, source_of
 from axv.pipeline.compose.plan import ABSTRACTS_FILE, GUIDED, GUIDES_FILE, PLAN_FILE, TERMS_FILE, glossary_terms, plan_of, previous_of, work_of
-from axv.pipeline.compose.step import CHUNK_SIZE, FEEDBACK, ComposeError
+from axv.pipeline.compose.step import CHUNK_SIZE, FEEDBACK, day_runs
 from axv.pipeline.reading.step import GLOSSARY, GLOSSARY_FILE
 from axv.pipeline.runtime.agents.chunks import kept_skill
 from axv.pipeline.runtime.agents.judge import Agent, find_agentrun, guideline_problems, install_python
 from axv.pipeline.runtime.agents.lock import locked
 from axv.pipeline.runtime.agents.skills import SKILLS, copied_skill, keep_skill
-from axv.pipeline.runtime.asked import Asked
-from axv.pipeline.runtime.asked import day_of as parsed_day
 from axv.pipeline.runtime.command import (
-    EXIT_USAGE,
     Judged,
     Request,
     RunCommandError,
+    Scope,
     announce,
+    based_on,
+    cached_file,
+    common_options,
+    dry_run,
+    given_of,
     given_path,
     judge_step,
+    kept_choices,
+    kept_steps,
     now,
-    positive,
     read_described,
+    request_of,
+    resumed_of,
+    scope_text,
     sha256_of,
-    source_origin,
     sum_up,
     write_described,
 )
-from axv.pipeline.runtime.config import Settings, read_settings
+from axv.pipeline.runtime.config import Settings
+from axv.pipeline.runtime.phrases import counted
+from axv.pipeline.runtime.publishing import published_at_end
+from axv.pipeline.runtime.results import CODE, FROM, INPUTS
 from axv.pipeline.runtime.runs import (
-    RUN,
     Run,
     json_text,
+    jsonl_text,
     new_run,
     read_json,
     read_jsonl,
     recorded,
+    referenced,
     removed_unless_whole,
+    section,
     write_whole,
 )
-from axv.pipeline.runtime.step import Flow, Given, Step
+from axv.pipeline.runtime.step import Flow, Step
 from axv.pipeline.runtime.summary import SUMMARY
+from axv.pipeline.translate.step import pdf_key
+from axv.pipeline.versions import VERSION
 
 BORROWED = (SKILLS / "reading" / "note.py",)
+DESCRIPTION = "Write the guides of the day, merge the new terms into the glossary, translate the Related abstracts, and put the edition together."
+FORMS = """\
+  DATE           the whole day: the current results of Abstract, Main text,
+                 Curate, Reading and Translate of DATE; Compose takes no ids
+                 and no papers outside any day
+"""
 EPILOG = f"""\
 what it does:
-  For DATE, it reads the latest run whose Curate step judged every paper (or
-  the run --from names), the Recall runs that run went on from, every Reading
-  and Translate run of DATE, and the feedback of the reader. A paper's tier
-  is the last tier its feedback gives, or else the tier of the pipeline.
+  It reads the current results of the day and the feedback of the reader. A
+  paper's tier is the last tier its feedback gives, or else the tier of the
+  pipeline.
 
   The guide of each of Featured, Interested and Related is written again
   only when its papers differ from the papers of the guide an earlier
@@ -86,6 +106,7 @@ where the results go:
   Chinese abstracts, and {GLOSSARY_FILE} the glossary after the merge, which
   also replaces the glossary the run read. {EDITION}/ of the run is the edition,
   laid out as editions/DATE/ will be in the bucket.
+
 """
 
 
@@ -93,20 +114,19 @@ def configure(commands: Any, flow: Flow) -> None:  # noqa: ANN401
     step = flow.commands[STAGE][0]
     parser = commands.add_parser(
         STAGE,
-        help="after reading and translate: write the guides of the day and put its edition together",
-        description="Write the guides of the day, merge the new terms into the glossary, translate the Related abstracts, and put the edition together.",
-        epilog=EPILOG,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+        help="write the guides and put the edition together",
+        description=filled(
+            "Write the guides of the day, merge the new terms into the glossary, translate the Related abstracts, and put the edition together."
+        ),
+        epilog=scope_text(FORMS, f"Each run keeps in {INPUTS} the result of each\n  stage it read.\n") + "\n" + EPILOG + EXIT_CODES_HELP,
+        formatter_class=DescribedHelpFormatter,
     )
-    parser.add_argument(
-        "--config", type=Path, metavar="PATH", help=f"the config file; otherwise ${VARIABLE}, then the nearest axv.toml upward, then ~/.config/axv.toml"
-    )
-    parser.add_argument("date", metavar="DATE", help="the day of a batch, written YYYY-MM-DD or YYYYMMDD")
-    parser.add_argument(
-        "--from",
-        dest="source_run",
-        metavar="RUN",
-        help="the run whose Curate step gives the tiers: curate/LABEL/RUN, LABEL/RUN or RUN alone when no other run has that name, or the folder of the run",
+    common_options(
+        parser,
+        STAGE,
+        agents=True,
+        publish="; the edition goes to editions/DATE/ and the merged glossary to the bucket",
+        scope=Scope("DATE", "the day to put together"),
     )
     parser.add_argument("--rewrite", nargs="+", choices=GUIDED, default=[], metavar="TIER", help=f"write these guides again: {', '.join(GUIDED)}")
     for skill in step.skills:
@@ -119,18 +139,14 @@ def configure(commands: Any, flow: Flow) -> None:  # noqa: ANN401
     for each in step.files:
         default = f", then ~/.cache/axv/{each.cached}" if each.cached else ""
         parser.add_argument(f"--{each.name}", type=Path, metavar="FILE", help=f"{each.help}; otherwise {each.name} in [{STAGE}] of the config{default}")
-    parser.add_argument("--resume", metavar="RUN", help="go on with this earlier run of DATE, named as when it started")
-    parser.add_argument("--concurrency", type=positive, metavar="N", help="the agents at work at once; otherwise concurrency in [pipeline] of the config")
     parser.set_defaults(run=partial(run_compose, flow, step))
 
 
-def asked_day(text: str) -> Asked:
-    return Asked(parsed_day(text), [])
-
-
-def chosen_of(step: Step, options: argparse.Namespace, settings: Settings, environment: Environment) -> dict[str, Any]:
+def chosen_of(request: Request, step: Step) -> dict[str, Any]:
+    options, settings, environment = request.options, request.settings, request.environment
     configured = settings.steps[step.name]
     glossary = given_path(environment, options.glossary) or configured.files[GLOSSARY]
+    cached_file(request, glossary, next(each for each in step.files if each.name == GLOSSARY))
     feedback = given_path(environment, options.feedback) or configured.files[FEEDBACK]
     if missing := [str(path) for path in (glossary, feedback) if path is not None and not path.is_file()]:
         raise RunCommandError(f"no such file: {', '.join(missing)}")
@@ -154,6 +170,22 @@ def keep_skills(part: Run, step: Step, chosen: dict[str, Any]) -> None:
 
 
 RENDERINGS = "renderings"
+
+
+def held_elsewhere(settings: Settings) -> Callable[[Translated], bool]:
+    def held(translated: Translated) -> bool:
+        return settings.remote is not None and settings.remote.translations.has(pdf_key({"id": translated.paper, VERSION: translated.version}))
+
+    return held
+
+
+def obtain_note_figures(day: Day, tiers: Mapping[str, str], config: Path | None, environment: Environment) -> None:
+    shown = [noted for noted in day.notes.values() if tiers.get(noted.paper) == noted.tier]
+    figures = [figure for noted in shown for figure in figures_in(noted.path.read_text(encoding="utf-8"), str(noted.path))]
+    _obtained, missed = obtained_figures(figures, config, environment)
+    if missed:
+        reasons = ", ".join(f"{url} ({why})" for url, why in missed.items())
+        environment.stderr.write(f"Could not obtain {counted(len(missed), 'figure')} the notes show: {reasons}\n")
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,13 +220,29 @@ class Opened:
     feedback_seq: int
 
 
-def started(request: Request, step: Step, asked: Asked) -> Opened:
-    options, settings, environment = request.options, request.settings, request.environment
-    origin = source_origin(request, step)
-    if origin is None or asked.day is None:
-        raise ComposeError("Compose puts together the day of a run whose Curate step judged every paper, and none was found")
-    day = day_of(origin, asked.day.isoformat())
-    chosen = chosen_of(step, options, settings, environment)
+def inputs_of(request: Request, runs: DayRuns) -> list[dict[str, Any]]:
+    results, steps = request.results, request.flow.steps
+    return [{"step": name, FROM: {name: results.reference(run, steps[name])}} for name, run in runs.named().items() if run is not None]
+
+
+def runs_read(run: Run) -> DayRuns:
+    held = {row["step"]: referenced(section(row, FROM)[row["step"]]["run"], run.folder) for row in read_jsonl(run.part(STAGE).result / INPUTS)}
+    return DayRuns(
+        abstract=held["abstract"],
+        main_text=held["main-text"],
+        curate=held["curate"],
+        reading=held.get("reading"),
+        translate=held.get("translate"),
+    )
+
+
+def started(request: Request, step: Step) -> Opened:
+    options, settings, environment, asked = request.options, request.settings, request.environment, request.asked
+    runs = day_runs(given_of(request))
+    date = str(asked.day)
+    base = based_on(request, step)
+    day = replace(day_of(date, runs), elsewhere=held_elsewhere(settings))
+    chosen = chosen_of(request, step)
     feedback = source_of(Path(chosen[FEEDBACK]) if chosen[FEEDBACK] else None).read()
     tiers = current_tiers({paper["id"]: day.pipeline_tier(paper["id"]) for paper in day.papers}, feedback)
     glossary = glossary_terms(Path(chosen[GLOSSARY]))
@@ -206,39 +254,41 @@ def started(request: Request, step: Step, asked: Asked) -> Opened:
     with removed_unless_whole(run):
         run.work.mkdir(parents=True)
         keep_skills(part, step, chosen)
-        described = {**asked.source, "steps": [step.name], "extra": None}
-        described |= {"started_at": began.isoformat(timespec="seconds"), "papers": len(day.papers), "from": str(origin), step.name: chosen}
+        described = {**asked.source, "steps": [step.name], "extra": options.extra, "started_at": began.isoformat(timespec="seconds"), CODE: environment.code()}
+        described |= {"papers": len(day.papers)}
+        described[step.name] = kept_choices(step, chosen) | base
         write_described(run, described, [step])
         held = {**plan.as_json(), "tiers": tiers, "feedback_seq": last_seq(feedback), "glossary": glossary}
         (part.result / PLAN_FILE).write_text(json_text(held), encoding="utf-8")
-        step.prepare(part, work_of(day, plan), chosen, Given(asked, options.config, environment, origin))
+        step.prepare(part, work_of(day, plan), chosen, given_of(request))
+        (part.result / INPUTS).write_text(jsonl_text(inputs_of(request, runs)), encoding="utf-8")
     return Opened(run, described, day, tiers, last_seq(feedback))
 
 
-def resumed(request: Request, step: Step, asked: Asked) -> Opened:
+def resumed(request: Request, step: Step) -> Opened:
     options, settings = request.options, request.settings
-    kept_options = ("source_run", "rewrite", *(skill.model_key for skill in step.skills), *(each.name for each in step.files))
+    kept_options = ("rewrite", *(skill.model_key for skill in step.skills), *(each.name for each in step.files))
     if kept := [name for name in kept_options if getattr(options, name)]:
-        raise RunCommandError(f"a resumed run keeps what it was started with, so leave out {', '.join('--' + name.replace('_', '-') for name in kept)}")
-    run = Run.at(settings.folder, STAGE, asked.label, options.resume.removeprefix(f"{STAGE}/").removeprefix(f"{asked.label}/"))
-    if not (run.result / RUN).is_file() or not run.work.is_dir():
-        raise RunCommandError(f"no run named {options.resume} is in {run.result.parent}")
+        raise UsageError(f"a resumed run keeps what it was started with, so leave out {', '.join('--' + name.replace('_', '-') for name in kept)}")
+    run = resumed_of(request)
+    kept_steps(request, run)
     described = read_described(run, [step])
     held = read_json(run.part(step.name).result / PLAN_FILE)
     announce(run, "Going on with", request.environment)
-    return Opened(run, described, day_of(Path(described["from"]), described["date"]), held["tiers"], held["feedback_seq"])
+    day = replace(day_of(described["date"], runs_read(run)), elsewhere=held_elsewhere(settings))
+    return Opened(run, described, day, held["tiers"], held["feedback_seq"])
 
 
 def run_compose(flow: Flow, step: Step, options: argparse.Namespace, environment: Environment) -> int:
-    try:
-        asked = asked_day(options.date)
-    except TargetError as error:
-        environment.stderr.write(f"axv: {error}\n")
-        return EXIT_USAGE
-    settings = read_settings(options.config, environment, flow)
-    request = Request(flow, [step], options, asked, settings, environment)
+    request = request_of(flow, [step], options, environment)
+    if request.asked.day is None or request.asked.ids:
+        raise UsageError("Compose puts a whole day together: name DATE alone")
+    if options.dry_run:
+        chosen_of(request, step)
+        return dry_run(request)
+    settings = request.settings
     executable = find_agentrun(environment.variables)
-    opened = resumed(request, step, asked) if options.resume else started(request, step, asked)
+    opened = resumed(request, step) if request.resumed is not None else started(request, step)
     run, day, part = opened.run, opened.day, opened.run.part(step.name)
     chosen = opened.described[step.name]
     caches = Caches(cache_folder(None, options.config, environment), environment.cache / RENDERINGS)
@@ -249,13 +299,18 @@ def run_compose(flow: Flow, step: Step, options: argparse.Namespace, environment
             python = install_python(Path(scratch) / "bin")
             timeout = settings.steps[step.name].timeout
             agents = {
-                skill.name: Agent(executable, chosen[skill.model_key], None, timeout, python, copied_skill(STAGE), subagents=False) for skill in step.skills
+                skill.name: Agent(executable, chosen[skill.model_key], opened.described.get("extra"), timeout, python, copied_skill(STAGE), subagents=False)
+                for skill in step.skills
             }
             report, judged.signal = judge_step(step, part, environment, agents, options.concurrency or settings.concurrency)
         judged.reports[step.name] = report
         if (part.result / GLOSSARY_FILE).is_file():
             write_whole(Path(chosen[GLOSSARY]), (part.result / GLOSSARY_FILE).read_text(encoding="utf-8"))
         if report["complete"]:
+            obtain_note_figures(day, opened.tiers, options.config, environment)
             report["statistics"]["edition"] = put_together(day, part, run, assembling, now(environment))
             write_whole(part.result / SUMMARY, json_text(report))
-        return sum_up(flow, judged, [step], environment, None)
+        code = sum_up(flow, judged, [step], environment, None)
+        if options.publish:
+            published_at_end(request, run, [step])
+        return code

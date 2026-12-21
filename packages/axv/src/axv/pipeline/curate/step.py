@@ -1,26 +1,27 @@
 import shutil
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 from rich.console import RenderableType
 from rich.text import Text
 
-from axv.catalog.lookup import catalog_papers_at
+from axv.catalog.lookup import catalog_papers, catalog_papers_at
 from axv.common.errors import AxvError
 from axv.pipeline.curate import STAGE
-from axv.pipeline.recall import abstract, main_text
-from axv.pipeline.recall.texts import APPENDIX_FILE, BODY_FILE, LIST, TEXTS, file_lines, text_folder
-from axv.pipeline.runtime.agents.chunks import CHUNKS, chunk_skills, grouped_by, write_named_chunks
+from axv.pipeline.recall import main_text
+from axv.pipeline.recall.texts import APPENDIX_FILE, BODY_FILE, LIST, TEXTS, file_lines, kept_texts, text_digests
+from axv.pipeline.runtime.agents.chunks import chunk_skills, grouped_by, write_named_chunks
 from axv.pipeline.runtime.expectations import Outcome
 from axv.pipeline.runtime.phrases import counted
-from axv.pipeline.runtime.runs import RUN, Run, jsonl_text, located, read_json, read_jsonl, recorded
+from axv.pipeline.runtime.results import rows_carried
+from axv.pipeline.runtime.runs import Run, jsonl_text, read_jsonl, recorded
 from axv.pipeline.runtime.status.tables import counts_table, papers_summed_up
 from axv.pipeline.runtime.step import Given, Papers, Size, Skill, Step, Taken
 from axv.pipeline.runtime.summary import JUDGMENTS
-from axv.pipeline.tiers import FEATURED_TIER, LABELS, TIERS
+from axv.pipeline.tiers import FEATURED_TIER, INTERESTED, LABELS, TIERS
 from axv.pipeline.versions import VERSION, recorded_versions
 from axv.skills.checking import PAPERS
 
@@ -36,18 +37,12 @@ class CurateError(AxvError):
     pass
 
 
-@dataclass(frozen=True, slots=True)
-class Entering:
-    papers: Papers
-    filtered_by_abstract: dict[str, str]
-
-
 def judged_rows(source: Run) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
     reached = {paper["id"]: paper for paper in read_jsonl(source.result / PAPERS)}
     rows = {row["id"]: row for row in read_jsonl(source.result / JUDGMENTS)}
     if any("tier" not in row for row in rows.values()):
-        raise CurateError(f"the Main text step of {source.result.parent} judged before it gave tiers; judge the papers again with axv recall main-text")
-    recorded_versions(reached.values(), "Main text", source.result.parent, "axv recall main-text")
+        raise CurateError(f"the Main text step of {source.result.parent} judged before it gave tiers; judge the papers again with axv recall")
+    recorded_versions(reached.values(), "Main text", source.result.parent, "axv recall --step main-text")
     return reached, rows
 
 
@@ -56,56 +51,39 @@ def entering(source: Run) -> Papers:
     return carried(rows.values(), reached)
 
 
-def chosen_papers(origin: Path, ids: Sequence[str]) -> Entering:
-    source = Run.of(origin).part(main_text.NAME)
-    if not ids:
-        return Entering(entering(source), {})
-    reached, rows = judged_rows(source)
-    unjudged = [paper for paper in ids if paper not in rows]
-    let_through = abstract_rows(origin)
-    filtered = {
-        paper: let_through[paper]["reason"]
-        for paper in unjudged
-        if paper not in reached and paper in let_through and not abstract.enters_main_text(let_through[paper])
+def as_candidate(paper: Mapping[str, Any]) -> dict[str, Any]:
+    return dict.fromkeys(CARRIED) | {
+        "id": paper["id"],
+        "title": paper["title"],
+        VERSION: paper[VERSION],
+        "tier": INTERESTED,
+        main_text.CANDIDATE: True,
+        "directions": [],
     }
-    if missing := [paper for paper in unjudged if paper not in filtered]:
-        reasons = "; ".join(unjudged_because(paper, reached, let_through) for paper in missing)
-        raise CurateError(f"the Main text step of {origin} did not judge {len(missing)} of the papers asked: {reasons}")
-    if not (left := [paper for paper in ids if paper in rows]):
-        raise CurateError(f"Abstract filtered out every paper asked ({', '.join(filtered)}), so nothing is left to curate")
-    return Entering(carried([rows[paper] for paper in left], reached), filtered)
 
 
 def take(given: Given) -> Taken:
-    if given.origin is None:
-        raise CurateError("Curate goes on from a run whose Main text step judged every paper, and none was found")
-    chosen = chosen_papers(given.origin, given.asked.ids)
-    if chosen.filtered_by_abstract:
-        skipped = ", ".join(f"{paper} ({reason})" for paper, reason in chosen.filtered_by_abstract.items())
-        given.environment.stderr.write(f"Skipped, because Abstract filtered them out and so they are not in scope: {skipped}\n")
-    return Taken(chosen.papers)
+    asked = given.asked
+    if asked.day is None:
+        found = catalog_papers(asked.ids, given.config, given.environment)
+        return Taken([as_candidate(found[paper]) for paper in asked.ids])
+    origin = given.upstream(main_text.STEP)
+    reached, rows = judged_rows(Run.of(origin).part(main_text.NAME))
+    taken_from = {main_text.NAME: origin}
+    if not asked.ids:
+        return Taken(carried(rows.values(), reached), taken_from=taken_from)
+    if refused := [paper for paper in asked.ids if paper not in rows or not main_text.enters_curate(rows[paper])]:
+        day = asked.day.isoformat()
+        why = "; ".join(f"{paper} was not judged by it" if paper not in rows else f"it put {paper} in {LABELS[rows[paper]['tier']]}" for paper in refused)
+        raise CurateError(
+            f"Curate judges the papers Main text puts in Interested, and Main text of {day} ({Run.of(origin).full_name}) did not for every paper named: {why};"
+            f" judge them again first with axv recall {day} {' '.join(refused)}"
+        )
+    return Taken(carried([rows[paper] for paper in asked.ids], reached), taken_from=taken_from)
 
 
 def carried(rows: Iterable[dict[str, Any]], reached: Mapping[str, dict[str, Any]]) -> Papers:
     return [{name: (row | reached[row["id"]]).get(name) for name in CARRIED} for row in rows]
-
-
-def abstract_rows(origin: Path) -> dict[str, Mapping[str, Any]]:
-    went_on_from = read_json(origin / RUN).get("from")
-    for run in (origin, *([located(went_on_from, Run.of(origin).folder)] if went_on_from else [])):
-        if (path := run / abstract.NAME / JUDGMENTS).is_file():
-            return {row["id"]: row for row in read_jsonl(path)}
-    return {}
-
-
-def unjudged_because(paper: str, reached: Mapping[str, Mapping[str, Any]], let_through: Mapping[str, Mapping[str, Any]]) -> str:
-    if paper in reached and reached[paper]["missing"]:
-        return f"{paper} had no main text ({reached[paper]['missing']})"
-    if paper in reached:
-        return f"{paper} reached Main text but has no judgment"
-    if paper in let_through:
-        return f"{paper} was let through by Abstract but never reached Main text"
-    return f"{paper} is not among the papers of this run"
 
 
 def skill_groups(papers: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
@@ -114,8 +92,8 @@ def skill_groups(papers: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[
     return {skill: group for skill, group in groups.items() if group}
 
 
-def read_from(source: Run, paper: Mapping[str, Any]) -> Path:
-    return text_folder(source, paper["chunk"], paper["id"])
+def texts_of(part: Run) -> Path:
+    return part.work / TEXTS
 
 
 def read_listing(papers: Sequence[Mapping[str, Any]], folder: Path) -> str:
@@ -143,39 +121,52 @@ def own_file_lines(paper: Mapping[str, Any], folder: Path) -> list[str]:
 
 
 def prepare(part: Run, papers: Papers, chosen: Mapping[str, Any], given: Given) -> None:
-    if given.origin is None:
-        raise CurateError("Curate reads the main texts of a run whose Main text step judged every paper, and none was given")
-    source = Run.of(given.origin).part(main_text.NAME)
+    texts = texts_of(part)
+    read = Run.of(given.taken_from[main_text.NAME]).part(main_text.NAME) if main_text.NAME in given.taken_from else None
+    obtained = kept_texts(texts, [paper for group in skill_groups(papers).values() for paper in group], given.config, given.environment, read)
+    papers = [paper | {"from_pdf": obtained[paper["id"]]} if paper["id"] in obtained else paper for paper in papers]
     groups = skill_groups(papers)
-    if gone := [paper["id"] for group in groups.values() for paper in group if not read_from(source, paper).is_dir()]:
-        raise CurateError(
-            f"the main texts that Main text read are gone from {source.work / CHUNKS}: {', '.join(gone)}; judge them again with axv recall main-text"
-        )
     if PICK in groups:
         found = catalog_papers_at({paper["id"]: paper[VERSION] for paper in groups[PICK]}, given.config, given.environment)
-        groups[PICK] = [{**paper, "abstract": found[paper["id"]]["abstract"]} for paper in groups[PICK]]
+        abstracts = {paper: row["abstract"] for paper, row in found.items()}
+        papers = [paper | {"abstract_sha256": sha256(abstracts[paper["id"]].encode()).hexdigest()} if paper["id"] in abstracts else paper for paper in papers]
+        groups = skill_groups(papers)
+        groups[PICK] = [{**paper, "abstract": abstracts[paper["id"]]} for paper in groups[PICK]]
     listings = {REVIEW: read_listing, PICK: pick_listing}
-    chunks = named_chunks(groups, source, chosen)
+    chunks = named_chunks(groups, texts, chosen)
 
     def write(folder: Path, group: Sequence[Mapping[str, Any]]) -> None:
         (folder / PAPERS).write_text(jsonl_text({name: paper[name] for name in CHUNK_FIELDS} for paper in group), encoding="utf-8")
         for paper in group:
-            shutil.copytree(read_from(source, paper), folder / TEXTS / paper["id"])
+            shutil.copytree(texts / paper["id"], folder / TEXTS / paper["id"])
         (folder / LIST).write_text(listings[chunks[folder.name][0]](group, folder), encoding="utf-8")
 
     write_named_chunks(part, papers, chunks, write)
 
 
-def body_length(source: Run, paper: Mapping[str, Any]) -> int:
-    return len((read_from(source, paper) / BODY_FILE).read_text(encoding="utf-8"))
+def digests(part: Run) -> dict[str, dict[str, str]]:
+    found = text_digests(part)
+    for row in read_jsonl(part.result / PAPERS):
+        if row.get("abstract_sha256"):
+            found.setdefault(row["id"], {})["abstract_sha256"] = row["abstract_sha256"]
+    return found
+
+
+def inputs(paper: Mapping[str, Any]) -> dict[str, Any]:
+    picked = main_text.enters_curate(paper) and not main_text.candidate(paper)
+    return {name: paper.get(name) for name in ("id", VERSION, "tier", main_text.CANDIDATE, *(("summary", "why", "reason") if picked else ()))}
+
+
+def body_length(texts: Path, paper: Mapping[str, Any]) -> int:
+    return len((texts / paper["id"] / BODY_FILE).read_text(encoding="utf-8"))
 
 
 def named_chunks(
-    groups: Mapping[str, Sequence[Mapping[str, Any]]], source: Run, sizes: Mapping[str, Any]
+    groups: Mapping[str, Sequence[Mapping[str, Any]]], texts: Path, sizes: Mapping[str, Any]
 ) -> dict[str, tuple[str, Sequence[Mapping[str, Any]]]]:
     named: dict[str, tuple[str, Sequence[Mapping[str, Any]]]] = {}
     for skill, group in groups.items():
-        parts = grouped_by(group, lambda paper: body_length(source, paper), sizes["chunk_size"], sizes["chunk_chars"]) if skill == REVIEW else [group]
+        parts = grouped_by(group, lambda paper: body_length(texts, paper), sizes["chunk_size"], sizes["chunk_chars"]) if skill == REVIEW else [group]
         named |= {skill: (skill, parts[0])} if len(parts) == 1 else {f"{skill}-{number}": (skill, part) for number, part in enumerate(parts, 1)}
     return named
 
@@ -276,15 +267,18 @@ STEP = Step(
     timeout=3600,
     model="opus",
     source=main_text.STEP,
-    named_papers_need_source=True,
     expected=TIERS,
     preparing="Copying the main texts and writing the chunks",
     counts=frozenset(statistics([], [], [], {})["counts"]),
     take=take,
     entering=entering,
+    inputs=inputs,
+    digests=digests,
+    carry=rows_carried(PAPERS, JUDGMENTS, TIERED),
     prepare=prepare,
     sum_up=sum_up,
     outcomes=outcomes,
     shown=shown,
     ended=ended,
+    results=(PAPERS, JUDGMENTS, TIERED),
 )

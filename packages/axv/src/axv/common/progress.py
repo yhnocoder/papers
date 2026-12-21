@@ -41,6 +41,24 @@ def progress_bar(stream: TextIO, label: str) -> Generator[Report]:
         yield report
 
 
+@contextmanager
+def count_bar(stream: TextIO, label: str) -> Generator[Report]:
+    console = Console(file=stream)
+    if not console.is_terminal:
+        stream.write(label + "\n")
+        stream.flush()
+        yield lambda _done, _total: None
+        return
+    columns = (TextColumn("{task.description}"), BarColumn(), MofNCompleteColumn(), TimeElapsedColumn())
+    with Progress(*columns, console=console, transient=True) as progress:
+        task = progress.add_task(label, total=None)
+
+        def report(done: int, total: int) -> None:
+            progress.update(task, completed=done, total=total)
+
+        yield report
+
+
 def running_total(report: Report, total: int) -> Callable[[int], None]:
     done = 0
 

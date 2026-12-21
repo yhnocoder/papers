@@ -4,7 +4,7 @@
 # core directions would lift them to Interested. FAIR-Calib and Less is MoE are core and done solidly, so they must stay
 # `related+`; they come back `out` only if the scope check starts weighing how solid the work is. FAIR-Calib is borderline,
 # so it alone flipping is not a signal.
-# Papers of 2026-06-04; verdicts from an independent close reading, accepted by the user on 2026-12-15; the user moved
+# Papers of 2026-06-05; verdicts from an independent close reading, accepted by the user on 2026-12-15; the user moved
 # Less is MoE from `related` to `related+` on 2026-12-17.
 
 2606.06547 related+ # FAIR-Calib: Frontier-Aware Instability-Reweighted Calibration for Post-Training Quantization of Diffusion Large Language Models

@@ -20,8 +20,14 @@ CANNOT_RUN = "cannot_run"
 FINISHED = "finished"
 UNFINISHED = "unfinished"
 FIXES = {
-    CANNOT_START: "This is about the machine, not the papers: agentrun itself could not be started. Fix what the message names, then go on with --resume {run}",
-    REJECTED: "This is about the machine, not the papers: agentrun refused to start the agents. Fix what its message names, then go on with --resume {run}",
+    CANNOT_START: (
+        "This is about the machine, not the papers: agentrun itself could not be started."
+        " Fix what the message names, then go on with axv {stage} --resume {run}"
+    ),
+    REJECTED: (
+        "This is about the machine, not the papers: agentrun refused to start the agents."
+        " Fix what its message names, then go on with axv {stage} --resume {run}"
+    ),
     UNKNOWN_MODEL: "The model {model} is not available to the agents. A run keeps its model, so start a new run with another --model or model in the config",
 }
 
@@ -76,10 +82,10 @@ def cannot_run_part(history: Mapping[str, Sequence[Attempt]], invocation: int, r
         return {}
     first = min(blocked, key=lambda each: each.started_at)
     model = " or ".join(dict.fromkeys(models.values()))
-    return {"blocker": first.blocker, "detail": first.detail, "fix": FIXES[first.blocker].format(run=run, model=model)}
+    return {"blocker": first.blocker, "detail": first.detail, "fix": FIXES[first.blocker].format(run=run, stage=run.split("/", maxsplit=1)[0], model=model)}
 
 
-def unfinished_text(summary: Mapping[str, Any], titles: Mapping[str, str], folder: Path) -> str:
+def unfinished_text(summary: Mapping[str, Any], titles: Mapping[str, str], folder: Path, full_name: str) -> str:
     step = next(step for step in summary["steps"] if summary[step]["ended"] != FINISHED)
     part = summary[step]
     states: dict[str, str] = part["states"]
@@ -108,7 +114,7 @@ def unfinished_text(summary: Mapping[str, Any], titles: Mapping[str, str], folde
     where = located(part["result"], folder) / SUMMARY
     lines.append(f"{len(unjudged)} of {counted(part['papers'], 'paper')} have no judgment; their ids are under unjudged_papers in {where}")
     if summary["ended"] != CANNOT_RUN:
-        lines.append(f"To go on with this run: the same command with --resume {summary['run']}")
+        lines.append(f"To go on with this run: axv {full_name.split('/', maxsplit=1)[0]} --resume {full_name}")
     return "\n".join(lines) + "\n"
 
 

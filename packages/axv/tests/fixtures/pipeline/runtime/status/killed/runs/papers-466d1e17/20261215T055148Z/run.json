@@ -11,18 +11,18 @@
  ],
  "model": "haiku",
  "extra": null,
- "taste": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/taste.md",
+ "taste": "/srv/papers/packages/axv/src/axv/skills/recall/taste.md",
  "taste_sha256": "e6ebc1c43b8d31021ab7e2977ccd4291360b3cc1985ab13d8938a3780946448e",
  "started_at": "2026-12-15T05:51:48+00:00",
  "papers": 4,
  "abstract": {
-  "instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/abstract/instructions.md",
+  "instructions": "/srv/papers/packages/axv/src/axv/skills/recall/abstract/instructions.md",
   "chunk_size": 3,
   "page_size": 20,
   "instructions_sha256": "adf7411a133b72547e813e6aeefd3e7ea15fd1bfbe5ea8da0891dd2d81332a22"
  },
  "main-text": {
-  "instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/main-text/instructions.md",
+  "instructions": "/srv/papers/packages/axv/src/axv/skills/recall/main-text/instructions.md",
   "chunk_size": 2,
   "chunk_chars": 420000,
   "instructions_sha256": "140f314b138f42d86948b2dde1f89e539ad62ce9a8f122d2cda24b527cd9b5b0"

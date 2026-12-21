@@ -1,0 +1,12 @@
+{
+ "date": "2026-12-11",
+ "steps": [
+  "translate"
+ ],
+ "started_at": "2026-12-18T11:43:04+00:00",
+ "papers": 1,
+ "translate": {
+  "timeout": 3600.0
+ },
+ "from": "/srv/papers/data/curate/runs/date-2026-12-11/20261217T031923Z-2"
+}

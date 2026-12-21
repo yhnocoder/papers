@@ -3,13 +3,13 @@ import re
 import shutil
 
 from support.edits import rows_changed, rows_in
-from support.recalling import FIXTURES, cached_at_catalog_version, ran_in, recall, text
+from support.recalling import cached_at_catalog_version, ran_in, recall, text
 from support.running import Terminal, plain
 from support.served import Arxiv
 from support.upstream import (
     CANDIDATE,
     CHOSEN,
-    FIRST_STEP,
+    DAY,
     INTERESTED,
     KEPT,
     KEPT_BY_REVIEW,
@@ -27,8 +27,12 @@ CURATE_TASTE = SKILLS / "curate" / "taste.md"
 RECALL_TASTE = SKILLS / "recall" / "taste.md"
 
 
-def curate(tmp_path, plan, *arguments, arxiv=None):
-    return recall(tmp_path, {f"curate/{role}": answers for role, answers in plan.items()}, *arguments, asked=[UNSURE, WANTED], command="curate", arxiv=arxiv)
+def curate(tmp_path, plan, *arguments, arxiv=None, asked=(DAY,)):
+    return recall(tmp_path, {f"curate/{role}": answers for role, answers in plan.items()}, *arguments, asked=asked, command="curate", arxiv=arxiv)
+
+
+def full_name(result):
+    return f"{result.parents[1].parent.name}/{result.parent.name}/{result.name}"
 
 
 def test_the_candidates_and_the_other_interested_papers_go_to_two_agents_at_once_with_the_main_texts_that_main_text_read(tmp_path):
@@ -39,7 +43,8 @@ def test_the_candidates_and_the_other_interested_papers_go_to_two_agents_at_once
     ran = curate(tmp_path, {"review": [text([PROMOTED])], "pick": [text([KEPT])]}, arxiv=arxiv)
     summary = json.loads(ran.stdout)
     work = tmp_path / summary["work"] / "curate" / "chunks"
-    assert (ran.code, arxiv.requests, tmp_path / summary["from"]) == (0, [], origin)
+    read_from = {row["from"]["main-text"]["run"] for row in rows_in(tmp_path / summary["result"] / "curate" / "inputs.jsonl")}
+    assert (ran.code, arxiv.requests, read_from) == (0, [], {full_name(origin)})
     assert sorted(call["chunk"] for call in ran.calls) == ["pick", "review"]
     files = {call["chunk"]: set(call["files"]) for call in ran.calls}
     assert {f"papers/{WANTED}/paper.md", f"papers/{WANTED}/appendix.md"} <= files["review"]
@@ -109,7 +114,7 @@ def test_a_paper_picked_from_interested_is_featured_and_expectations_compare_the
     counts = statistics["counts"]
     assert (counts["candidates"], counts["featured_by_review"], counts["looked_over"], counts["read_by_pick"], counts["featured_by_pick"]) == (1, 0, 1, 1, 1)
     assert [paper["id"] for paper in statistics["featured_papers"]] == [UNSURE]
-    shown = ran_in(tmp_path, "curate", UNSURE, WANTED, "--resume", summary["run"], stdout=Terminal()).stdout
+    shown = ran_in(tmp_path, "curate", DAY, "--resume", summary["run"], stdout=Terminal()).stdout
     flat = "".join(plain(shown).split())
     assert "FinaltiersFeatured1Interested1Related0Out0" in flat
     assert "Reviewed1Featuredcandidate:0Featured" in flat
@@ -124,13 +129,13 @@ def test_papers_whose_agent_failed_get_no_final_tier_until_the_run_goes_on(tmp_p
     assert ran.code == 3
     assert [row["id"] for row in rows_in(tmp_path / summary["curate"]["tiers"])] == [UNSURE]
     assert summary["curate"]["unjudged_papers"] == [WANTED]
-    assert f"--resume {summary['run']}" in ran.stderr
+    assert f"axv curate --resume curate/date-{DAY}/{summary['run']}\n" in ran.stderr
     ran = curate(tmp_path, {"review": [text([PROMOTED])]}, "--resume", summary["run"])
     assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, ["review"])
     assert {row["id"]: row["tier"] for row in rows_in(tmp_path / json.loads(ran.stdout)["curate"]["tiers"])} == {UNSURE: "interested", WANTED: "featured"}
 
 
-def test_a_main_text_step_whose_texts_are_gone_or_that_gave_no_tiers_is_refused_before_any_agent(tmp_path):
+def test_a_main_text_step_that_gave_no_tiers_is_refused_before_any_agent_and_texts_gone_from_its_work_are_obtained_again(tmp_path):
     main_text = judged_run_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
     judgments = main_text.result / "main-text" / "judgments.jsonl"
     tiered = judgments.read_text()
@@ -147,15 +152,16 @@ def test_a_main_text_step_whose_texts_are_gone_or_that_gave_no_tiers_is_refused_
     assert "judged before it gave tiers" in ran.stderr
     judgments.write_text(tiered)
     shutil.rmtree(main_text.work / "main-text" / "chunks")
-    ran = curate(tmp_path, {})
-    assert (ran.code, ran.calls) == (1, [])
-    assert "the main texts that Main text read are gone" in ran.stderr
+    arxiv = Arxiv()
+    ran = curate(tmp_path, {"review": [text([PROMOTED])], "pick": [text([KEPT])]}, arxiv=arxiv)
+    assert (ran.code, arxiv.requests) == (0, [])
+    assert sorted(call["chunk"] for call in ran.calls) == ["pick", "review"]
 
 
 def test_curate_without_a_finished_main_text_step_says_how_to_make_one(tmp_path):
     ran = curate(tmp_path, {})
     assert (ran.code, ran.calls) == (1, [])
-    assert f"has a Main text step that judged every paper; make one with axv recall run {UNSURE} {WANTED}" in ran.stderr
+    assert f"this machine holds no complete result of Main text of {DAY}; make one with axv recall {DAY}, or add --publish" in ran.stderr
 
 
 def test_a_day_with_nothing_interested_starts_no_agent_and_every_paper_keeps_the_tier_of_main_text(tmp_path):
@@ -169,7 +175,7 @@ def test_a_day_with_nothing_interested_starts_no_agent_and_every_paper_keeps_the
 
 def test_many_candidates_are_reviewed_in_several_chunks_at_once_and_each_keeps_the_review_rules(tmp_path):
     judged_through_main_text(tmp_path, [INTERESTED | {"featured_candidate": True}, CANDIDATE])
-    reviewed = {"review-1": [text([KEPT_BY_REVIEW | {"id": UNSURE}])], "review-2": [text([PROMOTED])]}
+    reviewed = {"review-1": [text([PROMOTED])], "review-2": [text([KEPT_BY_REVIEW | {"id": UNSURE}])]}
     ran = curate(tmp_path, reviewed, "--chunk-size", "1")
     summary = json.loads(ran.stdout)
     work = tmp_path / summary["work"] / "curate" / "chunks"
@@ -197,23 +203,35 @@ def test_only_interested_papers_enter_curate_even_when_an_earlier_main_text_mark
     assert summary["curate"]["statistics"]["counts"]["candidates"] == 0
 
 
-def test_papers_that_abstract_filtered_out_are_skipped_with_a_word_and_a_paper_without_a_main_text_is_refused_by_name(tmp_path):
-    day = {row["id"]: row for row in rows_in(FIXTURES / "batch-2026-06-04.judged.jsonl")}
-    without_text, filtered = "2606.05489", "2606.06201"
-    asked = [UNSURE, WANTED, without_text, filtered]
-    cached_at_catalog_version(tmp_path, UNSURE, WANTED)
-    plan = {
-        "abstract/01": [text([FIRST_STEP[UNSURE], FIRST_STEP[WANTED], FIRST_STEP[without_text], day[filtered]])],
-        "main-text/01": [text([INTERESTED, CANDIDATE])],
-    }
-    ran = recall(tmp_path, plan, asked=asked, command="run", arxiv=Arxiv().without(f"{without_text}v1"))
-    origin = str(tmp_path / json.loads(ran.stdout)["result"])
-    assert ran.code == 0
-    plan = {"curate/review": [text([PROMOTED])], "curate/pick": [text([KEPT])]}
-    ran = recall(tmp_path, plan, "--from", origin, asked=[UNSURE, WANTED, filtered], command="curate")
-    assert (ran.code, sorted(call["chunk"] for call in ran.calls)) == (0, ["pick", "review"])
-    assert f"Skipped, because Abstract filtered them out and so they are not in scope: {filtered} (field)" in ran.stderr
-    assert [row["id"] for row in rows_in(tmp_path / json.loads(ran.stdout)["curate"]["tiers"])] == [UNSURE, WANTED]
-    ran = recall(tmp_path, {}, "--from", origin, asked=asked, command="curate")
+def test_papers_of_a_day_that_main_text_did_not_put_in_interested_are_refused_with_the_command_that_judges_them_again(tmp_path):
+    related = {name: value for name, value in CANDIDATE.items() if name != "featured_candidate"} | {"tier": "related", "reason": None}
+    judged_through_main_text(tmp_path, [INTERESTED, related])
+    filtered, without_text = "2606.06201", "2606.05489"
+    ran = curate(tmp_path, {}, asked=(DAY, UNSURE, WANTED, filtered, without_text))
     assert (ran.code, ran.calls) == (1, [])
-    assert f"did not judge 1 of the papers asked: {without_text} had no main text (" in ran.stderr
+    assert f"it put {WANTED} in Related; {filtered} was not judged by it; {without_text} was not judged by it" in ran.stderr
+    assert ran.stderr.rstrip().endswith(f"judge them again first with axv recall {DAY} {WANTED} {filtered} {without_text}")
+    assert not (tmp_path / "curate").exists()
+
+
+def test_papers_of_a_day_named_are_judged_again_and_the_run_completes_the_current_result_of_the_day(tmp_path):
+    judged_through_main_text(tmp_path, [INTERESTED, CANDIDATE])
+    first = curate(tmp_path, {"review": [text([KEPT_BY_REVIEW])], "pick": [text([KEPT])]})
+    ran = curate(tmp_path, {"review": [text([PROMOTED])]}, asked=(DAY, WANTED))
+    summary = json.loads(ran.stdout)
+    result = tmp_path / summary["result"]
+    assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, ["review"])
+    assert json.loads((result / "run.json").read_text())["curate"]["base"] == f"curate/date-{DAY}/{json.loads(first.stdout)['run']}"
+    assert {row["id"]: row["tier"] for row in rows_in(result / "curate" / "tiers.jsonl")} == {UNSURE: "interested", WANTED: "featured"}
+    assert sorted(row["id"] for row in rows_in(result / "curate" / "inputs.jsonl")) == [UNSURE, WANTED]
+
+
+def test_papers_outside_any_day_are_each_reviewed_as_a_featured_candidate_from_the_main_text(tmp_path):
+    cached_at_catalog_version(tmp_path, UNSURE, WANTED)
+    ran = curate(tmp_path, {"review": [text([KEPT_BY_REVIEW | {"id": UNSURE}, PROMOTED])]}, asked=(UNSURE, WANTED))
+    summary = json.loads(ran.stdout)
+    work = tmp_path / summary["work"] / "curate" / "chunks"
+    assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, ["review"])
+    assert sorted(path.name for path in (work / "review" / "papers").iterdir()) == [UNSURE, WANTED]
+    assert {row["id"]: row["tier"] for row in rows_in(tmp_path / summary["curate"]["tiers"])} == {UNSURE: "interested", WANTED: "featured"}
+    assert summary["curate"]["statistics"]["counts"]["candidates"] == 2

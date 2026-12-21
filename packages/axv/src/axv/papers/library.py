@@ -3,12 +3,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from axv.common.buckets import configured_remote
 from axv.common.environment import Environment
 from axv.common.errors import AxvError
 from axv.common.pacing import pacing_of
 from axv.common.web import OK, Get, Reply, WebError
 from axv.papers.cache import Cache, Copy
 from axv.papers.config import cache_folder
+from axv.papers.shelf import Shelf
 from axv.papers.sources import EXPORT, Source
 from axv.papers.target import Versioned
 
@@ -36,13 +38,21 @@ class Obtained:
 
 
 class Library:
-    def __init__(self, cache: Cache, get: Get, sources: Sequence[Source]) -> None:
+    def __init__(self, cache: Cache, get: Get, sources: Sequence[Source], shelf: Shelf | None = None) -> None:
         self.cache = cache
         self.get = get
         self.sources = sources
+        self.shelf = shelf
 
     def obtain(self, paper: Versioned, *, refresh: bool) -> Obtained:
-        return (None if refresh else self.kept(paper)) or self.download(paper, refresh=refresh)
+        if refresh:
+            return self.download(paper, refresh=refresh)
+        return self.kept(paper) or self.shelved(paper) or self.download(paper, refresh=refresh)
+
+    def shelved(self, paper: Versioned) -> Obtained | None:
+        if self.shelf is None or not self.shelf.fetch(paper, self.cache.folder / paper.name):
+            return None
+        return self.kept(paper)
 
     def kept(self, paper: Versioned) -> Obtained | None:
         by_file = {source.file: source for source in self.sources}
@@ -89,4 +99,6 @@ class Library:
 
 def arxiv_library(folder: Path | None, config: Path | None, sources: Sequence[Source], environment: Environment) -> Library:
     cache = Cache(cache_folder(folder, config, environment))
-    return Library(cache, pacing_of(environment).paced(environment.fetch, EXPORT), sources)
+    remote = configured_remote(config, environment)
+    shelf = Shelf(remote.pool) if remote is not None and remote.ready else None
+    return Library(cache, pacing_of(environment).paced(environment.fetch, EXPORT), sources, shelf)

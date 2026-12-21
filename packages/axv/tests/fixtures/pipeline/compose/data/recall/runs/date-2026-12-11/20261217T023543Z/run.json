@@ -1,0 +1,20 @@
+{
+ "date": "2026-12-11",
+ "steps": [
+  "abstract",
+  "main-text"
+ ],
+ "model": "sonnet",
+ "extra": null,
+ "started_at": "2026-12-17T02:35:43+00:00",
+ "papers": 712,
+ "abstract": {
+  "chunk_size": 100,
+  "page_size": 20
+ },
+ "main-text": {
+  "chunk_size": 7,
+  "chunk_chars": 420000
+ },
+ "withdrawn": []
+}

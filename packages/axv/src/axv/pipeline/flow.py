@@ -7,9 +7,7 @@ from axv.pipeline.translate import step as translate
 
 FLOW = Flow(
     {
-        "recall run": (abstract.STEP, main_text.STEP),
-        "recall abstract": (abstract.STEP,),
-        "recall main-text": (main_text.STEP,),
+        "recall": (abstract.STEP, main_text.STEP),
         "curate": (curate.STEP,),
         "reading": (reading.STEP,),
         "translate": (translate.STEP,),

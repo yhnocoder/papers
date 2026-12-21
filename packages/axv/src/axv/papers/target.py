@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import TextIO
 from urllib.parse import urlsplit
 
-from axv.common.errors import AxvError
+from axv.common.errors import UsageError
 
 STDIN = "-"
 PAPER = re.compile(r"(?P<id>\d{2}(?P<month>\d{2})\.\d{4,5})(?:v(?P<version>[1-9]\d*))?")
@@ -16,7 +16,7 @@ ADDRESS_STARTS = ("http://", "https://")
 MONTHS = range(1, 13)
 
 
-class TargetError(AxvError):
+class TargetError(UsageError):
     pass
 
 

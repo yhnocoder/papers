@@ -1,5 +1,5 @@
 {
-  "workdir": "/Users/zach/.tongtu/papers/2611.34366v1",
+  "workdir": "/srv/tongtu/papers/2611.34366v1",
   "arxiv_id": "2611.34366",
   "version": 1,
   "running": false,
@@ -15,7 +15,7 @@
       "outputs_present": true,
       "message": "",
       "warnings": [],
-      "manifest": "/Users/zach/.tongtu/papers/2611.34366v1/build/manifests/fetch.json"
+      "manifest": "/srv/tongtu/papers/2611.34366v1/build/manifests/fetch.json"
     },
     {
       "name": "reconstruct",
@@ -31,7 +31,7 @@
       "outputs_present": true,
       "message": "",
       "warnings": [],
-      "manifest": "/Users/zach/.tongtu/papers/2611.34366v1/build/manifests/precompile.json"
+      "manifest": "/srv/tongtu/papers/2611.34366v1/build/manifests/precompile.json"
     },
     {
       "name": "mask",
@@ -39,7 +39,7 @@
       "outputs_present": true,
       "message": "",
       "warnings": [],
-      "manifest": "/Users/zach/.tongtu/papers/2611.34366v1/build/manifests/mask.json"
+      "manifest": "/srv/tongtu/papers/2611.34366v1/build/manifests/mask.json"
     },
     {
       "name": "translate",
@@ -47,7 +47,7 @@
       "outputs_present": true,
       "message": "",
       "warnings": [],
-      "manifest": "/Users/zach/.tongtu/papers/2611.34366v1/build/manifests/translate.json"
+      "manifest": "/srv/tongtu/papers/2611.34366v1/build/manifests/translate.json"
     },
     {
       "name": "compile",
@@ -55,13 +55,13 @@
       "outputs_present": true,
       "message": "",
       "warnings": [],
-      "manifest": "/Users/zach/.tongtu/papers/2611.34366v1/build/manifests/compile.json"
+      "manifest": "/srv/tongtu/papers/2611.34366v1/build/manifests/compile.json"
     }
   ],
-  "pdf": "/Users/zach/.tongtu/papers/2611.34366v1/out/2611.34366v1.zh.pdf",
-  "meta": "/Users/zach/.tongtu/papers/2611.34366v1/out/2611.34366v1.meta.json",
-  "glossary": "/Users/zach/.tongtu/papers/2611.34366v1/out/2611.34366v1.glossary.json",
-  "notes": "/Users/zach/.tongtu/papers/2611.34366v1/out/2611.34366v1.notes.json",
+  "pdf": "/srv/tongtu/papers/2611.34366v1/out/2611.34366v1.zh.pdf",
+  "meta": "/srv/tongtu/papers/2611.34366v1/out/2611.34366v1.meta.json",
+  "glossary": "/srv/tongtu/papers/2611.34366v1/out/2611.34366v1.glossary.json",
+  "notes": "/srv/tongtu/papers/2611.34366v1/out/2611.34366v1.notes.json",
   "pages": 17,
   "source_pages": 20,
   "translate_seconds": 202.30173999996623,

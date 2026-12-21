@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -7,11 +7,11 @@ from axv.common.errors import AxvError
 from axv.pipeline.curate import step as curate
 from axv.pipeline.reading import step as reading
 from axv.pipeline.recall import abstract, main_text
-from axv.pipeline.runtime.runs import RESULTS, RUN, Run, located, read_json, read_jsonl
+from axv.pipeline.runtime.runs import RESULTS, RUN, Run, read_jsonl
 from axv.pipeline.runtime.summary import JUDGMENTS
 from axv.pipeline.tiers import INTERESTED, OUT, RELATED
 from axv.pipeline.translate import step as translate
-from axv.pipeline.translate.translator import PDF, TRANSLATIONS
+from axv.pipeline.translate.translator import PDF, TRANSLATIONS, pdf_name
 from axv.pipeline.versions import recorded_versions
 from axv.skills.checking import PAPERS
 from axv.skills.reading.note import NOTE
@@ -58,6 +58,7 @@ class Day:
     notes: Mapping[tuple[str, str], Noted]
     translations: Mapping[str, Translated]
     sources: Mapping[str, list[str]]
+    elsewhere: Callable[[Translated], bool] = lambda _translated: False
 
     def pipeline_tier(self, paper: str) -> str:
         if paper in self.curate:
@@ -70,20 +71,6 @@ class Day:
 
     def in_scope(self, paper: str) -> bool:
         return paper in self.main_text and self.main_text[paper]["tier"] in IN_SCOPE
-
-
-def went_on_from(run: Path) -> Path:
-    named = read_json(run / RUN).get("from")
-    if not named:
-        raise DayError(f"{run} does not name the run it went on from")
-    return located(named, Run.of(run).folder)
-
-
-def run_holding(run: Path, step: str) -> Path:
-    for each in (run, went_on_from(run)):
-        if (each / step / JUDGMENTS).is_file():
-            return each
-    raise DayError(f"neither {run} nor the run it went on from holds the judgments of {step}")
 
 
 def run_name(run: Path, date: str) -> str:
@@ -104,39 +91,52 @@ def curated(origin: Path) -> dict[str, dict[str, Any]]:
     }
 
 
-def latest_notes(folder: Path, date: str) -> tuple[dict[tuple[str, str], Noted], list[str]]:
-    notes: dict[tuple[str, str], Noted] = {}
-    for run in date_runs(folder, reading.STAGE, date):
-        part = run / reading.NAME
-        if (part / reading.NOTES_FILE).is_file():
-            for row in read_jsonl(part / reading.NOTES_FILE):
-                notes[row["id"], row["tier"]] = Noted(row["id"], row["tier"], run.name, part / reading.NOTES / row["id"], row["terms"])
-    return notes, sorted({note.run for note in notes.values()})
+def notes_of(run: Path | None) -> dict[tuple[str, str], Noted]:
+    if run is None or not (part := run / reading.NAME / reading.NOTES_FILE).is_file():
+        return {}
+    part = part.parent
+    rows = read_jsonl(part / reading.NOTES_FILE)
+    return {(row["id"], row["tier"]): Noted(row["id"], row["tier"], run.name, part / reading.NOTES / row["id"], row["terms"]) for row in rows}
 
 
-def latest_translations(folder: Path, date: str) -> tuple[dict[str, Translated], list[str]]:
-    found: dict[str, Translated] = {}
-    for run in date_runs(folder, translate.STAGE, date):
-        part = run / translate.NAME
-        if (part / TRANSLATIONS).is_file():
-            for row in read_jsonl(part / TRANSLATIONS):
-                pdf = part / PDF / Path(row["pdf"]).name if row["pdf"] else None
-                found[row["id"]] = Translated(row["id"], run.name, row["version"], row["translated"], row["reason"], pdf)
-    return found, sorted({each.run for each in found.values()})
+def translations_of(run: Path | None) -> dict[str, Translated]:
+    if run is None or not (part := run / translate.NAME / TRANSLATIONS).is_file():
+        return {}
+    part = part.parent
+    rows = read_jsonl(part / TRANSLATIONS)
+    return {
+        row["id"]: Translated(row["id"], run.name, row["version"], row["translated"], row["reason"], part / PDF / pdf_name(row) if row["translated"] else None)
+        for row in rows
+    }
 
 
-def day_of(origin: Path, date: str) -> Day:
-    reached = run_holding(went_on_from(origin), main_text.NAME)
-    screened = run_holding(reached, abstract.NAME)
+@dataclass(frozen=True, slots=True)
+class DayRuns:
+    abstract: Path
+    main_text: Path
+    curate: Path
+    reading: Path | None = None
+    translate: Path | None = None
+
+    def named(self) -> dict[str, Path | None]:
+        return {
+            abstract.NAME: self.abstract,
+            main_text.NAME: self.main_text,
+            curate.NAME: self.curate,
+            reading.NAME: self.reading,
+            translate.NAME: self.translate,
+        }
+
+
+def day_of(date: str, runs: DayRuns) -> Day:
+    screened, reached, origin = runs.abstract, runs.main_text, runs.curate
     papers = read_jsonl(screened / abstract.NAME / PAPERS)
     judged = {row["id"]: row for row in read_jsonl(screened / abstract.NAME / JUDGMENTS)}
     if unjudged := [paper["id"] for paper in papers if paper["id"] not in judged]:
         raise DayError(f"Abstract in {screened} has no judgment of {', '.join(unjudged)}")
-    screened_versions = recorded_versions(papers, "Abstract", screened, "axv recall run")
-    read_versions = recorded_versions(read_jsonl(reached / main_text.NAME / PAPERS), "Main text", reached, "axv recall main-text")
-    folder = Run.of(origin).result.parents[3]
-    notes, noting = latest_notes(folder, date)
-    translations, translating = latest_translations(folder, date)
+    screened_versions = recorded_versions(papers, "Abstract", screened, "axv recall")
+    read_versions = recorded_versions(read_jsonl(reached / main_text.NAME / PAPERS), "Main text", reached, "axv recall --step main-text")
+    notes, translations = notes_of(runs.reading), translations_of(runs.translate)
     recall_runs = [run_name(run, date) for run in dict.fromkeys((screened, reached))]
     return Day(
         date=date,
@@ -147,5 +147,10 @@ def day_of(origin: Path, date: str) -> Day:
         curate=curated(origin),
         notes=notes,
         translations=translations,
-        sources={"recall": recall_runs, "curate": [run_name(origin, date)], "reading": noting, "translate": translating},
+        sources={
+            "recall": recall_runs,
+            "curate": [run_name(origin, date)],
+            "reading": [] if runs.reading is None else [run_name(runs.reading, date)],
+            "translate": [] if runs.translate is None else [run_name(runs.translate, date)],
+        },
     )

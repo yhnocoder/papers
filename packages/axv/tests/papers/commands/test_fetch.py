@@ -17,7 +17,7 @@ def fetch(tmp_path, *arguments, arxiv=None, stdin="", config=None):
     folder = tmp_path / "work"
     folder.mkdir(parents=True, exist_ok=True)
     written_config(folder / "axv.toml", CATALOG_SETTINGS | (config or {}))
-    return run(["fetch", *arguments], folder, tmp_path / "home", site=arxiv or Arxiv(), stdin=stdin)
+    return run(["paper", "fetch", *arguments], folder, tmp_path / "home", site=arxiv or Arxiv(), stdin=stdin)
 
 
 def kept(run):

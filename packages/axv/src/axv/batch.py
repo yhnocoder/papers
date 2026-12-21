@@ -12,14 +12,15 @@ from axv.common.errors import AxvError
 
 CUTOFF = time(14, 0, tzinfo=ZoneInfo("America/New_York"))
 SATURDAY = 5
-BATCH = f"""
-{SELECTED}
+WHERE = """
 where kind = 'new' and (
-    source = 'oai' and oai_datestamp between ? and ?
+    source = 'oai' and oai_datestamp = ?
     or source = 'kaggle' and first_submitted >= ? and first_submitted < ?
 )
-order by id
 """
+BATCH = f"{SELECTED}{WHERE}order by id"
+LATEST = "select max(oai_datestamp) from catalog"
+LISTED = f"select * from catalog{WHERE}and id not in (select unnest(?::varchar[]))\norder by id, version"  # noqa: S608
 WHOLE = r"(?:paper|manuscript|submission|preprint|article|version|work|draft|document|entry)"
 SUBJECT = rf"(?:this|the|our|my|current|previous)\s+(?:[\w-]+\s+){{0,2}}{WHOLE}\b"
 PAPER = rf"(?:{SUBJECT}|it\b)"
@@ -46,6 +47,10 @@ class BatchError(AxvError):
     pass
 
 
+class CatalogBehindError(BatchError):
+    pass
+
+
 @dataclass(frozen=True, slots=True)
 class DayPapers:
     papers: list[dict[str, Any]]
@@ -54,32 +59,51 @@ class DayPapers:
 
 def batch_day(day: date) -> date:
     if day.weekday() >= SATURDAY:
-        raise BatchError(f"{day.isoformat()} is a weekend day, which has no batch of its own")
+        raise BatchError(f"{day.isoformat()} is a {day.strftime('%A')}, and arXiv announces no batch on weekends")
     return day
 
 
-def nearest_weekday(day: date, step: timedelta) -> date:
+def previous_weekday(day: date) -> date:
+    day -= timedelta(days=1)
     while day.weekday() >= SATURDAY:
-        day += step
+        day -= timedelta(days=1)
     return day
-
-
-def announced_on(day: date) -> tuple[date, date]:
-    return batch_day(day) + timedelta(days=1), nearest_weekday(day + timedelta(days=1), timedelta(days=1))
 
 
 def submitted_within(day: date) -> tuple[datetime, datetime]:
-    previous = nearest_weekday(batch_day(day) - timedelta(days=1), timedelta(days=-1))
-    return datetime.combine(previous, CUTOFF), datetime.combine(day, CUTOFF)
+    closing = previous_weekday(batch_day(day))
+    return datetime.combine(previous_weekday(closing), CUTOFF), datetime.combine(closing, CUTOFF)
+
+
+def batch_query(day: date) -> list[object]:
+    return [day, *submitted_within(day)]
 
 
 def batch_papers(files: Sequence[Path], day: date) -> DayPapers:
-    query = [*announced_on(day), *submitted_within(day)]
-    rows = [dict(zip(COLUMNS, row, strict=True)) for row in open_catalog(files).execute(BATCH, query).fetchall()]
+    connection = open_catalog(files)
+    rows = [dict(zip(COLUMNS, row, strict=True)) for row in connection.execute(BATCH, batch_query(day)).fetchall()]
+    if not rows:
+        raise no_batch(connection.execute(LATEST).fetchone(), day)
     return DayPapers([paper for paper in rows if not withdrawn(paper)], [paper for paper in rows if withdrawn(paper)])
+
+
+def no_batch(latest: tuple[Any, ...] | None, day: date) -> BatchError:
+    reached: date | None = latest[0] if latest else None
+    if reached is None or reached < day:
+        held = "no paper" if reached is None else f"the papers arXiv announced up to {reached.isoformat()}"
+        return CatalogBehindError(
+            f"the catalog holds {held}, so not the batch of {day.isoformat()} yet; bring the local copy up to date with axv catalog pull,"
+            " once the scheduled harvest has added that day"
+        )
+    return BatchError(f"arXiv made no announcement on {day.isoformat()}, so {day.isoformat()} has no batch")
 
 
 def withdrawn(paper: Mapping[str, Any]) -> bool:
     comments = paper.get("comments") or ""
     by_a_later_version = paper["version"] > 1 or ADMIN_NOTE in comments.lower()
     return by_a_later_version and WITHDRAWAL.search(comments) is not None
+
+
+def batch_listing(files: Sequence[Path], day: date) -> tuple[str, list[object]]:
+    left_out = [paper["id"] for paper in batch_papers(files, day).withdrawn]
+    return LISTED, [*batch_query(day), left_out]

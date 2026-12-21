@@ -2,11 +2,12 @@ import json
 import re
 
 from support.configs import merged, written_config
-from support.edits import edited, edited_by_pattern, rows_changed, rows_in
+from support.edits import edited, edited_by_pattern, files_in, rows_changed, rows_in
 from support.recalling import FIXTURES, SETTINGS, fake_agentrun, ran_in, recall, still_at_work, text
 from support.running import Terminal, plain_lines
+from support.s3 import FakeS3
 from support.served import Arxiv
-from support.upstream import UNSURE, WANTED, curated
+from support.upstream import DAY, UNSURE, WANTED, curated
 
 from axv.pipeline.runtime.agents.skills import SKILLS
 
@@ -49,7 +50,7 @@ def curated_with_a_glossary(tmp_path):
     return origin
 
 
-def reading(tmp_path, plan, *arguments, asked=(UNSURE, WANTED), arxiv=None):
+def reading(tmp_path, plan, *arguments, asked=(DAY,), arxiv=None):
     return recall(tmp_path, {f"reading/{paper}": answers for paper, answers in plan.items()}, *arguments, asked=list(asked), command="reading", arxiv=arxiv)
 
 
@@ -86,14 +87,13 @@ def test_each_paper_gets_an_agent_of_its_tier_with_the_figures_axv_obtained_and_
 
 def test_ids_narrow_a_day_to_the_papers_named_and_a_paper_curate_put_lower_is_refused(tmp_path):
     origin = curated_with_a_glossary(tmp_path)
-    narrowed = ("2026-06-04",)
-    ran = reading(tmp_path, {WANTED: [featured_answer()]}, "--from", str(origin), "--ids", WANTED, asked=narrowed, arxiv=served())
+    ran = reading(tmp_path, {WANTED: [featured_answer()]}, asked=(DAY, WANTED), arxiv=served())
     summary = json.loads(ran.stdout)
     assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, [WANTED])
-    assert (summary["date"], summary["ids"], (tmp_path / summary["result"]).parent.name) == ("2026-06-04", [WANTED], "date-2026-06-04")
+    assert (summary["date"], summary["ids"], (tmp_path / summary["result"]).parent.name) == (DAY, [WANTED], f"date-{DAY}")
     tiers = origin / "curate" / "tiers.jsonl"
     rows_changed(tiers, lambda row: row | {"tier": "related"} if row["tier"] == "interested" else row)
-    ran = reading(tmp_path, {}, "--from", str(origin), "--ids", UNSURE, asked=narrowed)
+    ran = reading(tmp_path, {}, asked=(DAY, UNSURE))
     assert (ran.code, ran.calls) == (1, [])
     assert f"put these lower: {UNSURE} (Related)" in ran.stderr
 
@@ -121,7 +121,7 @@ def test_on_a_terminal_reading_sums_up_the_notes_of_each_tier_with_their_figures
     curated_with_a_glossary(tmp_path)
     answered = {WANTED: featured_answer(), UNSURE: interested_answer()}
     fake_agentrun(tmp_path, {f"reading/{paper}": [answer] for paper, answer in answered.items()})
-    ran = ran_in(tmp_path, "reading", UNSURE, WANTED, "--concurrency", "1", arxiv=served(), stdout=Terminal())
+    ran = ran_in(tmp_path, "reading", DAY, "--concurrency", "1", arxiv=served(), stdout=Terminal())
     lines = plain_lines(ran.stdout)
     notes = {paper: answer["files"]["note.md"] for paper, answer in answered.items()}
     figures = {paper: re.findall(r"^!\[[^\]]*\]\(([^)]+)\)", note, re.MULTILINE) for paper, note in notes.items()}
@@ -140,3 +140,80 @@ def test_on_a_terminal_reading_sums_up_the_notes_of_each_tier_with_their_figures
     with still_at_work(work):
         shown = ran_in(tmp_path, "status", f"reading/{work.parent.name}/{work.name}", stdout=Terminal()).stdout
     assert "1 Featured, 1 Interested notes" in plain_lines(shown)
+
+
+def test_a_day_read_again_for_one_paper_is_a_whole_result_that_keeps_the_other_notes_and_names_the_result_it_started_from(tmp_path):
+    curated_with_a_glossary(tmp_path)
+    ran = reading(tmp_path, {WANTED: [featured_answer()], UNSURE: [interested_answer()]}, arxiv=served())
+    first = tmp_path / json.loads(ran.stdout)["result"]
+    assert ran.code == 0
+    again = featured_answer()
+    again["files"]["note.md"] = edited(again["files"]["note.md"], "\n", "\n\n补一句。\n", 1)
+    ran = reading(tmp_path, {WANTED: [again]}, asked=(DAY, WANTED), arxiv=served())
+    summary = json.loads(ran.stdout)
+    redone = tmp_path / summary["result"]
+    assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, [WANTED])
+    assert json.loads((redone / "run.json").read_text())["reading"]["base"] == f"reading/date-{DAY}/{first.name}"
+    notes = {row["id"]: row for row in rows_in(redone / "reading" / "notes.jsonl")}
+    assert notes[UNSURE] == next(row for row in rows_in(first / "reading" / "notes.jsonl") if row["id"] == UNSURE)
+    assert (redone / "reading" / "notes" / WANTED / "note.md").read_text() == again["files"]["note.md"]
+    assert files_in(redone / "reading" / "notes" / UNSURE) == files_in(first / "reading" / "notes" / UNSURE)
+    assert sorted(row["id"] for row in rows_in(redone / "reading" / "papers.jsonl")) == sorted([UNSURE, WANTED])
+    ran = reading(tmp_path, {WANTED: [featured_answer()]}, asked=(DAY, WANTED), arxiv=served())
+    assert json.loads((tmp_path / json.loads(ran.stdout)["result"] / "run.json").read_text())["reading"]["base"] == f"reading/date-{DAY}/{redone.name}"
+
+
+def test_without_a_glossary_on_this_machine_a_run_without_publish_says_where_it_comes_from(tmp_path):
+    curated(tmp_path)
+    ran = reading(tmp_path, {}, arxiv=served())
+    glossary = tmp_path / "home" / ".cache" / "axv" / "glossary.json"
+    assert (ran.code, ran.calls) == (1, [])
+    assert f"this machine holds no glossary at {glossary}; it comes from the bucket when the run has --publish, or name one with --glossary" in ran.stderr
+
+
+def test_with_publish_the_glossary_of_the_bucket_is_brought_to_the_cache_and_read_and_the_curate_result_comes_from_the_bucket(tmp_path):
+    curated(tmp_path)
+    written_config(tmp_path / "axv.toml", merged(SETTINGS, {"pipeline": {"remote": {"pool": "dailypapers-pool", "translations": "dailypapers-zh"}}}))
+    with FakeS3() as s3:
+        s3.put("dailypapers-pool", "glossary.json", GLOSSARY.read_bytes())
+        published = ran_in(tmp_path, "publish", DAY, variables=s3.variables())
+        assert published.code == 0, published.stderr
+        fake_agentrun(tmp_path, {f"reading/{paper}": answers for paper, answers in {WANTED: [featured_answer()], UNSURE: [interested_answer()]}.items()})
+        ran = ran_in(tmp_path, "reading", DAY, "--publish", "--concurrency", "1", arxiv=served(), variables=s3.variables())
+        summary = json.loads(ran.stdout)
+        assert ran.code == 0, ran.stderr
+        assert f"runs/{DAY}/reading/summary.json" in s3.keys("dailypapers-pool")
+        fake_agentrun(tmp_path, {f"reading/{WANTED}": [featured_answer()]})
+        before = len(s3.requests)
+        again = ran_in(tmp_path, "reading", DAY, WANTED, "--publish", arxiv=served(), variables=s3.variables())
+        assert again.code == 0, again.stderr
+    pulled = [request["path"] for request in s3.requests[before:] if request["method"] == "GET" and f"/runs/{DAY}/reading/notes" in request["path"]]
+    assert pulled
+    assert sorted(pulled) == sorted(dict.fromkeys(pulled))
+    assert (tmp_path / "home" / ".cache" / "axv" / "glossary.json").read_bytes() == GLOSSARY.read_bytes()
+    assert (tmp_path / summary["work"] / "reading" / "chunks" / WANTED / "glossary.json").read_bytes() == GLOSSARY.read_bytes()
+
+
+def test_with_publish_and_no_glossary_in_the_bucket_either_the_message_does_not_send_the_reader_to_the_bucket(tmp_path):
+    curated(tmp_path)
+    written_config(tmp_path / "axv.toml", merged(SETTINGS, {"pipeline": {"remote": {"pool": "dailypapers-pool", "translations": "dailypapers-zh"}}}))
+    with FakeS3() as s3:
+        assert ran_in(tmp_path, "publish", DAY, variables=s3.variables()).code == 0
+        ran = ran_in(tmp_path, "reading", DAY, "--publish", "--dry-run", arxiv=served(), variables=s3.variables())
+    assert ran.code == 1
+    assert "axv: neither this machine nor the bucket holds the glossary; name one with --glossary" in ran.stderr
+
+
+def test_papers_outside_any_day_are_read_with_the_tier_given_by_as_which_a_day_does_not_take(tmp_path):
+    curated_with_a_glossary(tmp_path)
+    ran = reading(tmp_path, {}, asked=(UNSURE,))
+    assert (ran.code, ran.calls) == (2, [])
+    assert "give it with --as featured or --as interested" in ran.stderr
+    ran = reading(tmp_path, {}, "--as", "featured", arxiv=served())
+    assert (ran.code, ran.calls) == (2, [])
+    assert "--as gives the tier of papers outside any day" in ran.stderr
+    ran = reading(tmp_path, {UNSURE: [interested_answer()]}, "--as", "interested", asked=(UNSURE,), arxiv=served())
+    summary = json.loads(ran.stdout)
+    assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, [UNSURE]), ran.stderr
+    assert (summary["tier"], (tmp_path / summary["result"]).parent.name.startswith("papers-")) == ("interested", True)
+    assert [row["tier"] for row in rows_in(tmp_path / summary["reading"]["notes"])] == ["interested"]

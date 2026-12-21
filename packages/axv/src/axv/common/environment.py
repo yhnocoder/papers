@@ -2,7 +2,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 from axv.common.web import Fetch
 
@@ -18,6 +18,7 @@ class Environment:
     now: Callable[[], datetime]
     pause: Callable[[float], None]
     fetch: Fetch
+    code: Callable[[], Mapping[str, Any] | None]
 
     @property
     def cache(self) -> Path:

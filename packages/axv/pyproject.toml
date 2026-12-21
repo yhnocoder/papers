@@ -8,6 +8,7 @@ dependencies = [
     "pydantic>=2.12",
     "pyarrow>=26.0.1",
     "rich>=15.0.0",
+    "rich-argparse>=1.8.0",
 ]
 
 [project.scripts]

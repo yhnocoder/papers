@@ -1,0 +1,16 @@
+{
+ "date": "2026-12-11",
+ "steps": [
+  "reading"
+ ],
+ "extra": null,
+ "started_at": "2026-12-18T11:28:56+00:00",
+ "papers": 6,
+ "reading": {
+  "glossary": "glossary.json",
+  "featured_model": "opus",
+  "interested_model": "sonnet",
+  "glossary_sha256": "b3bf5db75daac20f1ff05f6b51e79cc0a45ebd693da44db769494a791f4c89e9"
+ },
+ "from": "curate/date-2026-12-11/20261217T031923Z-2"
+}

@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from axv.pipeline.recall.main_text import readable_lines
+from axv.pipeline.recall.texts import readable_lines
 
 LONG_LINES = (Path(__file__).parents[2] / "fixtures" / "pipeline" / "recall" / "long-lines.md").read_text()
 READ_LINE_LIMIT = 2000

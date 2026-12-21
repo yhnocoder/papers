@@ -1,0 +1,15 @@
+{
+ "date": "2026-12-11",
+ "steps": [
+  "main-text"
+ ],
+ "model": "sonnet",
+ "extra": null,
+ "started_at": "2026-12-17T03:13:36+00:00",
+ "papers": 139,
+ "main-text": {
+  "chunk_size": 7,
+  "chunk_chars": 420000
+ },
+ "from": "/srv/papers/data/recall/runs/date-2026-12-11/20261217T023543Z"
+}

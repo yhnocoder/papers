@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from axv.common.buckets import SECTION, Remote, buckets_in, remote_for
 from axv.common.config import ConfigError, configured_folder, expanded, nearest_config, settings_of
 from axv.common.environment import Environment
 from axv.pipeline.runtime.agents.skills import packaged_instructions, packaged_taste
@@ -12,7 +13,7 @@ from axv.pipeline.runtime.step import Flow, Step
 PIPELINE = "pipeline"
 CONCURRENCY = 4
 QUIET_AFTER = 300
-PIPELINE_KEYS = ("dir", "concurrency", "quiet_after")
+PIPELINE_KEYS = ("dir", "concurrency", "quiet_after", SECTION)
 STAGE_KEYS = ("taste", "model")
 
 
@@ -33,6 +34,7 @@ class Settings:
     concurrency: int
     quiet_after: float
     steps: Mapping[str, StepSettings]
+    remote: Remote | None = None
 
 
 def read_settings(config: Path | None, environment: Environment, flow: Flow) -> Settings:
@@ -54,6 +56,7 @@ def read_settings(config: Path | None, environment: Environment, flow: Flow) -> 
         concurrency=whole_number(found, held, "concurrency", CONCURRENCY, PIPELINE),
         quiet_after=seconds_of(found, held, "quiet_after", QUIET_AFTER, PIPELINE),
         steps={name: step_settings(found, step, nested(found, step.stage), nested(found, step.section), environment) for name, step in steps.items()},
+        remote=remote_for(buckets_in(found, environment.home), environment),
     )
 
 

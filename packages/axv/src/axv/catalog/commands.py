@@ -6,8 +6,12 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, date
 from itertools import islice
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
+from rich.console import Group, RenderableType
+from rich.text import Text
+
+from axv.batch import LATEST, batch_listing
 from axv.catalog.config import local_directory, read_bucket, read_scope
 from axv.catalog.harvest import harvested
 from axv.catalog.kaggle import SnapshotError, read_snapshot, require_snapshot
@@ -15,56 +19,119 @@ from axv.catalog.oai import OAI_SITE, Page, pages
 from axv.catalog.query import FORMATS, KINDS, answer, listing, open_catalog
 from axv.catalog.record import Record
 from axv.catalog.remote import RemoteStore, open_remote
-from axv.catalog.store import BASE_PATTERN, STATE, Held, Holding, Store, StoreError, base_name, state_text
+from axv.catalog.store import BASE_PATTERN, STATE, Held, Holding, Store, StoreError, base_name, key_columns, state_text
 from axv.catalog.sync import SyncError, pull_plan, push_plan
 from axv.common.config import VARIABLE, find_config
 from axv.common.environment import Environment
+from axv.common.errors import AxvError
+from axv.common.exits import PAPERS_FAILED
+from axv.common.help import DescribedHelpFormatter, filled, grouped
 from axv.common.output import write_result
 from axv.common.pacing import pacing_of
 from axv.common.progress import Say, progress_bar, running_total, status_line
+from axv.papers.target import TargetError
+from axv.pipeline.runtime.asked import day_of
+from axv.pipeline.runtime.phrases import counted
 
-EXIT_INVALID = 3
+EXIT_INVALID = PAPERS_FAILED
 EXAMPLES = 10
+CATALOG_DESCRIPTION = """\
+The catalog holds the metadata of every arXiv paper in the categories of the
+config, one row per version. A scheduled harvest adds each day's batch to the
+bucket; the stages read a local copy, pulled from the bucket."""
+GROUPS = (
+    ("look", ("status", "list DATE", "sql QUERY")),
+    ("bring up to date", ("pull", "push", "harvest")),
+    ("build", ("import kaggle FILE",)),
+)
+STATUS_DESCRIPTION = (
+    "Show the latest batch the local copy holds and the latest the bucket holds, which data files the local copy lacks,"
+    " and how the last harvest of the bucket went. Reading the bucket needs its credentials; without them only the local copy is shown."
+)
+DIR_HELP = "the folder of the local copy; otherwise dir in [catalog] of the config, then the axv cache"
+LIST_KINDS = """\
+without --kind:
+  the papers axv recall DATE judges: the new papers arXiv announced on DATE,
+  less those withdrawn. A paper the catalog took from Kaggle, which does not
+  say when arXiv announced it, counts for DATE if it was submitted from 14:00
+  New York time on the second weekday before DATE to 14:00 on the weekday
+  before.
+
+with --kind:
+  every row whose OAI datestamp is DATE, of that kind: new is the first row
+  the catalog holds of a paper, replacement every later one.
+
+"""
 
 
 def configure(commands: Any) -> None:  # noqa: ANN401
-    catalog = commands.add_parser("catalog", help="the catalog of paper metadata")
-    shared = argparse.ArgumentParser(add_help=False)
-    shared.add_argument(
+    catalog = commands.add_parser(
+        "catalog",
+        help="look at, bring up to date, or build the catalog of paper metadata",
+        description=CATALOG_DESCRIPTION,
+        formatter_class=DescribedHelpFormatter,
+    )
+    config = argparse.ArgumentParser(add_help=False)
+    config.add_argument(
         "--config", type=Path, metavar="PATH", help=f"the config file; otherwise ${VARIABLE}, then the nearest axv.toml upward, then ~/.config/axv.toml"
     )
-    shared.add_argument("--dry-run", action="store_true", help="show what would be written, without the slow work, any request to arXiv, or writing anything")
-    catalog_commands = catalog.add_subparsers(dest="catalog_command", required=True, metavar="COMMAND")
-    importing = catalog_commands.add_parser("import", help="build a new catalog from an existing dataset")
-    sources = importing.add_subparsers(dest="source", required=True, metavar="SOURCE")
-    kaggle = sources.add_parser("kaggle", parents=[shared], help="the arXiv metadata snapshot published on Kaggle")
+    dry_run = argparse.ArgumentParser(add_help=False)
+    dry_run.add_argument("--dry-run", action="store_true", help="show what would be written, without the slow work, any request to arXiv, or writing anything")
+    catalog_commands = catalog.add_subparsers(dest="catalog_command", metavar="COMMAND")
+    status = catalog_commands.add_parser(
+        "status",
+        parents=[config],
+        help="how far the local copy and the bucket reach, and how the last harvest went",
+        description=filled(STATUS_DESCRIPTION),
+        formatter_class=DescribedHelpFormatter,
+    )
+    status.add_argument("--dir", type=Path, metavar="DIR", help=DIR_HELP)
+    status.set_defaults(run=run_status)
+    listed = catalog_commands.add_parser(
+        "list",
+        parents=[config],
+        help="the papers of the batch of DATE, the same ones axv recall DATE judges",
+        description="List the papers of the batch of DATE from the local copy of the catalog.",
+        epilog=LIST_KINDS,
+        formatter_class=DescribedHelpFormatter,
+    )
+    listed.add_argument("date", type=listed_day, metavar="DATE", help="the day arXiv lists the batch under, written YYYY-MM-DD")
+    listed.add_argument("--kind", choices=KINDS, help="list every row of that kind whose OAI datestamp is DATE instead; see below")
+    listed.add_argument("--format", choices=FORMATS, default="jsonl", help="jsonl and csv carry every row; table is for reading")
+    listed.add_argument("--dir", type=Path, metavar="DIR", help=DIR_HELP)
+    listed.set_defaults(run=run_list)
+    sql = catalog_commands.add_parser("sql", parents=[config], help="any query over the local copy")
+    sql.add_argument("query", metavar="QUERY", help="one SQL statement; the rows are in the view named catalog")
+    sql.add_argument("--format", choices=FORMATS, default=FORMATS[0], help="table is for reading; jsonl and csv carry every row")
+    sql.add_argument("--dir", type=Path, metavar="DIR", help=DIR_HELP)
+    sql.set_defaults(run=run_sql)
+    pull = catalog_commands.add_parser("pull", parents=[config, dry_run], help="download from the bucket what the local copy lacks")
+    pull.add_argument("--dir", type=Path, metavar="DIR", help=DIR_HELP)
+    pull.set_defaults(run=run_pull)
+    push = catalog_commands.add_parser("push", parents=[config, dry_run], help="upload to the bucket what it lacks of the local copy")
+    push.add_argument("--dir", type=Path, metavar="DIR", help=DIR_HELP)
+    push.set_defaults(run=run_push)
+    harvest = catalog_commands.add_parser("harvest", parents=[config, dry_run], help="add from arXiv the days the local copy lacks (--remote: the bucket's)")
+    place = harvest.add_mutually_exclusive_group()
+    place.add_argument("--dir", type=Path, metavar="DIR", help="the folder holding the catalog; otherwise dir in the config, then the axv cache")
+    place.add_argument("--remote", action="store_true", help="read and write the catalog in the bucket named in the config, without a local copy")
+    harvest.set_defaults(run=run_harvest)
+    importing = catalog_commands.add_parser("import", help="build a new catalog from the Kaggle snapshot")
+    sources = importing.add_subparsers(dest="source", metavar="SOURCE")
+    kaggle = sources.add_parser("kaggle", parents=[config, dry_run], help="the arXiv metadata snapshot published on Kaggle")
     kaggle.add_argument("snapshot", type=Path, metavar="FILE", help="the downloaded zip, or the json file inside it")
     kaggle.add_argument(
         "--dir", type=Path, metavar="DIR", help="the folder to build in, empty or not there yet; otherwise dir in the config, then the axv cache"
     )
     kaggle.set_defaults(run=import_kaggle)
-    harvest = catalog_commands.add_parser("harvest", parents=[shared], help="bring the catalog up to date from arXiv")
-    place = harvest.add_mutually_exclusive_group()
-    place.add_argument("--dir", type=Path, metavar="DIR", help="the folder holding the catalog; otherwise dir in the config, then the axv cache")
-    place.add_argument("--remote", action="store_true", help="read and write the catalog in the bucket named in the config, without a local copy")
-    harvest.set_defaults(run=run_harvest)
-    pull = catalog_commands.add_parser("pull", parents=[shared], help="download what the local copy of the catalog lacks")
-    pull.add_argument("--dir", type=Path, metavar="DIR", help="the folder of the local copy; otherwise dir in the config, then the axv cache")
-    pull.set_defaults(run=run_pull)
-    push = catalog_commands.add_parser("push", parents=[shared], help="upload what the bucket lacks of the local copy of the catalog")
-    push.add_argument("--dir", type=Path, metavar="DIR", help="the folder of the local copy; otherwise dir in the config, then the axv cache")
-    push.set_defaults(run=run_push)
-    sql = catalog_commands.add_parser("sql", parents=[shared], help="query the local copy of the catalog")
-    sql.add_argument("query", metavar="QUERY", help="one SQL statement; the rows are in the view named catalog")
-    sql.add_argument("--dir", type=Path, metavar="DIR", help="the folder holding the catalog; otherwise dir in the config, then the axv cache")
-    sql.add_argument("--format", choices=FORMATS, default=FORMATS[0], help="table is for reading; jsonl and csv carry every row")
-    sql.set_defaults(run=run_sql)
-    listed = catalog_commands.add_parser("list", parents=[shared], help="list the papers of one day from the local copy of the catalog")
-    listed.add_argument("--date", type=date.fromisoformat, required=True, metavar="DATE", help="the OAI datestamp of the rows, written YYYY-MM-DD")
-    listed.add_argument("--kind", choices=KINDS, default=KINDS[0], help="new is the first row the catalog holds of a paper; replacement is every later one")
-    listed.add_argument("--dir", type=Path, metavar="DIR", help="the folder holding the catalog; otherwise dir in the config, then the axv cache")
-    listed.add_argument("--format", choices=FORMATS, default="jsonl", help="jsonl and csv carry every row; table is for reading")
-    listed.set_defaults(run=run_list)
+    grouped(catalog, catalog_commands, GROUPS)
+
+
+def listed_day(text: str) -> date:
+    try:
+        return day_of(text)
+    except TargetError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
 
 
 def import_kaggle(options: argparse.Namespace, environment: Environment) -> int:
@@ -195,23 +262,91 @@ def run_push(options: argparse.Namespace, environment: Environment) -> int:
 
 
 def run_sql(options: argparse.Namespace, environment: Environment) -> int:
-    return asked(options, environment, options.query, [])
+    files = catalog_held(options, environment)
+    answer(open_catalog(files), options.query, options.format, environment.stdout)
+    return 0
 
 
 def run_list(options: argparse.Namespace, environment: Environment) -> int:
-    return asked(options, environment, *listing(options.date, options.kind))
+    files = catalog_held(options, environment)
+    query, parameters = listing(options.date, options.kind) if options.kind else batch_listing(files, options.date)
+    answer(open_catalog(files), query, options.format, environment.stdout, parameters)
+    return 0
 
 
-def asked(options: argparse.Namespace, environment: Environment, query: str, parameters: Sequence[object]) -> int:
+def catalog_held(options: argparse.Namespace, environment: Environment) -> list[Path]:
     folder = local_directory(options.dir, options.config, environment)
     files = Store(folder).data_files()
     if not files:
-        raise StoreError(f"{folder} holds no catalog; name another folder with --dir, or build one there with axv catalog import")
-    if options.dry_run:
-        write_result(environment.stdout, {"dry_run": True, "files": []})
-        return 0
-    answer(open_catalog(files), query, options.format, environment.stdout, parameters)
+        raise StoreError(f"{folder} holds no catalog; bring a copy there with axv catalog pull, or build one with axv catalog import")
+    return files
+
+
+def reach(files: Sequence[Path]) -> str | None:
+    found = open_catalog(files).execute(LATEST).fetchone() if files else None
+    return None if found is None or found[0] is None else found[0].isoformat()
+
+
+def run_status(options: argparse.Namespace, environment: Environment) -> int:
+    store = Store(local_directory(options.dir, options.config, environment))
+    files = store.data_files()
+    local: dict[str, Any] = {"folder": str(store.folder), "files": len(files), "latest_batch": reach(files), "last_run": last_run(store.read_state())}
+    shown: dict[str, Any] = {"local": local, "bucket": bucket_status(options, environment, store)}
+    write_result(environment.stdout, shown, status_view)
     return 0
+
+
+def last_run(state: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    held = None if state is None else state.get("last_run")
+    if not isinstance(held, Mapping):
+        return None
+    run = cast("Mapping[str, Any]", held)
+    detail = cast("Mapping[str, Any]", run.get("detail") or {})
+    return {"command": run.get("command"), "result": run.get("result"), "at": run.get("at"), "written": detail.get("written")}
+
+
+def bucket_status(options: argparse.Namespace, environment: Environment, store: Store) -> dict[str, Any]:
+    try:
+        remote = open_remote(read_bucket(find_config(options.config, environment)), environment.variables, environment.now)
+        with status_line(environment.stderr, f"Asking {remote.name} what it holds"):
+            there = remote.files()
+            plan = pull_plan(there, store.sizes(), remote.name)
+            lacking: list[date] = [day for name in plan.missing for day in remote.key_columns(name)["oai_datestamp"]]
+            state = json.loads(remote.read(STATE)) if plan.state else None
+    except AxvError as error:
+        return {"error": str(error)}
+    shared = [day for name in store.sizes() if name in there and name != STATE for day in key_columns(store.folder / name)["oai_datestamp"]]
+    held = [*lacking, *shared]
+    latest = max(held) if held else None
+    return {
+        "name": remote.name,
+        "latest_batch": None if latest is None else latest.isoformat(),
+        "lacking_here": list(plan.missing),
+        "last_run": last_run(state),
+    }
+
+
+def status_view(shown: Mapping[str, Any]) -> RenderableType:
+    local, bucket = shown["local"], shown["bucket"]
+    lines = [Text.assemble("This machine: ", (local["folder"], "cyan"))]
+    lines.append(Text(f"  the latest batch it holds: {local['latest_batch'] or 'none'}; {counted(local['files'], 'data file')}"))
+    if "error" in bucket:
+        lines += [Text("The bucket:"), Text(f"  cannot be read: {bucket['error']}", style="yellow")]
+    else:
+        lines += [Text.assemble("The bucket: ", (bucket["name"], "cyan")), Text(f"  the latest batch it holds: {bucket['latest_batch'] or 'none'}")]
+        if bucket["lacking_here"]:
+            lines.append(Text(f"  this machine lacks {counted(len(bucket['lacking_here']), 'data file')} of it; axv catalog pull brings them", style="yellow"))
+        else:
+            lines.append(Text("  this machine holds all of it", style="green"))
+        harvested = bucket["last_run"]
+        if harvested is None:
+            lines.append(Text("  no harvest is recorded"))
+        else:
+            style = "green" if harvested["result"] == "ok" else "red"
+            days = cast("Mapping[str, Mapping[str, int]]", harvested["written"] or {})
+            written = ", ".join(f"{day}: {counted(held['new'], 'new paper')}" for day, held in days.items()) or "nothing new"
+            lines.append(Text(f"  last {harvested['command']}: {harvested['result']} at {harvested['at']}; {written}", style=style))
+    return Group(*lines)
 
 
 def build(store: Store, name: str, records: Sequence[Record], summary: Mapping[str, Any], environment: Environment) -> None:

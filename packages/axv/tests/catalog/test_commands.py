@@ -153,7 +153,7 @@ def test_without_a_named_folder_every_command_uses_the_same_default_one(tmp_path
     assert json.loads(built.stdout)["files"] == [str(default / "data" / "base-2026-01-05.parquet"), str(default / "state.json")]
     harvested = run(tmp_path, ["catalog", "harvest"], responses=[oai_pages.page(UNSEEN)])
     assert json.loads(harvested.stdout)["files"] == [str(default / "data" / "daily" / "2026-12-14-1.parquet"), str(default / "state.json")]
-    assert run(tmp_path, ["catalog", "list", "--date", "2026-12-14"]).stdout.count("\n") == 1
+    assert run(tmp_path, ["catalog", "list", "2026-12-14"]).stdout.count("\n") == 1
     assert run(tmp_path, ["catalog", "sql", "--format", "csv", "select count(*) as rows from catalog"]).stdout == "rows\n2\n"
 
 
@@ -172,9 +172,9 @@ def test_sql_finds_the_folder_in_the_config_and_then_in_the_cache(tmp_path):
     failed(run(tmp_path, ["catalog", "sql", "select 1"], []), f"{tmp_path / 'home' / '.cache' / 'axv' / 'catalog' / 'v2026-12-14'} holds no catalog")
 
 
-def test_list_gives_the_new_papers_of_a_day_as_jsonl(tmp_path):
+def test_list_of_a_kind_gives_the_rows_of_that_kind_of_a_day_as_jsonl(tmp_path):
     run(tmp_path, IMPORT, [item(), item(REVISED_LATER), item(ALSO_ON_ITS_DAY)])
-    ran = run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-01-05"], [])
+    ran = run(tmp_path, ["catalog", "list", "--dir", "built", "2026-01-05", "--kind", "new"], [])
     assert (ran.code, ran.stderr) == (0, "")
     assert [(row["id"], row["kind"], row["oai_datestamp"]) for row in map(json.loads, ran.stdout.splitlines())] == [
         (ALSO_ON_ITS_DAY, "new", "2026-01-05"),
@@ -184,15 +184,15 @@ def test_list_gives_the_new_papers_of_a_day_as_jsonl(tmp_path):
 
 def test_list_of_a_day_without_papers_is_empty_and_succeeds(tmp_path):
     run(tmp_path, IMPORT, [item()])
-    assert run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-01-06"], []).stdout == ""
-    assert run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-01-05", "--kind", "replacement"], []).stdout == ""
+    assert run(tmp_path, ["catalog", "list", "--dir", "built", "2026-01-06", "--kind", "new"], []).stdout == ""
+    assert run(tmp_path, ["catalog", "list", "--dir", "built", "2026-01-05", "--kind", "replacement"], []).stdout == ""
 
 
-@pytest.mark.parametrize("arguments", [["--date", "June 4"], [], ["--date", "2026-01-05", "--kind", "old"]])
-def test_list_needs_a_date_and_a_known_kind(tmp_path, arguments, capsys):
+@pytest.mark.parametrize("arguments", [["June 4"], [], ["2026-01-05", "--kind", "old"], ["2026-01-05", "--dry-run"]])
+def test_list_needs_a_date_and_a_known_kind_and_has_no_dry_run(tmp_path, arguments, capsys):
     ran = run(tmp_path, ["catalog", "list", "--dir", "built", *arguments], [])
     assert ran.code == 2
-    assert "usage: axv catalog list" in capsys.readouterr().err
+    assert "Usage: axv catalog list" in capsys.readouterr().err
 
 
 HARVEST = ["catalog", "harvest", "--dir", "built"]
@@ -234,7 +234,7 @@ def test_harvest_adds_a_daily_file_with_what_the_catalog_lacks_and_reports_it(tm
     assert json.loads((built / "state.json").read_text()) == {
         "last_run": {"command": "harvest", "result": "ok", "at": "2026-12-14T09:30:00+00:00", "detail": summary}
     }
-    listed = run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-12-14", "--kind", "all"])
+    listed = run(tmp_path, ["catalog", "list", "--dir", "built", "2026-12-14", "--kind", "all"])
     assert [(row["id"], row["version"], row["kind"], row["source"]) for row in map(json.loads, listed.stdout.splitlines())] == [
         (KEPT, 2, "replacement", "oai"),
         ("2612.18781", 1, "new", "oai"),
@@ -310,7 +310,7 @@ def test_a_reader_that_stops_early_is_not_reported_as_a_failure_of_the_command(t
     stderr = io.StringIO()
     environment = running.environment(built.folder, tmp_path / "home", stdout=ClosedReader(), stderr=stderr)
     with pytest.raises(BrokenPipeError):
-        main(["catalog", "list", "--dir", "built", "--date", "2026-01-05"], environment)
+        main(["catalog", "list", "--dir", "built", "2026-01-05", "--kind", "new"], environment)
     assert stderr.getvalue() == ""
 
 
@@ -322,15 +322,9 @@ def test_sql_reports_a_query_that_cannot_run(tmp_path):
     assert "nowhere" in ran.stderr
 
 
-def test_a_dry_run_of_sql_runs_nothing_and_names_no_files(tmp_path):
-    run(tmp_path, IMPORT, [item()])
-    ran = run(tmp_path, ["catalog", "sql", "--dir", "built", "--dry-run", "select * from nowhere"], [])
-    assert (ran.code, json.loads(ran.stdout)) == (0, {"dry_run": True, "files": []})
-
-
 def test_the_catalog_is_read_without_any_optional_package(tmp_path):
     built = run(tmp_path, IMPORT, [item()])
-    ran = without_optional_packages(built.folder, "catalog", "list", "--dir", "built", "--date", "2026-01-05", "--format", "csv")
+    ran = without_optional_packages(built.folder, "catalog", "list", "--dir", "built", "2026-01-05", "--kind", "new", "--format", "csv")
     assert (ran.returncode, ran.stderr) == (0, "")
     assert [line.split(",")[:2] for line in ran.stdout.splitlines()] == [["id", "version"], [KEPT, "1"]]
 
@@ -348,7 +342,7 @@ def test_the_catalog_is_read_without_any_optional_package(tmp_path):
 def test_incomplete_commands_are_usage_errors(tmp_path, arguments, capsys):
     ran = run(tmp_path, arguments, [])
     assert ran.code == 2
-    assert "usage: axv" in capsys.readouterr().err
+    assert "Usage: axv" in ran.stderr + capsys.readouterr().err
 
 
 REMOTE_SETTINGS = merged(SETTINGS, {"catalog": {"remote": {"bucket": "papers"}}})
@@ -468,7 +462,7 @@ def test_pull_needs_the_bucket_and_the_environment_variables_and_other_commands_
     failed(run(tmp_path, PULL, AXV_CATALOG_S3_ENDPOINT="x"), "[catalog.remote] bucket")
     failed(pulled(tmp_path, {}), "AXV_CATALOG_S3_ENDPOINT")
     assert run(tmp_path, IMPORT, [item()]).code == 0
-    assert run(tmp_path, ["catalog", "list", "--dir", "built", "--date", "2026-01-05"]).code == 0
+    assert run(tmp_path, ["catalog", "list", "--dir", "built", "2026-01-05", "--kind", "new"]).code == 0
 
 
 REMOTE_HARVEST = ["catalog", "harvest", "--remote"]
@@ -618,3 +612,34 @@ def test_harvest_waits_between_pages_and_records_when_arxiv_may_be_asked_again(t
     ran = run(tmp_path, HARVEST, responses=[more, more, oai_pages.page(LATER)])
     assert (ran.code, len(ran.requests), ran.pauses) == (0, 3, [10.0, 20.0])
     assert (tmp_path / "home" / ".cache" / "axv" / "pacing.json").is_file()
+
+
+STATUS = ["catalog", "status", "--dir", "copy"]
+
+
+def test_status_tells_how_far_the_local_copy_and_the_bucket_reach_and_how_the_last_harvest_went(tmp_path):
+    variables = published(tmp_path)
+    before = pulled(tmp_path, variables, STATUS)
+    harvest = {"command": "harvest", "result": "ok", "at": "2026-12-14T09:30:00+00:00", "written": {"2026-12-14": {"new": 1, "replacement": 0}}}
+    assert (before.code, before.stderr) == (0, "Asking papers/v2026-12-14 what it holds\n")
+    assert json.loads(before.stdout) == {
+        "local": {"folder": str(before.folder / "copy"), "files": 0, "latest_batch": None, "last_run": None},
+        "bucket": {
+            "name": "papers/v2026-12-14",
+            "latest_batch": "2026-12-14",
+            "lacking_here": ["data/base-2026-01-05.parquet", "data/daily/2026-12-14-1.parquet"],
+            "last_run": harvest,
+        },
+    }
+    pulled(tmp_path, variables)
+    after = json.loads(pulled(tmp_path, variables, STATUS).stdout)
+    assert (after["local"]["latest_batch"], after["local"]["files"], after["bucket"]["lacking_here"]) == ("2026-12-14", 2, [])
+
+
+def test_status_without_the_bucket_still_tells_how_far_the_local_copy_reaches(tmp_path):
+    variables = published(tmp_path)
+    pulled(tmp_path, variables)
+    ran = pulled(tmp_path, {}, STATUS)
+    shown = json.loads(ran.stdout)
+    assert (ran.code, shown["local"]["latest_batch"]) == (0, "2026-12-14")
+    assert "AXV_CATALOG_S3_ENDPOINT" in shown["bucket"]["error"]

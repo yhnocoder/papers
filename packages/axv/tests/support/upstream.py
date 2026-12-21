@@ -6,6 +6,7 @@ from pathlib import Path
 
 from support.edits import rows_in
 from support.recalling import FIXTURES, cached_at_catalog_version, recall, text
+from support.served import Arxiv
 
 TWO_STEPS = FIXTURES / "two-steps"
 CURATE_FIXTURES = FIXTURES.parent / "curate"
@@ -14,6 +15,10 @@ SECOND_STEP = {row["id"]: row for row in rows_in(TWO_STEPS / "main-text.judged.j
 REVIEWED = rows_in(CURATE_FIXTURES / "review" / "judged.jsonl")
 PICKED = rows_in(CURATE_FIXTURES / "pick" / "judged.jsonl")
 UNSURE, WANTED = "2606.05769", "2606.06477"
+DAY = "2026-06-05"
+DAY_ROWS = [FIRST_STEP.get(row["id"], row) for row in rows_in(FIXTURES / "batch-2026-06-05.judged.jsonl")]
+WITHOUT_TEXT = ("2606.05489v1", "2606.05817v1", "2606.06492v2", "2606.05342v2")
+ABSTRACTS = {f"abstract/{number:02d}": [text(DAY_ROWS[start : start + 6])] for number, start in enumerate(range(0, len(DAY_ROWS), 6), 1)}
 CANDIDATE = SECOND_STEP[WANTED]
 INTERESTED = SECOND_STEP[UNSURE] | {"tier": "interested", "reason": "solid", "featured_candidate": False}
 KEPT_BY_REVIEW = next(row for row in REVIEWED if row["tier"] == "interested") | {"id": WANTED}
@@ -37,12 +42,12 @@ def made_once(tmp_path, make, *inputs):
     return json.loads(result)
 
 
-def judge_through_main_text(folder, abstract_rows, main_text_rows):
-    asked = [row["id"] for row in abstract_rows]
-    cached_at_catalog_version(folder, *asked)
-    plan = {"abstract/01": [text(abstract_rows)], "main-text/01": [text(main_text_rows)]}
-    ran = recall(folder, plan, asked=asked, command="run")
-    assert ran.code == 0
+def judge_through_main_text(folder, main_text_rows):
+    cached_at_catalog_version(folder, UNSURE, WANTED)
+    order = [row["id"] for row in DAY_ROWS]
+    plan = ABSTRACTS | {"main-text/01": [text(sorted(main_text_rows, key=lambda row: order.index(row["id"])))]}
+    ran = recall(folder, plan, asked=[DAY], command="run", arxiv=Arxiv().without(*WITHOUT_TEXT))
+    assert ran.code == 0, ran.stderr
     summary = json.loads(ran.stdout)
     return {"result": summary["result"], "work": summary["work"]}
 
@@ -54,7 +59,7 @@ class RunFolders:
 
 
 def judged_run_through_main_text(tmp_path, rows):
-    folders = made_once(tmp_path, judge_through_main_text, [FIRST_STEP[UNSURE], FIRST_STEP[WANTED]], rows)
+    folders = made_once(tmp_path, judge_through_main_text, rows)
     return RunFolders(tmp_path / folders["result"], tmp_path / folders["work"])
 
 
@@ -65,8 +70,8 @@ def judged_through_main_text(tmp_path, rows):
 def curate_after_main_text(folder, main_text_rows, reviewed, picked):
     judged_through_main_text(folder, main_text_rows)
     answers = {"curate/review": [text(reviewed)], "curate/pick": [text(picked)]}
-    ran = recall(folder, answers, asked=[UNSURE, WANTED], command="curate")
-    assert ran.code == 0
+    ran = recall(folder, answers, asked=[DAY], command="curate")
+    assert ran.code == 0, ran.stderr
     return json.loads(ran.stdout)["result"]
 
 

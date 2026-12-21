@@ -60,7 +60,7 @@ def test_a_chunk_that_fails_twice_is_given_up_while_the_others_finish_and_their_
     assert summary["unjudged_papers"] == [row["id"] for row in rows()[:6]]
     assert judged_ids(result_of(tmp_path)) == [row["id"] for row in rows()[6:]]
     assert "01 failed 2 attempts" in ran.stderr
-    assert "--resume 20261214T093000Z" in ran.stderr
+    assert f"axv recall --resume recall/{RUN}\n" in ran.stderr
 
 
 def test_an_agentrun_that_fails_without_output_counts_as_an_attempt_and_its_reason_is_kept_on_one_line(tmp_path):
@@ -103,7 +103,7 @@ def test_a_run_is_resumed_by_the_full_name_it_was_started_under(tmp_path):
 
 def test_a_resumed_run_keeps_its_model(tmp_path):
     recall(tmp_path, {"01": [GOOD_FIRST], "02": [BROKEN_FIRST, BROKEN_FIRST]})
-    ran = ran_in(tmp_path, "recall", "abstract", *IDS, "--resume", "20261214T093000Z", "--model", "opus")
+    ran = ran_in(tmp_path, "recall", "--step", "abstract", *IDS, "--resume", "20261214T093000Z", "--model", "opus")
     assert ran.code == 1
     assert "was started with model sonnet" in ran.stderr
 
@@ -131,7 +131,7 @@ def test_each_agent_works_in_its_own_folder_with_the_skill_and_without_the_expec
     skill = {f".skills/recall/{name}" for name in ("SKILL.md", "taste.md", "instructions.md", "schema.py", "taste.py", "checking.py", "check.py")}
     assert skill | {"papers.jsonl", "pages/01.md"} <= set(ran.calls[0]["files"])
     assert "优化理论" not in "".join(path.read_text() for path in work.rglob("*") if path.is_file() and path.suffix in {".md", ".jsonl", ".json"})
-    kept = ["attempts.jsonl", "chunks.json", "invocations.json", "judgments.jsonl", "logs", "papers.jsonl", "skill", "summary.json"]
+    kept = ["attempts.jsonl", "chunks.json", "inputs.jsonl", "invocations.json", "judgments.jsonl", "logs", "papers.jsonl", "skill", "summary.json"]
     assert sorted(path.name for path in result_of(tmp_path).iterdir()) == ["abstract", "run.json", "summary.json"]
     assert sorted(path.name for path in (result_of(tmp_path) / "abstract").iterdir()) == kept
     assert sorted(path.name for path in work.iterdir()) == ["abstract", "lock"]
@@ -159,16 +159,16 @@ def test_a_run_stopped_by_the_usage_limit_goes_on_when_resumed(tmp_path):
 def test_a_sandbox_that_cannot_start_stops_every_chunk_at_once_and_says_what_to_fix(tmp_path):
     ran = recall(tmp_path, {"01": [REJECTED, REJECTED], "02": [GOOD_SECOND]})
     summary = json.loads(ran.stdout)["abstract"]
-    assert ran.code == 5
+    assert ran.code == 1
     assert len(ran.calls) == 1
     assert summary["states"] == {"01": "cannot_run", "02": "not_started"}
     assert summary["cannot_run"]["blocker"] == "rejected"
-    assert "Fix what its message names, then go on with --resume 20261214T093000Z" in ran.stderr
+    assert f"Fix what its message names, then go on with axv recall --resume recall/{RUN}" in ran.stderr
 
 
 def test_an_unknown_model_stops_every_chunk_at_once_and_does_not_offer_a_resume_that_keeps_it(tmp_path):
     ran = recall(tmp_path, {"01": [UNKNOWN_MODEL, UNKNOWN_MODEL], "02": [GOOD_SECOND]})
-    assert (ran.code, len(ran.calls)) == (5, 1)
+    assert (ran.code, len(ran.calls)) == (1, 1)
     assert json.loads(ran.stdout)["abstract"]["cannot_run"]["blocker"] == "unknown_model"
     assert "start a new run with another --model" in ran.stderr
     assert "--resume" not in ran.stderr
@@ -194,11 +194,11 @@ def test_an_agentrun_that_cannot_be_started_stops_the_run_at_once_and_a_resume_g
     broken(fake_agentrun(tmp_path, {}))
     ran = recall(tmp_path, None)
     summary = json.loads(ran.stdout)["abstract"]
-    assert (ran.code, ran.calls) == (5, [])
+    assert (ran.code, ran.calls) == (1, [])
     assert summary["states"] == {"01": "cannot_run", "02": "not_started"}
     assert summary["cannot_run"]["blocker"] == "cannot_start"
     assert reason in summary["cannot_run"]["detail"]
-    assert "then go on with --resume 20261214T093000Z" in ran.stderr
+    assert f"then go on with axv recall --resume recall/{RUN}" in ran.stderr
     ran = recall(tmp_path, {"01": [GOOD_FIRST], "02": [GOOD_SECOND]}, "--resume", "20261214T093000Z")
     summary = json.loads(ran.stdout)["abstract"]
     assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, ["01", "02"])
@@ -243,7 +243,7 @@ def test_on_a_terminal_the_result_is_a_summary_for_people_that_names_what_is_mis
     unclear = rows()[6] | {"interest": "cannot_judge", "reason": "unclear", "question": None, "why": "摘要没说清贡献。"}
     recall(tmp_path, {"01": [BROKEN_FIRST, BROKEN_FIRST], "02": [text([unclear, *rows()[7:]])]})
     fake_agentrun(tmp_path, {"01": [BROKEN_FIRST, BROKEN_FIRST]})
-    shown = ran_in(tmp_path, "recall", "abstract", *IDS, "--resume", "20261214T093000Z", stdout=Terminal()).stdout
+    shown = ran_in(tmp_path, "recall", "--step", "abstract", *IDS, "--resume", "20261214T093000Z", stdout=Terminal()).stdout
     title = json.loads((result_of(tmp_path) / "abstract" / "papers.jsonl").read_text().splitlines()[6])["title"]
     assert not shown.lstrip().startswith("{")
     assert "Judged 6 of 12 papers, so the step is incomplete" in shown
@@ -253,10 +253,10 @@ def test_on_a_terminal_the_result_is_a_summary_for_people_that_names_what_is_mis
 
 
 def test_a_run_of_a_day_leaves_out_the_withdrawn_papers_and_says_which(tmp_path):
-    ran = recall(tmp_path, {"01": [REJECTED]}, asked=["2026-06-04"])
+    ran = recall(tmp_path, {"01": [REJECTED]}, asked=["2026-06-05"])
     summary = json.loads(ran.stdout)
-    run = tmp_path / "recall" / "runs" / "date-2026-06-04" / "20261214T093000Z"
-    assert ran.code == 5
+    run = tmp_path / "recall" / "runs" / "date-2026-06-05" / "20261214T093000Z"
+    assert ran.code == 1
     assert [paper["id"] for paper in summary["withdrawn"]] == ["2606.05633"]
     assert summary["papers"] == 28
     assert "2606.05633" not in (run / "abstract" / "papers.jsonl").read_text()
@@ -282,7 +282,7 @@ def test_on_a_terminal_the_papers_not_as_expected_are_listed_with_the_reason_of_
     (tmp_path / "cases.txt").write_text("2606.04031 out\n2606.03770 out\n")
     recall(tmp_path, {"01": [GOOD_FIRST], "02": [BROKEN_FIRST, BROKEN_FIRST]})
     fake_agentrun(tmp_path, {"02": [BROKEN_FIRST, BROKEN_FIRST]})
-    terminal = ran_in(tmp_path, "recall", "abstract", *IDS, "--resume", "20261214T093000Z", "--expect", "cases.txt", stdout=Terminal())
+    terminal = ran_in(tmp_path, "recall", "--step", "abstract", *IDS, "--resume", "20261214T093000Z", "--expect", "cases.txt", stdout=Terminal())
     shown = "".join(plain(terminal.stdout).split())
     assert "1of2asexpected" in shown
     assert "2606.03770" in shown
@@ -321,8 +321,9 @@ def test_each_command_refuses_expectations_that_only_a_step_it_does_not_run_can_
 
 def test_papers_that_cannot_be_judged_are_refused_before_any_run_is_made(tmp_path):
     expected = {
-        ("2026-06-04", "2606.04031"): (2, "either one DATE"),
+        ("2026-06-05", "2606.04031"): (1, "the batch of 2026-06-05 does not hold every paper named: 2606.04031"),
         ("2026-06-04", "2026-06-05"): (2, "name one DATE, not 2"),
+        ("2026-06-06",): (1, "2026-06-06 is a Saturday, and arXiv announces no batch on weekends"),
         ("2606.04031", "2606.99999", "2607.00001v2"): (1, "does not hold 2606.99999, 2607.00001"),
         ("arxiv.org/abs/2606.04031",): (2, "no file of that name exists either"),
     }
@@ -338,23 +339,21 @@ def test_the_taste_and_instructions_named_on_the_command_line_are_the_ones_the_a
     taste, instructions = tmp_path / "taste.md", tmp_path / "abstract.md"
     taste.write_text((skills / "recall" / "taste.md").read_text() + "\n只看标题。\n")
     instructions.write_text((skills / "recall" / "abstract" / "instructions.md").read_text() + "\n只看摘要。\n")
-    recall(tmp_path, {"01": [GOOD_FIRST], "02": [BROKEN_FIRST, BROKEN_FIRST]}, "--taste", "taste.md", "--instructions", "abstract.md")
+    recall(tmp_path, {"01": [GOOD_FIRST], "02": [BROKEN_FIRST, BROKEN_FIRST]}, "--taste", "taste.md", "--abstract-instructions", "abstract.md")
     chunk = tmp_path / "recall" / "work" / RUN / "abstract" / "chunks" / "01"
     assert (chunk / ".skills" / "recall" / "taste.md").read_text() == taste.read_text()
     assert (chunk / ".skills" / "recall" / "instructions.md").read_text() == instructions.read_text()
-    described = json.loads((result_of(tmp_path) / "run.json").read_text())
-    assert (tmp_path / described["taste"], tmp_path / described["abstract"]["instructions"]) == (taste, instructions)
-    ran = recall(tmp_path, {}, "--resume", "20261214T093000Z", "--instructions", "other.md")
+    ran = recall(tmp_path, {}, "--resume", "20261214T093000Z", "--abstract-instructions", "other.md")
     assert (ran.code, ran.calls) == (1, [])
     assert "a resumed run keeps it, so leave the option out" in ran.stderr
-    ran = recall(tmp_path, {"02": [GOOD_SECOND]}, "--resume", "20261214T093000Z", "--taste", "taste.md", "--instructions", "./abstract.md")
+    ran = recall(tmp_path, {"02": [GOOD_SECOND]}, "--resume", "20261214T093000Z", "--taste", "taste.md", "--abstract-instructions", "./abstract.md")
     assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, ["02"]), ran.stderr
 
 
 def test_instructions_whose_example_breaks_the_schema_are_refused_before_any_agent_starts(tmp_path):
     instructions = (FIXTURES.parents[3] / "src" / "axv" / "skills" / "recall" / "abstract" / "instructions.md").read_text()
     (tmp_path / "abstract.md").write_text(edited(instructions, '"interest": "want"', '"interest": "maybe"', 1))
-    ran = recall(tmp_path, {}, "--instructions", "abstract.md")
+    ran = recall(tmp_path, {}, "--abstract-instructions", "abstract.md")
     assert (ran.code, ran.calls) == (1, [])
     assert "abstract.md 的示例 0000.00001 不合格" in ran.stderr
     assert list((tmp_path / "recall" / "runs" / LABEL).iterdir()) == []
@@ -366,7 +365,7 @@ def test_ctrl_c_while_the_run_is_made_leaves_no_half_made_run_and_no_traceback(t
 
     monkeypatch.setattr("axv.pipeline.recall.abstract.write_pages", interrupted)
     ran = recall(tmp_path, {})
-    assert (ran.code, ran.stdout, ran.stderr.splitlines()[1:], ran.calls) == (130, "", ["axv: interrupted"], [])
+    assert (ran.code, ran.stdout, ran.stderr.splitlines()[1:], ran.calls) == (1, "", ["axv: interrupted"], [])
     assert list((tmp_path / "recall" / "runs" / LABEL).iterdir()) == []
     assert list((tmp_path / "recall" / "work" / LABEL).iterdir()) == []
 
@@ -388,4 +387,4 @@ def test_on_a_terminal_a_run_the_agents_cannot_run_shows_why_and_what_to_do(tmp_
 def test_the_help_of_each_command_explains_every_value_its_expectations_may_name(tmp_path, command, capsys):
     assert run([*command.split(), "--help"], tmp_path, tmp_path / "home").code == 0
     explained = set(re.findall(r"^    (\w+) {2,}", capsys.readouterr().out.split("What it should get is one of these:")[1], re.MULTILINE))
-    assert explained == set(FLOW.commands[command][-1].expected)
+    assert explained == {value for step in FLOW.commands[command] for value in step.expected}

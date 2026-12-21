@@ -6,19 +6,24 @@ from typing import Any
 from rich.console import RenderableType
 from rich.text import Text
 
-from axv.common.errors import AxvError
+from axv.common.errors import AxvError, UsageError
 from axv.pipeline.compose import STAGE
-from axv.pipeline.compose.day import day_of
+from axv.pipeline.compose.day import DayRuns, day_of
 from axv.pipeline.compose.plan import ABSTRACTS, ABSTRACTS_FILE, EDITING, GUIDED, GUIDES_FILE, PLAN_FILE, TERMS_FILE, WRITTEN_BY, Plan
+from axv.pipeline.compose.published import sources_before_runs_named_them, uploads
 from axv.pipeline.compose.terms import grown, merged
 from axv.pipeline.curate import step as curate
+from axv.pipeline.reading import step as reading
 from axv.pipeline.reading.step import GLOSSARY, GLOSSARY_FILE, GLOSSARY_INDEX, glossary_index
+from axv.pipeline.recall import abstract, main_text
 from axv.pipeline.runtime.agents.chunks import CHUNKS, write_named_chunks
 from axv.pipeline.runtime.expectations import Outcome
 from axv.pipeline.runtime.phrases import counted
 from axv.pipeline.runtime.runs import Run, json_text, jsonl_text, located, read_json
 from axv.pipeline.runtime.step import DataFile, Given, Papers, Size, Skill, Step, Taken
+from axv.pipeline.runtime.summary import JUDGMENTS
 from axv.pipeline.tiers import LABELS, RELATED
+from axv.pipeline.translate import step as translate
 from axv.skills.checking import PAPERS
 
 NAME = STAGE
@@ -34,10 +39,25 @@ class ComposeError(AxvError):
     pass
 
 
+def day_runs(given: Given) -> DayRuns:
+    if given.asked.day is None or given.asked.ids:
+        raise UsageError("Compose puts a whole day together: name DATE alone")
+    return DayRuns(
+        abstract=given.upstream(abstract.STEP),
+        main_text=given.upstream(main_text.STEP),
+        curate=given.upstream(curate.STEP),
+        reading=given.current(reading.STEP),
+        translate=given.current(translate.STEP),
+    )
+
+
 def take(given: Given) -> Taken:
-    if given.origin is None or given.asked.day is None:
-        raise ComposeError("Compose puts together the day of a run whose Curate step judged every paper, and none was found")
-    return Taken([{"id": paper["id"], "title": paper["title"]} for paper in day_of(given.origin, given.asked.day.isoformat()).papers])
+    runs = day_runs(given)
+    day = day_of(str(given.asked.day), runs)
+    taken_from = {name: run for name, run in runs.named().items() if run is not None}
+    return Taken(
+        [{"id": paper["id"], "version": day.versions[paper["id"]], "tier": day.pipeline_tier(paper["id"])} for paper in day.papers], taken_from=taken_from
+    )
 
 
 def editing_listing(item: Mapping[str, Any]) -> str:
@@ -197,7 +217,6 @@ STEP = Step(
     timeout=3600,
     model=None,
     source=curate.STEP,
-    named_papers_need_source=True,
     expected=(),
     preparing="Reading the runs of the day and writing the chunks",
     counts=frozenset(("judged", "guides_written", "abstracts_translated", "terms_added", "terms_merged")),
@@ -213,4 +232,7 @@ STEP = Step(
         DataFile(FEEDBACK, "the feedback of the reader, a JSONL file whose last tier for a paper wins over the tier the pipeline gave it"),
     ),
     has_taste=False,
+    results=(PAPERS, JUDGMENTS, GUIDES_FILE, TERMS_FILE, ABSTRACTS_FILE),
+    uploads=uploads,
+    sources=sources_before_runs_named_them,
 )

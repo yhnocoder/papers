@@ -5,14 +5,14 @@ from pathlib import Path
 import pytest
 from support.edits import rows_in
 
-from axv.batch import BatchError, batch_papers, withdrawn
+from axv.batch import BatchError, CatalogBehindError, batch_papers, withdrawn
 from axv.catalog.store import Store
 
 FIXTURES = Path(__file__).parent / "fixtures" / "batch"
 
 
 def test_a_paper_whose_authors_withdrew_it_is_left_out_of_the_batch():
-    chosen = batch_papers(Store(FIXTURES / "catalog").data_files(), date(2026, 6, 4))
+    chosen = batch_papers(Store(FIXTURES / "catalog").data_files(), date(2026, 6, 5))
     assert [paper["title"] for paper in chosen.withdrawn] == ["Answer Presence Drives RAG Rewriting Gains"]
 
 
@@ -32,23 +32,38 @@ def batch_days() -> dict[str, list[date]]:
     found: dict[str, list[date]] = {}
     days = (date(2026, 8, 24) + timedelta(days=offset) for offset in range(120))
     for day in (day for day in days if day.weekday() < 5):
-        for paper in batch_papers(files, day).papers:
+        try:
+            papers = batch_papers(files, day).papers
+        except BatchError:
+            continue
+        for paper in papers:
             found.setdefault(paper["id"], []).append(day)
     return found
 
 
 def test_a_paper_held_back_and_announced_months_later_is_in_the_batch_whose_announcement_carried_it():
-    assert batch_days()["2612.17348"] == [date(2026, 12, 11)]
-    assert batch_days()["2612.22964"] == [date(2026, 12, 15)]
+    assert batch_days()["2612.17348"] == [date(2026, 12, 14)]
+    assert batch_days()["2612.22964"] == [date(2026, 12, 16)]
 
 
 def test_a_paper_announced_a_day_later_than_its_submission_time_implies_is_in_the_batch_of_its_announcement():
-    assert batch_days()["2612.23065"] == [date(2026, 12, 15)]
+    assert batch_days()["2612.23065"] == [date(2026, 12, 16)]
 
 
 def test_a_paper_from_kaggle_is_in_the_batch_of_its_submission_time_since_kaggle_dates_a_paper_by_its_last_change():
-    assert batch_days()["2612.15625"] == [date(2026, 12, 9)]
+    assert batch_days()["2612.15625"] == [date(2026, 12, 10)]
 
 
 def test_a_paper_the_catalog_first_holds_at_its_second_version_is_in_the_batch_of_the_day_it_was_first_seen():
-    assert batch_days()["2612.25536"] == [date(2026, 12, 17)]
+    assert batch_days()["2612.25536"] == [date(2026, 12, 18)]
+
+
+def test_a_weekday_the_catalog_holds_no_announcement_of_though_it_holds_later_days_is_a_day_arxiv_made_none():
+    with pytest.raises(BatchError, match="arXiv made no announcement on 2026-12-17") as raised:
+        batch_papers(Store(FIXTURES / "announced").data_files(), date(2026, 12, 17))
+    assert not isinstance(raised.value, CatalogBehindError)
+
+
+def test_a_weekday_after_the_last_day_the_catalog_holds_is_told_as_not_yet_in_the_catalog():
+    with pytest.raises(CatalogBehindError, match="up to 2026-12-18, so not the batch of 2026-12-21 yet"):
+        batch_papers(Store(FIXTURES / "announced").data_files(), date(2026, 12, 21))

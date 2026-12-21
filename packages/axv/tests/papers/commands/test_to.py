@@ -17,7 +17,7 @@ def to_md(tmp_path, *arguments, arxiv=None, stdin=""):
     folder = tmp_path / "work"
     folder.mkdir(parents=True, exist_ok=True)
     written_config(tmp_path / "axv.toml", CATALOG_SETTINGS)
-    ran = run(["to", "md", *arguments], folder, tmp_path / "home", site=arxiv or Arxiv(), stdin=stdin)
+    ran = run(["paper", "md", *arguments], folder, tmp_path / "home", site=arxiv or Arxiv(), stdin=stdin)
     for kept in (tmp_path / "home").rglob("arxiv.*"):
         os.utime(kept, (KEPT_AT.timestamp(), KEPT_AT.timestamp()))
     return ran

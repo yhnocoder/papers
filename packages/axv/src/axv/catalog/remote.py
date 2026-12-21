@@ -1,37 +1,27 @@
 import os
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from functools import cached_property
 from pathlib import Path
 from typing import Any, Protocol
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 from pyarrow import fs
 
 from axv.catalog.record import VERSION, Record
-from axv.catalog.signing import Credentials, Message, signed
 from axv.catalog.store import STATE, Held, held_of, is_data_name, key_columns, next_daily_name, parquet_bytes, state_text, strangers
 from axv.catalog.text import one_line
 from axv.common import web
 from axv.common.errors import AxvError
+from axv.common.storage import CONFLICTS, ONLY_IF_ABSENT, REGION, SUCCESS, Report, Send, Storage, answered, storage_of
 
 ENDPOINT = "AXV_CATALOG_S3_ENDPOINT"
 ACCESS_KEY_ID = "AXV_CATALOG_S3_ACCESS_KEY_ID"
 SECRET_ACCESS_KEY = "AXV_CATALOG_S3_SECRET_ACCESS_KEY"  # noqa: S105
 FOLDER_SCHEME = "file"
-REGION = "auto"
 CHUNK = 16 << 20
-ONLY_IF_ABSENT = {"if-none-match": "*"}
-JSON = ".json"
-ALREADY_THERE = frozenset({409, 412})
-SUCCESS = range(200, 300)
-ERROR_CODE = re.compile(rb"<Code>([A-Za-z]+)</Code>")
-
-Report = Callable[[int], None]
-Send = Callable[[str, str, Mapping[str, str], bytes | None, Report], tuple[int, bytes]]
 
 
 class RemoteError(AxvError):
@@ -76,31 +66,22 @@ class FolderWriter:
 
 @dataclass(frozen=True, slots=True)
 class S3Writer:
-    endpoint: str
+    storage: Storage
     root: str
-    credentials: Credentials
-    now: Callable[[], datetime]
-    send: Send
 
     def create(self, name: str, content: bytes, report: Report) -> None:
-        status, answer = self.put(name, content, ONLY_IF_ABSENT, report)
-        if status in ALREADY_THERE:
+        status, answer = self.storage.put(f"{self.root}/{name}", content, ONLY_IF_ABSENT, report)
+        if status in CONFLICTS:
             raise AlreadyThereError(name)
         require_success(name, status, answer)
 
     def replace(self, name: str, content: bytes) -> None:
-        require_success(name, *self.put(name, content, {}, web.unreported))
-
-    def put(self, name: str, content: bytes, condition: Mapping[str, str], report: Report) -> tuple[int, bytes]:
-        url = f"{self.endpoint.rstrip('/')}/{quote(f'{self.root}/{name}')}"
-        headers = {"content-type": "application/json" if name.endswith(JSON) else "application/octet-stream", **condition}
-        return self.send("PUT", url, signed(Message("PUT", url, headers, content), self.credentials, self.now()), content, report)
+        require_success(name, *self.storage.put(f"{self.root}/{name}", content, {}))
 
 
 def require_success(name: str, status: int, answer: bytes) -> None:
     if status not in SUCCESS:
-        code = ERROR_CODE.search(answer)
-        raise RemoteError(f"{name} was not written: the storage answered {status}{' ' + code[1].decode() if code else ''}")
+        raise RemoteError(f"{name} was not written: the storage answered {answered(status, answer)}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,6 +168,7 @@ def open_remote(bucket: str, variables: Mapping[str, str], now: Callable[[], dat
     missing = [variable for variable in (ENDPOINT, ACCESS_KEY_ID, SECRET_ACCESS_KEY) if not variables.get(variable)]
     if missing:
         raise RemoteError(f"the remote catalog needs the environment variables {', '.join(missing)}")
-    credentials = Credentials(variables[ACCESS_KEY_ID], variables[SECRET_ACCESS_KEY], REGION)
+    storage = storage_of((ENDPOINT, ACCESS_KEY_ID, SECRET_ACCESS_KEY), variables, now, send)
+    credentials = storage.credentials
     remote = fs.S3FileSystem(access_key=credentials.key_id, secret_key=credentials.secret, endpoint_override=endpoint, region=REGION)
-    return Remote(remote, name, name, S3Writer(endpoint, name, credentials, now, send))
+    return Remote(remote, name, name, S3Writer(storage, name))

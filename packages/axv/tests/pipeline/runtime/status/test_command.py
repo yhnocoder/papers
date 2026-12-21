@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from support.composing import DAY, laid_out
 from support.recalling import GOOD_FIRST, GOOD_SECOND, RUN, recall
 from support.running import Terminal, no_pause, plain, run
 
@@ -150,3 +151,32 @@ def test_a_finder_file_beside_the_runs_of_a_day_is_not_taken_for_a_run(tmp_path)
     assert (ran.code, json.loads(ran.stdout)) == (0, {"running": [], "last_ended": FULL_NAME})
     ran = status(tmp_path, NAME)
     assert (ran.code, json.loads(ran.stdout)["running"]) == (0, False)
+
+
+def test_a_day_shows_for_each_step_the_run_of_its_current_result_and_a_later_run_that_stopped(tmp_path):
+    laid_out(tmp_path)
+    killed = tmp_path / "data" / "recall" / "runs" / f"date-{DAY}" / "20261219T000000Z"
+    shutil.copytree(KILLED / "runs" / NAME, killed)
+    ran = run(["status", DAY], tmp_path, tmp_path / "home")
+    shown = json.loads(ran.stdout)
+    current = {
+        "abstract": "recall/date-2026-12-11/20261217T023543Z",
+        "main-text": "recall/date-2026-12-11/20261217T031336Z",
+        "curate": "curate/date-2026-12-11/20261217T031923Z-2",
+        "reading": "reading/date-2026-12-11/20261218T112856Z",
+        "translate": "translate/date-2026-12-11/20261218T114304Z",
+        "compose": None,
+    }
+    assert ran.code == 0
+    assert {step: held["current"] for step, held in shown["steps"].items()} == current
+    assert {step: held["state"] for step, held in shown["steps"].items()} == dict.fromkeys(current, "done") | {"compose": "not run"}
+    assert not any(held["published"] for held in shown["steps"].values())
+    assert (shown["steps"]["abstract"]["stopped"], shown["steps"]["main-text"]["stopped"]) == (None, f"recall/date-{DAY}/{killed.name}")
+    drawn = " ".join(plain(run(["status", DAY], tmp_path, tmp_path / "home", stdout=Terminal()).stdout).split())
+    assert f"axv recall --resume recall/date-{DAY}/{killed.name} goes on with it" in drawn
+
+
+def test_a_day_refuses_watch_which_follows_one_run(tmp_path):
+    ran = status(tmp_path, "2026-12-11", "--watch")
+    assert ran.code == 2
+    assert "--watch follows one run" in ran.stderr

@@ -8,12 +8,13 @@ from typing import Any
 from rich.console import RenderableType
 from rich.text import Text
 
-from axv.batch import batch_papers
+from axv.batch import BatchError, batch_papers
 from axv.catalog.lookup import catalog_files, catalog_papers
 from axv.common.errors import AxvError
 from axv.pipeline.recall import STAGE
-from axv.pipeline.runtime.agents.chunks import write_chunks
+from axv.pipeline.runtime.agents.chunks import chunk_folders, write_chunks
 from axv.pipeline.runtime.expectations import Outcome
+from axv.pipeline.runtime.results import rows_carried
 from axv.pipeline.runtime.runs import Run, jsonl_text, read_jsonl
 from axv.pipeline.runtime.status.tables import counts_table, papers_table
 from axv.pipeline.runtime.step import Given, Papers, Size, Skill, Step, Taken
@@ -56,10 +57,18 @@ def take(given: Given) -> Taken:
         found = catalog_papers(asked.ids, given.config, given.environment)
         return Taken([found[paper] for paper in asked.ids])
     catalog, files = catalog_files(given.config, given.environment)
-    chosen = batch_papers(files, asked.day)
-    if not chosen.papers:
-        raise AbstractError(f"the catalog in {catalog} holds no paper of the batch of {asked.day.isoformat()}; bring it up to date with axv catalog pull")
-    return Taken(in_judging_order(chosen.papers, asked.day), chosen.withdrawn)
+    try:
+        chosen = batch_papers(files, asked.day)
+    except BatchError as error:
+        raise AbstractError(f"{error} (the catalog in {catalog})") from None
+    if not asked.ids:
+        return Taken(in_judging_order(chosen.papers, asked.day), chosen.withdrawn)
+    held = {paper["id"]: paper for paper in chosen.papers}
+    left_out = {paper["id"] for paper in chosen.withdrawn}
+    if strangers := [paper for paper in asked.ids if paper not in held]:
+        why = "; ".join(f"{paper} was withdrawn" if paper in left_out else f"{paper} is not among its new papers" for paper in strangers)
+        raise AbstractError(f"the batch of {asked.day.isoformat()} does not hold every paper named: {why}")
+    return Taken(in_judging_order([held[paper] for paper in asked.ids], asked.day))
 
 
 def in_judging_order(papers: Sequence[Mapping[str, Any]], day: date) -> Papers:
@@ -75,6 +84,14 @@ def prepare(part: Run, papers: Papers, chosen: Mapping[str, Any], _given: Given)
         write_pages(folder / PAGES, group, chosen["page_size"])
 
     write_chunks(part, NAME, [row | {VERSION: paper[VERSION]} for row, paper in zip(rows, papers, strict=True)], groups, write)
+
+
+def digests(part: Run) -> dict[str, dict[str, str]]:
+    return {
+        paper["id"]: {"abstract_sha256": hashlib.sha256(paper_text(paper).encode()).hexdigest()}
+        for chunk in chunk_folders(part)
+        for paper in read_jsonl(chunk / PAPERS)
+    }
 
 
 def enters_main_text(row: Mapping[str, Any]) -> bool:
@@ -158,12 +175,13 @@ STEP = Step(
     timeout=900,
     model="sonnet",
     source=None,
-    named_papers_need_source=False,
     expected=(ENTERS, STAYS_OUT),
     preparing="Writing the chunks",
     counts=frozenset(statistics([], {})["counts"]),
+    carry=rows_carried(PAPERS, JUDGMENTS),
     take=take,
     entering=None,
+    digests=digests,
     prepare=prepare,
     sum_up=sum_up,
     outcomes=outcomes,

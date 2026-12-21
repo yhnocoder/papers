@@ -20,7 +20,7 @@ KNOWN = {
 
 
 def coined():
-    runs = SAVED / "data" / "reading" / "runs" / "date-2026-12-10"
+    runs = SAVED / "data" / "reading" / "runs" / "date-2026-12-11"
     rows = [json.loads(line) for run in ("20261217T144636Z", "20261218T112856Z") for line in (runs / run / "reading" / "notes.jsonl").read_text().splitlines()]
     return [term | {"paper": row["id"]} for row in rows for term in row["terms"]]
 

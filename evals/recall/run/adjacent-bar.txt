@@ -6,7 +6,7 @@
 # turn Interested. A paper of the wrong kind, a narrow attack on one setting, must stay `out`; if the scope check stops
 # asking what kind of work it is, those come back in scope. PicoVMs is general infrastructure for agent evaluation and RL
 # with strong evidence, so it must stay `related+`; Abstract once dropped it, so it also checks that step.
-# Papers of 2026-12-10, verdicts confirmed by the user on 2026-12-15.
+# Papers of 2026-12-11, verdicts confirmed by the user on 2026-12-15.
 
 2612.16328 related  # HarnessWeaver: Continual Self-Improvement through Task-Conditioned Harness Composition and Model Routing
 2612.15715 related  # What the DOM Forgets: Provenance, Relevance, and Browser-Agent Security

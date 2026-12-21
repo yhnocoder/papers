@@ -61,10 +61,10 @@ description: 调优论文筛选的判断标准：找出判错的论文，并行�
 
 在仓库根目录用 `uv run --project packages/axv axv` 调用，具体用法以 `--help` 为准。
 
-- `axv recall run`：两步都跑，用 `--abstract-instructions`、`--main-text-instructions` 指定说明。改了 taste 或 Abstract 的说明时用它，因为两步的输入都变了。
-- `axv recall main-text`：只跑 Main text，用 `--instructions` 指定说明，`--from` 沿用某次运行的 Abstract 结果。只改了 Main text 的说明时用它，并且要带 `--from` 指向问题出现的那次运行：这样 Abstract 留下的待定问题照样传过来，和对照运行只差这一份说明，也省下重跑 Abstract 的钱。
-- `axv recall abstract`：只跑 Abstract，用 `--instructions` 指定说明。
-- 三条命令都接受 `--taste`、`--expect`、`--model`，也都接受日期或论文列表；预期文件本身就可以当论文列表：`axv recall run 文件 --expect 文件`。论文 id 存在 zsh 的一个变量里时不会自动拆开，用数组或写进文件再传。
+- `axv recall`：两步都跑，用 `--abstract-instructions`、`--main-text-instructions` 指定说明。改了 taste 或 Abstract 的说明时用它，因为两步的输入都变了。
+- `axv recall --step main-text`：只跑 Main text。跟 `DATE` 或 `DATE ID ...` 时读这一天本机当前的 Abstract 结果，Abstract 留下的待定问题照样传过来，和对照运行只差这一份说明，也省下重跑 Abstract 的钱；只跟论文号时当作 Abstract 放行、没有待定问题。注意 `DATE ID ...` 的运行会补到这一天的当前结果上，成为新的当前结果。
+- `axv recall --step abstract`：只跑 Abstract。
+- 都接受 `--taste`、`--expect`、`--model`，范围写 `DATE`、`DATE ID ...` 或论文列表；预期文件本身就可以当论文列表：`axv recall 文件 --expect 文件`。论文 id 存在 zsh 的一个变量里时不会自动拆开，用数组或写进文件再传。`--dry-run` 只列出每篇的输入，不启动 agent。
 - `axv status`：看正在跑的运行（Recall 和 Curate 的都列）。运行目录在配置 `[pipeline]` 的 `dir` 下按阶段分开：Recall 的在 `recall/runs/`（本仓库是 `data/recall/runs/`），Curate 的在 `curate/runs/`。
 
 ### 读结果
@@ -73,11 +73,11 @@ description: 调优论文筛选的判断标准：找出判错的论文，并行�
 
 - 篇数：都在各步的 `statistics.counts` 里。Abstract 看 `abstract.statistics.counts.enters_main_text`；Main text 看 `main-text.statistics.counts.by_tier`，按档位数，和流程表里各档的范围对照。
 - 预期：`expectations.not_as_expected` 列出不符合预期的论文和当时的理由；`expectations.unjudged` 列出没有判断的论文，比如拿不到正文的，它们不在前一项里，但也没有通过检查。
-- 接着某个 agent 的会话问它的命令，见 `axv recall run --help` 的「where the results go」。
+- 接着某个 agent 的会话问它的命令，见 `axv recall --help` 的「where the results go」。
 
 ### 标准集
 
-放在 `evals/recall/<命令>/` 下，目录名就是它要配的命令：`abstract/` 给 `axv recall abstract`，`run/` 给 `axv recall run`。`run/` 下的用 `run` 跑，不用 `--from`，因为期望 Related 及以上的论文被 Abstract 判了不想看，也算不符合预期；期望结论只用 `related+`、`related`、`out`。
+放在 `evals/recall/<目录>/` 下，目录对应要配的命令：`abstract/` 给 `axv recall --step abstract`，`run/` 给 `axv recall`（两步都跑）。`run/` 下的两步都跑，因为期望 Related 及以上的论文被 Abstract 判了不想看，也算不符合预期；期望结论只用 `related+`、`related`、`out`。
 
 `--expect` 只接受一个文件。要一起检查几份，把它们合成一个临时文件再传。
 

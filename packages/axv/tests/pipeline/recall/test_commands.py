@@ -1,6 +1,8 @@
+import hashlib
 import json
 import re
 import shutil
+from pathlib import Path
 
 from support.edits import rows_in
 from support.recalling import FIXTURES, REJECTED, cached, cached_at_catalog_version, ran_in, recall, text
@@ -9,7 +11,7 @@ from support.served import HTML, PDFS, Arxiv
 from support.upstream import FIRST_STEP, SECOND_STEP, UNSURE, WANTED
 
 PDF_ROW = json.loads((FIXTURES / "main-text-chunk" / "judged.jsonl").read_text().splitlines()[0])
-DAY = rows_in(FIXTURES / "batch-2026-06-04.judged.jsonl")
+DAY = rows_in(FIXTURES / "batch-2026-06-05.judged.jsonl")
 UNCACHED = "2606.05489"
 LETTING_IN = ("2606.05489v1", "2606.05769v2", "2606.06477v1", "2606.05817v1", "2606.06492v2", "2606.05342v2")
 FIRST = {"abstract/01": [text([FIRST_STEP[UNSURE], FIRST_STEP[WANTED]])]}
@@ -87,7 +89,7 @@ def test_a_refusal_while_obtaining_main_texts_stops_the_step_before_any_agent_an
 def test_one_agent_reads_no_more_main_text_than_a_chunk_holds(tmp_path):
     cached_at_catalog_version(tmp_path, UNSURE, WANTED)
     plan = {"main-text/01": [text([SECOND_STEP[UNSURE] | {"answer": None}])], "main-text/02": [text([SECOND_STEP[WANTED]])]}
-    ran = recall(tmp_path, plan, "--chunk-chars", "50000", asked=[UNSURE, WANTED], command="main-text")
+    ran = recall(tmp_path, plan, "--main-text-chunk-chars", "50000", asked=[UNSURE, WANTED], command="main-text")
     assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, ["01", "02"])
 
 
@@ -101,9 +103,10 @@ def test_an_answer_left_out_for_the_question_of_the_abstract_step_fails_the_chec
 def test_a_run_whose_main_text_step_failed_goes_on_with_it_when_resumed_and_does_not_judge_the_abstracts_again(tmp_path):
     ran = two_steps(tmp_path, FIRST | {"main-text/01": [BROKEN_SECOND, BROKEN_SECOND]})
     name = json.loads(ran.stdout)["run"]
+    label = Path(json.loads(ran.stdout)["result"]).parent.name
     assert ran.code == 3
     assert "in its Main text step" in ran.stderr
-    assert f"--resume {name}" in ran.stderr
+    assert f"axv recall --resume recall/{label}/{name}\n" in ran.stderr
     ran = two_steps(tmp_path, {"main-text/01": [SECOND]}, "--resume", name)
     summary = json.loads(ran.stdout)
     assert (ran.code, [call["step"] for call in ran.calls]) == (0, ["main-text"])
@@ -113,18 +116,18 @@ def test_a_run_whose_main_text_step_failed_goes_on_with_it_when_resumed_and_does
 def test_the_main_text_step_does_not_start_while_the_abstract_step_is_unfinished(tmp_path):
     ran = two_steps(tmp_path, {"abstract/01": [REJECTED]})
     summary = json.loads(ran.stdout)
-    assert (ran.code, [call["step"] for call in ran.calls]) == (5, ["abstract"])
+    assert (ran.code, [call["step"] for call in ran.calls]) == (1, ["abstract"])
     assert summary["main-text"]["ended"] == "not_started"
     assert not folders(tmp_path, ran.stdout, "main-text")[1].exists()
     assert "in its Abstract step" in ran.stderr
 
 
-def test_a_run_is_resumed_only_by_the_command_that_made_it(tmp_path):
+def test_a_run_goes_on_with_the_steps_it_was_started_with(tmp_path):
     ran = two_steps(tmp_path, {"abstract/01": [REJECTED]})
     name = json.loads(ran.stdout)["run"]
-    ran = recall(tmp_path, {}, "--resume", name, asked=[UNSURE, WANTED], command="abstract")
-    assert (ran.code, ran.calls) == (1, [])
-    assert f"{name} was made by axv recall run" in ran.stderr
+    ran = recall(tmp_path, {}, "--resume", name, asked=[], command="abstract")
+    assert (ran.code, ran.calls) == (2, [])
+    assert "runs the steps abstract, main-text; leave --step out to go on with it" in ran.stderr
 
 
 def test_the_expectations_of_a_run_are_compared_with_where_each_paper_ends(tmp_path):
@@ -157,7 +160,7 @@ def test_expecting_a_tier_or_a_tier_and_above_tells_each_tier_apart(tmp_path):
     assert compared["as_expected"] == 0
     missed = [(row["id"], row["expected"], row["tier"]) for row in compared["not_as_expected"]]
     assert missed == [(UNSURE, "interested+", "related"), (WANTED, "related", "interested")]
-    terminal = ran_in(tmp_path, "recall", "run", UNSURE, WANTED, "--resume", json.loads(ran.stdout)["run"], "--expect", "cases.txt", stdout=Terminal())
+    terminal = ran_in(tmp_path, "recall", UNSURE, WANTED, "--resume", json.loads(ran.stdout)["run"], "--expect", "cases.txt", stdout=Terminal())
     shown = " ".join(plain(terminal.stdout).split())
     assert "expected interested+, judged related · model" in shown
     assert "expected related, judged interested · featured candidate · interesting · model" in shown
@@ -165,38 +168,49 @@ def test_expecting_a_tier_or_a_tier_and_above_tells_each_tier_apart(tmp_path):
 
 def test_main_text_of_a_day_reads_the_papers_let_in_by_the_latest_run_that_judged_every_abstract(tmp_path):
     plan = {f"abstract/{number:02d}": [text(DAY[start : start + 6])] for number, start in enumerate(range(0, len(DAY), 6), 1)}
-    ran = recall(tmp_path, plan, asked=["2026-06-04"])
-    finished = json.loads(ran.stdout)["result"]
+    ran = recall(tmp_path, plan, asked=["2026-06-05"])
+    finished = tmp_path / json.loads(ran.stdout)["result"]
     assert ran.code == 0
-    ran = recall(tmp_path, {"abstract/01": [REJECTED]}, asked=["2026-06-04"])
-    assert ran.code == 5
-    ran = recall(tmp_path, {}, asked=["2026-06-04"], command="main-text", arxiv=Arxiv().without(*LETTING_IN))
+    ran = recall(tmp_path, {"abstract/01": [REJECTED]}, asked=["2026-06-05"])
+    assert ran.code == 1
+    ran = recall(tmp_path, {}, asked=["2026-06-05"], command="main-text", arxiv=Arxiv().without(*LETTING_IN))
     summary = json.loads(ran.stdout)
     result, _work = folders(tmp_path, ran.stdout, "main-text")
-    assert (ran.code, ran.calls, summary["from"]) == (0, [], finished)
+    read_from = {row["from"]["abstract"]["run"] for row in rows_in(result / "inputs.jsonl")}
+    assert (ran.code, ran.calls, read_from) == (0, [], {f"recall/{finished.parent.name}/{finished.name}"})
     letting_in = [row["id"] for row in DAY if row["interest"] != "no"]
     assert [paper["id"] for paper in rows_in(result / "papers.jsonl")] == letting_in
     assert [paper["id"] for paper in summary["main-text"]["statistics"]["without_text"]] == letting_in
 
 
-def test_from_names_the_run_as_status_does_or_by_its_folder(tmp_path):
-    plan = {f"abstract/{number:02d}": [text(DAY[start : start + 6])] for number, start in enumerate(range(0, len(DAY), 6), 1)}
-    ran = recall(tmp_path, plan, asked=["2026-06-04"])
-    finished = tmp_path / json.loads(ran.stdout)["result"]
-    named = f"{finished.parent.name}/{finished.name}"
-    for given in (named, finished.name, str(finished), str(finished.relative_to(tmp_path))):
-        ran = recall(tmp_path, {}, "--from", given, asked=["2026-06-04"], command="main-text", arxiv=Arxiv().without(*LETTING_IN))
-        assert (ran.code, tmp_path / json.loads(ran.stdout)["from"]) == (0, finished), ran.stderr
-    ran = recall(tmp_path, {}, "--from", "date-2026-06-04/20990101T000000Z", asked=["2026-06-04"], command="main-text")
+def test_resume_names_the_run_as_it_was_printed_without_its_stage_by_its_time_alone_or_by_its_folder(tmp_path):
+    ran = two_steps(tmp_path, {"abstract/01": [REJECTED]})
+    stopped = tmp_path / json.loads(ran.stdout)["result"]
+    printed = f"recall/{stopped.parent.name}/{stopped.name}"
+    assert f"axv recall --resume {printed}" in ran.stderr
+    for given in (printed, f"{stopped.parent.name}/{stopped.name}", stopped.name, str(stopped), str(stopped.relative_to(tmp_path))):
+        ran = recall(tmp_path, {}, "--resume", given, "--dry-run", asked=[], command="run")
+        assert (ran.code, json.loads(ran.stdout)) == (0, {"dry_run": True, "run": printed, "goes_on_with": ["abstract", "main-text"]}), ran.stderr
+    ran = recall(tmp_path, {}, "--resume", "date-2026-06-05/20990101T000000Z", asked=[], command="run")
     assert ran.code == 1
-    assert "no run named date-2026-06-04/20990101T000000Z is in" in ran.stderr
-    assert ran.stderr.rstrip().endswith("no folder of that name exists either")
+    assert "no run named date-2026-06-05/20990101T000000Z is in" in ran.stderr
+
+
+def test_a_run_named_by_its_time_alone_that_more_than_one_label_holds_is_refused_with_each_full_name(tmp_path):
+    ran = two_steps(tmp_path, {"abstract/01": [REJECTED]})
+    stopped = tmp_path / json.loads(ran.stdout)["result"]
+    other = stopped.parent.with_name("date-2026-06-05") / stopped.name
+    shutil.copytree(stopped, other)
+    ran = recall(tmp_path, {}, "--resume", stopped.name, asked=[], command="run")
+    assert ran.code == 1
+    assert f"recall/date-2026-06-05/{stopped.name}" in ran.stderr
+    assert f"recall/{stopped.parent.name}/{stopped.name}" in ran.stderr
 
 
 def test_on_a_terminal_each_step_is_summed_up_and_the_papers_of_each_tier_come_with_their_summaries(tmp_path):
     ran = two_steps(tmp_path, FIRST | {"main-text/01": [SECOND]})
     name = json.loads(ran.stdout)["run"]
-    shown = ran_in(tmp_path, "recall", "run", UNSURE, WANTED, "--resume", name, stdout=Terminal()).stdout
+    shown = ran_in(tmp_path, "recall", UNSURE, WANTED, "--resume", name, stdout=Terminal()).stdout
     flat = "".join(plain(shown).split())
     assert "Abstract" in flat
     assert "TiersInterested1Related0Out1" in flat
@@ -220,10 +234,76 @@ def test_main_text_reads_the_version_abstract_judged_even_when_the_cache_holds_a
 
 def test_main_text_refuses_an_abstract_run_that_did_not_record_the_version_it_judged(tmp_path):
     plan = {f"abstract/{number:02d}": [text(DAY[start : start + 6])] for number, start in enumerate(range(0, len(DAY), 6), 1)}
-    ran = recall(tmp_path, plan, asked=["2026-06-04"])
+    ran = recall(tmp_path, plan, asked=["2026-06-05"])
     papers = tmp_path / json.loads(ran.stdout)["result"] / "abstract" / "papers.jsonl"
     papers.write_text(text({name: value for name, value in row.items() if name != "version"} for row in rows_in(papers)))
-    ran = recall(tmp_path, {}, asked=["2026-06-04"], command="main-text")
+    ran = recall(tmp_path, {}, asked=["2026-06-05"], command="main-text")
     assert (ran.code, ran.calls) == (1, [])
     assert f"the Abstract step of {papers.parent.parent} does not record which version of each paper it read" in ran.stderr
-    assert ran.stderr.rstrip().endswith("run it again with axv recall run")
+    assert ran.stderr.rstrip().endswith("run it again with axv recall")
+
+
+def day_judged_by_abstract(tmp_path):
+    plan = {f"abstract/{number:02d}": [text(DAY[start : start + 6])] for number, start in enumerate(range(0, len(DAY), 6), 1)}
+    ran = recall(tmp_path, plan, asked=["2026-06-05"])
+    assert ran.code == 0
+    return tmp_path / json.loads(ran.stdout)["result"]
+
+
+def test_a_paper_of_a_day_judged_again_replaces_its_judgment_in_the_current_result_of_the_day_and_keeps_the_others(tmp_path):
+    first = day_judged_by_abstract(tmp_path)
+    paper = DAY[0]["id"]
+    again = DAY[0] | {"why": DAY[0]["why"] + "（再判）"}
+    ran = recall(tmp_path, {"abstract/01": [text([again])]}, asked=["2026-06-05", paper])
+    result = tmp_path / json.loads(ran.stdout)["result"]
+    judged = {row["id"]: row["why"] for row in rows_in(result / "abstract" / "judgments.jsonl")}
+    assert (ran.code, len(ran.calls)) == (0, 1)
+    assert json.loads((result / "run.json").read_text())["abstract"]["base"] == f"recall/date-2026-06-05/{first.name}"
+    assert judged == {row["id"]: row["why"] for row in DAY} | {paper: again["why"]}
+    assert [row["id"] for row in rows_in(result / "abstract" / "inputs.jsonl") if row["id"] == paper] == [paper]
+
+
+def test_a_paper_named_with_a_day_that_its_batch_does_not_hold_is_refused_before_any_run(tmp_path):
+    ran = recall(tmp_path, {}, asked=["2026-06-05", UNCACHED, "2606.04031"])
+    assert (ran.code, ran.calls) == (1, [])
+    assert "the batch of 2026-06-05 does not hold every paper named: 2606.04031" in ran.stderr
+    assert not (tmp_path / "recall").exists()
+
+
+def test_the_inputs_of_each_step_record_the_version_and_a_checksum_of_what_each_paper_was_judged_from(tmp_path):
+    ran = two_steps(tmp_path, FIRST | {"main-text/01": [SECOND]})
+    result = tmp_path / json.loads(ran.stdout)["result"]
+    abstracts = {row["id"]: row for row in rows_in(result / "abstract" / "inputs.jsonl")}
+    texts = {row["id"]: row for row in rows_in(result / "main-text" / "inputs.jsonl")}
+    read = tmp_path / json.loads(ran.stdout)["work"] / "main-text" / "chunks" / "01" / "papers" / WANTED
+    assert {paper: row["version"] for paper, row in abstracts.items()} == {UNSURE: 2, WANTED: 1}
+    assert all(len(row["abstract_sha256"]) == 64 for row in abstracts.values())
+    body = (read / "paper.md").read_bytes() + (read / "appendix.md").read_bytes()
+    assert texts[WANTED]["main_text_sha256"] == hashlib.sha256(body).hexdigest()
+    assert texts[UNSURE]["question"] == FIRST_STEP[UNSURE]["question"]
+    assert {row["from"]["abstract"]["run"] for row in texts.values()} == {f"recall/{result.parent.name}/{result.name}"}
+
+
+def test_a_dry_run_lists_each_paper_and_what_would_run_without_starting_any_agent_or_making_a_run(tmp_path):
+    ran = recall(tmp_path, {}, "--dry-run", asked=["2026-06-05"], command="run")
+    shown = json.loads(ran.stdout)
+    assert (ran.code, ran.calls, (tmp_path / "recall").exists()) == (0, [], False)
+    assert shown["starts"] == "recall/date-2026-06-05/RUN"
+    assert {name: plan["base"] for name, plan in shown["steps"].items()} == {"abstract": None, "main-text": None}
+    assert sorted(paper["id"] for paper in shown["papers"]) == sorted(row["id"] for row in DAY)
+    first = day_judged_by_abstract(tmp_path)
+    ran = recall(tmp_path, {}, "--dry-run", "--step", "main-text", asked=["2026-06-05", UNSURE])
+    shown = json.loads(ran.stdout)
+    question = next(row["question"] for row in DAY if row["id"] == UNSURE)
+    assert (ran.code, shown["papers"]) == (0, [{"id": UNSURE, "version": 2, "question": question}])
+    assert shown["from"]["abstract"]["run"] == f"recall/date-2026-06-05/{first.name}"
+    ran = recall(tmp_path, {}, "--dry-run", asked=[UNSURE, WANTED])
+    shown = json.loads(ran.stdout)
+    assert (ran.code, shown["starts"].startswith("recall/papers-"), "base" in shown["steps"]["abstract"]) == (0, True, False)
+
+
+def test_the_papers_catalog_list_gives_for_a_day_are_the_ones_recall_judges(tmp_path):
+    ran = recall(tmp_path, {}, "--dry-run", asked=["2026-06-05"])
+    listed = ran_in(tmp_path, "catalog", "list", "2026-06-05")
+    assert listed.code == 0
+    assert sorted(json.loads(line)["id"] for line in listed.stdout.splitlines()) == sorted(paper["id"] for paper in json.loads(ran.stdout)["papers"])

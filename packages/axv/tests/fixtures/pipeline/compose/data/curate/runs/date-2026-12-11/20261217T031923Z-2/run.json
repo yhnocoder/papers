@@ -1,0 +1,15 @@
+{
+ "date": "2026-12-11",
+ "steps": [
+  "curate"
+ ],
+ "model": "opus",
+ "extra": null,
+ "started_at": "2026-12-17T03:19:23+00:00",
+ "papers": 139,
+ "curate": {
+  "chunk_size": 7,
+  "chunk_chars": 420000
+ },
+ "from": "recall/date-2026-12-11/20261217T031336Z"
+}

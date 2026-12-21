@@ -203,10 +203,10 @@ def edition_problems(day: Day, edition: Mapping[str, Any]) -> list[str]:
         basic, translated = paper["basic"], day.translations.get(paper["basic"]["id"])
         if not (paper["featured"] and paper["featured"]["translation"]):
             continue
-        if translated is None or translated.pdf is None or not translated.pdf.is_file():
-            problems.append(f"{basic['id']} is marked as translated, but its PDF is not where translate kept it")
-        elif translated.version != basic["version"]:
+        if translated is not None and translated.version != basic["version"]:
             problems.append(f"{basic['id']} is marked as translated, but translate translated v{translated.version} and the edition has v{basic['version']}")
+        elif translated is None or translated.pdf is None or not (translated.pdf.is_file() or day.elsewhere(translated)):
+            problems.append(f"{basic['id']} is marked as translated, but its PDF is neither where translate kept it nor in the bucket of translations")
     return problems
 
 

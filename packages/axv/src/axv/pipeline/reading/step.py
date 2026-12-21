@@ -2,26 +2,31 @@ import json
 import shutil
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 from rich.console import RenderableType
 from rich.text import Text
 
-from axv.common.errors import AxvError
+from axv.catalog.lookup import catalog_papers
+from axv.common.errors import AxvError, UsageError
 from axv.common.progress import status_line
 from axv.papers.figures import FIGURES, Figure, Obtained, figures_in, obtained_figures
 from axv.pipeline.curate import step as curate
 from axv.pipeline.reading import STAGE
 from axv.pipeline.recall import main_text
-from axv.pipeline.recall.texts import APPENDIX_FILE, BODY_FILE, LIST, TEXTS, text_folder
-from axv.pipeline.runtime.agents.chunks import CHUNKS, write_named_chunks
+from axv.pipeline.recall.texts import APPENDIX_FILE, BODY_FILE, LIST, TEXTS, kept_texts, text_digests
+from axv.pipeline.runtime.agents.chunks import CHUNKS, chunk_folders, write_named_chunks
 from axv.pipeline.runtime.expectations import Outcome
 from axv.pipeline.runtime.phrases import counted
-from axv.pipeline.runtime.runs import RUN, Run, jsonl_text, located, read_json, read_jsonl, recorded
+from axv.pipeline.runtime.results import FROM, INPUTS, carried_folders, rows_carried
+from axv.pipeline.runtime.runs import RUN, Run, jsonl_text, read_json, read_jsonl, recorded, referenced, section
 from axv.pipeline.runtime.status.tables import counts_table, papers_table
-from axv.pipeline.runtime.step import DataFile, Given, Papers, Skill, Step, Taken
+from axv.pipeline.runtime.step import DataFile, Given, Papers, Skill, Step, Taken, fields
+from axv.pipeline.runtime.summary import JUDGMENTS
 from axv.pipeline.tiers import FEATURED_TIER, INTERESTED, LABELS
+from axv.pipeline.versions import VERSION
 from axv.skills.checking import PAPERS
 from axv.skills.reading.note import NOTE, length, parsed
 
@@ -32,8 +37,10 @@ GLOSSARY_FILE = "glossary.json"
 GLOSSARY_INDEX = "glossary.md"
 NOTES = "notes"
 NOTES_FILE = "notes.jsonl"
-KEPT_FROM_AGENT = ("process.md", "drafts")
-CARRIED = ("id", "title", "tier", "chunk", "from_pdf")
+PROCESS = "process.md"
+DRAFTS = "drafts"
+KEPT_FROM_AGENT = (PROCESS, DRAFTS)
+CARRIED = ("id", "title", VERSION, "tier", "chunk", "from_pdf")
 
 
 class ReadingError(AxvError):
@@ -49,24 +56,43 @@ def noted(origin: Path) -> list[dict[str, Any]]:
 
 
 def take(given: Given) -> Taken:
-    if given.origin is None:
-        raise ReadingError("Reading goes on from a run whose Curate step judged every paper, and none was found")
-    tiered = noted(given.origin)
-    if not given.asked.ids:
-        return Taken([paper for paper in tiered if paper["tier"] in NOTED])
+    asked = given.asked
+    if asked.day is None:
+        if given.tier not in NOTED:
+            raise UsageError("papers outside any day have no tier from Curate; give it with --as featured or --as interested")
+        found = catalog_papers(asked.ids, given.config, given.environment)
+        return Taken(
+            [
+                {"id": paper, "title": found[paper]["title"], VERSION: found[paper][VERSION], "tier": given.tier, "chunk": None, "from_pdf": None}
+                for paper in asked.ids
+            ]
+        )
+    if given.tier is not None:
+        raise UsageError("--as gives the tier of papers outside any day; a paper of a day has the tier Curate gave it")
+    origin = given.upstream(curate.STEP)
+    taken_from = {curate.NAME: origin}
+    tiered = noted(origin)
+    if not asked.ids:
+        return Taken([paper for paper in tiered if paper["tier"] in NOTED], taken_from=taken_from)
     by_id = {paper["id"]: paper for paper in tiered}
-    if unknown := [paper for paper in given.asked.ids if paper not in by_id]:
-        raise ReadingError(f"Curate in {given.origin} gave no tier to {', '.join(unknown)}")
-    if unnoted := [f"{paper} ({LABELS[by_id[paper]['tier']]})" for paper in given.asked.ids if by_id[paper]["tier"] not in NOTED]:
-        raise ReadingError(f"Reading writes notes for Featured and Interested papers only, and Curate in {given.origin} put these lower: {', '.join(unnoted)}")
-    return Taken([by_id[paper] for paper in given.asked.ids])
+    named = Run.of(origin).full_name
+    if unknown := [paper for paper in asked.ids if paper not in by_id]:
+        raise ReadingError(f"Curate of {asked.day.isoformat()} ({named}) gave no tier to {', '.join(unknown)}")
+    if unnoted := [f"{paper} ({LABELS[by_id[paper]['tier']]})" for paper in asked.ids if by_id[paper]["tier"] not in NOTED]:
+        raise ReadingError(
+            f"Reading writes notes for Featured and Interested papers only,"
+            f" and Curate of {asked.day.isoformat()} ({named}) put these lower: {', '.join(unnoted)}"
+        )
+    return Taken([by_id[paper] for paper in asked.ids], taken_from=taken_from)
 
 
-def main_text_run(origin: Path) -> Run:
+def main_text_run(origin: Path) -> Run | None:
+    inputs = origin / curate.NAME / INPUTS
+    if inputs.is_file():
+        held = next((section(row, FROM).get(main_text.NAME) for row in read_jsonl(inputs) if section(row, FROM).get(main_text.NAME)), None)
+        return None if held is None else Run.of(referenced(held["run"], Run.of(origin).folder)).part(main_text.NAME)
     went_on_from = read_json(origin / RUN).get("from")
-    if not went_on_from:
-        raise ReadingError(f"{origin} does not name the run whose Main text step read the main texts")
-    return Run.of(located(went_on_from, Run.of(origin).folder)).part(main_text.NAME)
+    return Run.of(referenced(went_on_from, Run.of(origin).folder)).part(main_text.NAME) if went_on_from else None
 
 
 def paper_figures(texts: Path) -> list[Figure]:
@@ -109,14 +135,11 @@ def glossary_index(glossary: Path) -> str:
 
 
 def prepare(part: Run, papers: Papers, chosen: Mapping[str, Any], given: Given) -> None:
-    if given.origin is None:
-        raise ReadingError("Reading reads the main texts of the run that Curate went on from, and no Curate run was given")
-    source = main_text_run(given.origin)
-    folders = {paper["id"]: text_folder(source, paper["chunk"], paper["id"]) for paper in papers}
-    if gone := [paper for paper, folder in folders.items() if not folder.is_dir()]:
-        raise ReadingError(
-            f"the main texts that Main text read are gone from {source.work / CHUNKS}: {', '.join(gone)}; judge them again with axv recall main-text"
-        )
+    texts = part.work / TEXTS
+    origin = given.taken_from.get(curate.NAME)
+    from_pdf = kept_texts(texts, papers, given.config, given.environment, None if origin is None else main_text_run(origin))
+    papers = [paper | {"from_pdf": from_pdf[paper["id"]]} if paper["id"] in from_pdf else paper for paper in papers]
+    folders = {paper["id"]: texts / paper["id"] for paper in papers}
     asked = {paper["id"]: [] if paper["from_pdf"] else paper_figures(folders[paper["id"]]) for paper in papers}
     with status_line(given.environment.stderr, f"Obtaining the figures of {counted(len(papers), 'paper')}"):
         obtained, missed = obtained_figures([figure for figures in asked.values() for figure in figures], given.config, given.environment)
@@ -143,6 +166,12 @@ def prepare(part: Run, papers: Papers, chosen: Mapping[str, Any], given: Given) 
     write_named_chunks(part, papers, {paper["id"]: (paper["tier"], [paper]) for paper in papers}, write)
 
 
+def digests(part: Run) -> dict[str, dict[str, str]]:
+    glossaries = {chunk.name: sha256((chunk / GLOSSARY_FILE).read_bytes()).hexdigest() for chunk in chunk_folders(part) if (chunk / GLOSSARY_FILE).is_file()}
+    found = text_digests(part)
+    return {paper: held | ({"glossary_sha256": glossaries[paper]} if paper in glossaries else {}) for paper, held in found.items()}
+
+
 def kept_note(part: Run, row: Mapping[str, Any], tiers: Mapping[str, str]) -> dict[str, Any]:
     chunk = part.work / CHUNKS / row["chunk"]
     kept = part.result / NOTES / row["id"]
@@ -164,7 +193,6 @@ def kept_note(part: Run, row: Mapping[str, Any], tiers: Mapping[str, str]) -> di
         "id": row["id"],
         "tier": tiers[row["id"]],
         "title": note.title,
-        "note": recorded(kept / NOTE, part.folder),
         "figures": figures,
         "formulas": len(note.formulas),
         "glossary": list(dict.fromkeys(note.marks)),
@@ -193,6 +221,11 @@ def sum_up(part: Run, judgments: Sequence[Mapping[str, Any]], papers: Sequence[M
     notes = [kept_note(part, row, tiers) for row in judgments]
     (part.result / NOTES_FILE).write_text(jsonl_text(notes), encoding="utf-8")
     return {"notes": recorded(part.result / NOTES_FILE, part.folder), "statistics": statistics(notes)}
+
+
+def carry(part: Run, base: Run, redone: Sequence[str]) -> None:
+    rows_carried(PAPERS, JUDGMENTS, NOTES_FILE)(part, base, redone)
+    carried_folders(part.result / NOTES, base.result / NOTES, lambda name: name not in redone)
 
 
 def outcomes(part: Run, _last: bool) -> dict[str, Outcome]:  # noqa: FBT001
@@ -236,12 +269,13 @@ STEP = Step(
     timeout=3600,
     model=None,
     source=curate.STEP,
-    named_papers_need_source=True,
     expected=(),
     preparing="Copying the main texts, obtaining the figures and writing the chunks",
     counts=frozenset(statistics([])["counts"]),
     take=take,
     entering=None,
+    inputs=fields("id", VERSION, "tier"),
+    digests=digests,
     prepare=prepare,
     sum_up=sum_up,
     outcomes=outcomes,
@@ -249,4 +283,8 @@ STEP = Step(
     ended=ended,
     files=(DataFile(GLOSSARY, "the glossary, a JSON file whose terms the notes mark and look up", cached=GLOSSARY_FILE),),
     subagents=True,
+    results=(PAPERS, JUDGMENTS, NOTES_FILE, f"{NOTES}/*/{NOTE}", f"{NOTES}/*/{FIGURES}/**/*"),
+    process=(f"{NOTES}/*/{PROCESS}", f"{NOTES}/*/{DRAFTS}/**/*"),
+    cleared={NOTES_FILE: ("note",)},
+    carry=carry,
 )

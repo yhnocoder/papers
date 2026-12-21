@@ -2,21 +2,28 @@ from typing import Any
 
 from axv.pipeline.curate import STAGE
 from axv.pipeline.curate.step import PICK, REVIEW, TIERED
-from axv.pipeline.runtime.command import CommandHelp, add_command, shared_options
+from axv.pipeline.runtime.command import CommandHelp, add_command
 from axv.pipeline.runtime.step import Flow, Step
 from axv.pipeline.tiers import TIER_ORDER
 
-PAPERS = """\
-the papers it reads:
-  The papers that the Main text step of an earlier run judged: for DATE, all
-  of them; for named papers, those papers. That run is the one --from names,
-  or else the latest run of the same DATE or papers whose Main text step
-  judged every paper. The papers judged Interested go to two agents at once:
-  one reads the main text of each Featured candidate and makes it Featured
-  or keeps it Interested; the other goes through the rest of Interested one
-  by one, reads the main text of those it is unsure of, and makes Featured
-  the ones that are. Every other paper keeps the tier Main text gave it. Both
-  read the main texts that Main text read, from the work folder of that run.
+FORMS = f"""\
+  DATE           the papers the current Main text result of DATE judged. Those
+                 it put in Interested go to two agents at once: {REVIEW} reads
+                 the main text of each Featured candidate and makes it
+                 Featured or keeps it Interested; {PICK} goes through the rest
+                 of Interested one by one, from the abstract and the summary
+                 and reason Main text wrote, reads the main text of those it
+                 is unsure of, and makes Featured the ones that are. Every
+                 other paper keeps the tier Main text gave it
+  DATE ID ...    these papers of DATE, judged again; Main text must have put
+                 each in Interested, so judge a paper again with axv recall
+                 DATE ID first when it did not. The result is the current
+                 result of the day with these papers replaced
+  ID ... | FILE  papers outside any day, at the latest version the catalog
+                 holds, each taken for a Featured candidate and reviewed from
+                 its main text; such a run stays on this machine
+  The agents read the main texts Main text read, from the work folder of its
+  run when this machine has it.
 """
 EXPECT_EXAMPLE = """\
     2606.05633 out   # withdrawn
@@ -35,13 +42,13 @@ EXPECT_VALUES = f"""\
 
 def help_of(step: Step) -> CommandHelp:
     return CommandHelp(
-        summary="after recall: decide which papers are Featured",
+        summary="decide which Interested papers are Featured",
         description=(
-            "Decide the Featured papers among those a Main text step judged Interested, with two agents at once: one reviews the Featured candidates,"
-            " the other judges the rest of Interested one by one. Papers neither makes Featured keep the tier of Main text."
-            " Then give every paper its final tier and sum up."
+            "Decide the Featured papers among those Main text put in Interested, with two agents at once: one reviews the Featured candidates,"
+            " the other looks over the rest of Interested. Papers neither makes Featured keep the tier of Main text."
+            " Then give every paper its final tier and sum up. axv reading and axv translate go on from here."
         ),
-        papers=PAPERS,
+        forms=FORMS,
         expect_example=EXPECT_EXAMPLE,
         expect_values=EXPECT_VALUES,
         model=f"model in [{STAGE}] of the config, then {step.model}",
@@ -53,4 +60,4 @@ def help_of(step: Step) -> CommandHelp:
 
 
 def configure(commands: Any, flow: Flow) -> None:  # noqa: ANN401
-    add_command(commands, flow, STAGE, help_of(flow.commands[STAGE][0]), shared_options(STAGE, "what makes a paper Featured, which both agents judge by"))
+    add_command(commands, flow, STAGE, help_of(flow.commands[STAGE][0]), "what makes a paper Featured, which both agents judge by")

@@ -11,3 +11,7 @@ bucket = "dailypapers-catalog"
 
 [pipeline]
 dir = "data"
+
+[pipeline.remote]
+pool = "dailypapers-pool"
+translations = "dailypapers-zh"

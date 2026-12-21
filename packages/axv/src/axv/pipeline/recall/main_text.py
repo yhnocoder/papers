@@ -7,17 +7,22 @@ from rich.console import RenderableType
 from rich.text import Text
 
 from axv.catalog.lookup import catalog_papers
+from axv.common.buckets import Remote
+from axv.common.errors import AxvError
 from axv.common.progress import status_line
+from axv.common.uploads import Context, Uploads
 from axv.papers.main_texts import MainText, main_texts
+from axv.papers.shelf import Shelf
 from axv.papers.target import Versioned
 from axv.pipeline.recall import STAGE, abstract
-from axv.pipeline.recall.texts import APPENDIX_FILE, BODY_FILE, LIST, TEXTS, file_lines, readable_lines
+from axv.pipeline.recall.texts import LIST, TEXTS, file_lines, text_digests, write_text
 from axv.pipeline.runtime.agents.chunks import grouped_by, write_chunks
 from axv.pipeline.runtime.expectations import Outcome
 from axv.pipeline.runtime.phrases import counted
+from axv.pipeline.runtime.results import rows_carried
 from axv.pipeline.runtime.runs import Run, jsonl_text, read_jsonl
 from axv.pipeline.runtime.status.tables import counts_table, papers_summed_up, papers_table
-from axv.pipeline.runtime.step import Given, Papers, Size, Skill, Step, Taken
+from axv.pipeline.runtime.step import Given, Papers, Size, Skill, Step, Taken, fields
 from axv.pipeline.runtime.summary import JUDGMENTS
 from axv.pipeline.tiers import INTERESTED, LABELS, MAIN_TEXT_TIERS, OUT, RELATED
 from axv.pipeline.versions import VERSION, recorded_versions
@@ -28,9 +33,13 @@ CANDIDATE = "featured_candidate"
 CHUNK_FIELDS = ("id", "title", "question")
 
 
+class MainTextError(AxvError):
+    pass
+
+
 def judged_by_abstract(folder: Path, kept: Callable[[Mapping[str, Any]], bool]) -> Papers:
     papers = read_jsonl(folder / PAPERS)
-    versions = recorded_versions(papers, "Abstract", folder.parent, "axv recall run")
+    versions = recorded_versions(papers, "Abstract", folder.parent, "axv recall")
     titles = {paper["id"]: paper["title"] for paper in papers}
     rows = read_jsonl(folder / JUDGMENTS)
     return [{"id": row["id"], "title": titles[row["id"]], VERSION: versions[row["id"]], "question": row["question"]} for row in rows if kept(row)]
@@ -41,13 +50,24 @@ def entering(source: Run) -> Papers:
 
 
 def take(given: Given) -> Taken:
-    asked, origin = given.asked, given.origin
-    if asked.day is not None and origin is not None:
-        return Taken(entering(Run.of(origin).part(abstract.NAME)))
-    judged = {} if origin is None else {paper["id"]: paper for paper in judged_by_abstract(origin / abstract.NAME, lambda _row: True)}
-    found = catalog_papers([paper for paper in asked.ids if paper not in judged], given.config, given.environment)
-    looked_up = {paper: {"id": paper, "title": row["title"], VERSION: row[VERSION], "question": None} for paper, row in found.items()}
-    return Taken([judged.get(paper) or looked_up[paper] for paper in asked.ids])
+    asked = given.asked
+    if asked.day is None:
+        found = catalog_papers(asked.ids, given.config, given.environment)
+        return Taken([{"id": paper, "title": found[paper]["title"], VERSION: found[paper][VERSION], "question": None} for paper in asked.ids])
+    screened = given.upstream(abstract.STEP)
+    part = Run.of(screened).part(abstract.NAME)
+    if not asked.ids:
+        return Taken(entering(part), taken_from={abstract.NAME: screened})
+    judged = {row["id"]: row for row in read_jsonl(part.result / JUDGMENTS)}
+    letting_in = {paper["id"]: paper for paper in entering(part)}
+    if refused := [paper for paper in asked.ids if paper not in letting_in]:
+        why = "; ".join(f"{paper} was not judged by it" if paper not in judged else f"it judged {paper} {judged[paper]['interest']}" for paper in refused)
+        day = asked.day.isoformat()
+        raise MainTextError(
+            f"Main text reads the papers Abstract lets in, and Abstract of {day} ({Run.of(screened).full_name}) does not let in every paper named: {why};"
+            f" judge them again from their abstracts with axv recall {day} {' '.join(refused)}"
+        )
+    return Taken([letting_in[paper] for paper in asked.ids], taken_from={abstract.NAME: screened})
 
 
 def listing(papers: Sequence[Mapping[str, Any]], texts: Mapping[str, MainText]) -> str:
@@ -64,12 +84,7 @@ def write_chunk(folder: Path, papers: Sequence[Mapping[str, Any]], texts: Mappin
     (folder / PAPERS).write_text(jsonl_text({name: paper[name] for name in CHUNK_FIELDS} for paper in papers), encoding="utf-8")
     (folder / LIST).write_text(listing(papers, texts), encoding="utf-8")
     for paper in papers:
-        text = texts[paper["id"]]
-        paper_folder = folder / TEXTS / paper["id"]
-        paper_folder.mkdir(parents=True)
-        (paper_folder / BODY_FILE).write_text(readable_lines(text.body), encoding="utf-8")
-        if text.appendix and not text.from_pdf:
-            (paper_folder / APPENDIX_FILE).write_text(readable_lines(text.appendix) + "\n", encoding="utf-8")
+        write_text(folder / TEXTS / paper["id"], texts[paper["id"]])
 
 
 def prepare(part: Run, papers: Papers, chosen: Mapping[str, Any], given: Given) -> None:
@@ -91,6 +106,16 @@ def prepare(part: Run, papers: Papers, chosen: Mapping[str, Any], given: Given) 
     obtained = [paper for paper in papers if paper["id"] in texts]
     groups = grouped_by(obtained, lambda paper: len(texts[paper["id"]].body), chosen["chunk_size"], chosen["chunk_chars"])
     write_chunks(part, NAME, rows, groups, lambda folder, group: write_chunk(folder, group, texts))
+
+
+def digests(part: Run) -> dict[str, dict[str, str]]:
+    return text_digests(part)
+
+
+def originals(result: Path, remote: Remote, context: Context) -> Uploads:
+    rows = read_jsonl(result / NAME / PAPERS)
+    read = [Versioned(row["id"], row[VERSION]) for row in rows if row.get(VERSION) and not row.get("missing")]
+    return Uploads(before=Shelf(remote.pool).uploads(context.papers, read, context.stderr))
 
 
 def candidate(row: Mapping[str, Any]) -> bool:
@@ -193,15 +218,18 @@ STEP = Step(
     timeout=1800,
     model="sonnet",
     source=abstract.STEP,
-    named_papers_need_source=False,
     expected=MAIN_TEXT_TIERS,
     preparing="Obtaining the main texts and writing the chunks",
     counts=frozenset(statistics([], [])["counts"]),
+    carry=rows_carried(PAPERS, JUDGMENTS),
     take=take,
     entering=entering,
+    inputs=fields("id", VERSION, "question"),
+    digests=digests,
     prepare=prepare,
     sum_up=sum_up,
     outcomes=outcomes,
     shown=shown,
     ended=ended,
+    uploads=originals,
 )

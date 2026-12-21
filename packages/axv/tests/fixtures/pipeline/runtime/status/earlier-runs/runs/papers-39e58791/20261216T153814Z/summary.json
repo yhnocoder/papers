@@ -1,7 +1,7 @@
 {
  "run": "20261216T153814Z",
- "result": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z",
- "work": "/Users/zach/Projects/papers/data/recall/work/papers-39e58791/20261216T153814Z",
+ "result": "/srv/papers/data/recall/runs/papers-39e58791/20261216T153814Z",
+ "work": "/srv/papers/data/recall/work/papers-39e58791/20261216T153814Z",
  "ids": [
   "2606.06260",
   "2606.05528",
@@ -14,18 +14,18 @@
  ],
  "model": "haiku",
  "extra": null,
- "taste": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/taste.md",
+ "taste": "/srv/papers/packages/axv/src/axv/skills/recall/taste.md",
  "taste_sha256": "dd44cfed74e1d74fd75b1ff6c48a7f49c5b01056f577c98becb61a9ed7341264",
  "started_at": "2026-12-16T15:38:14+00:00",
  "papers": 4,
  "abstract": {
-  "instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/abstract/instructions.md",
+  "instructions": "/srv/papers/packages/axv/src/axv/skills/recall/abstract/instructions.md",
   "chunk_size": 100,
   "page_size": 20,
   "instructions_sha256": "ebb8fa6cec75c2619c2b9b9143e41e5494b2dbf9d453e5cdf8732ffbdfab7ede",
-  "result": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z/abstract",
-  "work": "/Users/zach/Projects/papers/data/recall/work/papers-39e58791/20261216T153814Z/abstract",
-  "sessions": "/Users/zach/Projects/papers/data/recall/work/papers-39e58791/20261216T153814Z/abstract/sessions",
+  "result": "/srv/papers/data/recall/runs/papers-39e58791/20261216T153814Z/abstract",
+  "work": "/srv/papers/data/recall/work/papers-39e58791/20261216T153814Z/abstract",
+  "sessions": "/srv/papers/data/recall/work/papers-39e58791/20261216T153814Z/abstract/sessions",
   "papers": 4,
   "chunks": 1,
   "ended": "finished",
@@ -55,7 +55,7 @@
      "passed": true,
      "problems": [],
      "outside": [],
-     "log": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z/abstract/logs/01.1.jsonl",
+     "log": "/srv/papers/data/recall/runs/papers-39e58791/20261216T153814Z/abstract/logs/01.1.jsonl",
      "detail": "",
      "blocker": "",
      "usage": {
@@ -87,7 +87,7 @@
   },
   "outside": {},
   "complete": true,
-  "judgments": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z/abstract/judgments.jsonl",
+  "judgments": "/srv/papers/data/recall/runs/papers-39e58791/20261216T153814Z/abstract/judgments.jsonl",
   "statistics": {
    "papers": 4,
    "enters_main_text": 2,
@@ -111,13 +111,13 @@
   "finished_at": "2026-12-16T15:38:44+00:00"
  },
  "main-text": {
-  "instructions": "/Users/zach/Projects/papers/packages/axv/src/axv/skills/recall/main-text/instructions.md",
+  "instructions": "/srv/papers/packages/axv/src/axv/skills/recall/main-text/instructions.md",
   "chunk_size": 7,
   "chunk_chars": 420000,
   "instructions_sha256": "08e3170e8c1155f1198e7384bc248fc1168315d30e3912a6d776eff422d0c39a",
-  "result": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z/main-text",
-  "work": "/Users/zach/Projects/papers/data/recall/work/papers-39e58791/20261216T153814Z/main-text",
-  "sessions": "/Users/zach/Projects/papers/data/recall/work/papers-39e58791/20261216T153814Z/main-text/sessions",
+  "result": "/srv/papers/data/recall/runs/papers-39e58791/20261216T153814Z/main-text",
+  "work": "/srv/papers/data/recall/work/papers-39e58791/20261216T153814Z/main-text",
+  "sessions": "/srv/papers/data/recall/work/papers-39e58791/20261216T153814Z/main-text/sessions",
   "papers": 2,
   "chunks": 1,
   "ended": "finished",
@@ -147,7 +147,7 @@
      "passed": true,
      "problems": [],
      "outside": [],
-     "log": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z/main-text/logs/01.1.jsonl",
+     "log": "/srv/papers/data/recall/runs/papers-39e58791/20261216T153814Z/main-text/logs/01.1.jsonl",
      "detail": "",
      "blocker": "",
      "usage": {
@@ -179,7 +179,7 @@
   },
   "outside": {},
   "complete": true,
-  "judgments": "/Users/zach/Projects/papers/data/recall/runs/papers-39e58791/20261216T153814Z/main-text/judgments.jsonl",
+  "judgments": "/srv/papers/data/recall/runs/papers-39e58791/20261216T153814Z/main-text/judgments.jsonl",
   "statistics": {
    "papers": 2,
    "counts": {

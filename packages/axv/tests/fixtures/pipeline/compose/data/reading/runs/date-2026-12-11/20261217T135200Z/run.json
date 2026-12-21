@@ -1,0 +1,23 @@
+{
+ "date": "2026-12-11",
+ "ids": [
+  "2612.16829",
+  "2612.17319",
+  "2612.16928",
+  "2612.15723",
+  "2612.17241"
+ ],
+ "steps": [
+  "reading"
+ ],
+ "extra": null,
+ "started_at": "2026-12-17T13:52:00+00:00",
+ "papers": 5,
+ "reading": {
+  "glossary": "glossary.json",
+  "featured_model": "opus",
+  "interested_model": "sonnet",
+  "glossary_sha256": "d211d32e95c868543b76d32a09868510557773ed76ba9aab4e405b7d02880ce6"
+ },
+ "from": "curate/date-2026-12-11/20261217T031923Z-2"
+}

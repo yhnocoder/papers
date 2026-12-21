@@ -7,6 +7,8 @@ from typing import Any, TextIO
 from axv.catalog.lookup import CatalogError, catalog_papers
 from axv.common.config import VARIABLE
 from axv.common.environment import Environment
+from axv.common.exits import PAPERS_FAILED, USAGE
+from axv.common.help import DescribedHelpFormatter, filled, grouped
 from axv.common.progress import Say, status_line
 from axv.papers.batch import obtain_each
 from axv.papers.library import Library, Obtained, arxiv_library
@@ -14,8 +16,8 @@ from axv.papers.rendering import BODY, PARTS, conversion_module
 from axv.papers.sources import EXPORT, SOURCES, Source
 from axv.papers.target import STDIN, Asked, Local, Paper, TargetError, Versioned, named, parse_target
 
-EXIT_USAGE = 2
-EXIT_MISSED = 3
+EXIT_USAGE = USAGE
+EXIT_MISSED = PAPERS_FAILED
 NAMES = [source.name for source in SOURCES]
 PAPER = "an arXiv identifier or an arxiv.org address, without a version for the latest one the catalog lists"
 
@@ -30,13 +32,18 @@ def configure(commands: Any) -> None:  # noqa: ANN401
     shared.add_argument(
         "--config", type=Path, metavar="PATH", help=f"the config file; otherwise ${VARIABLE}, then the nearest axv.toml upward, then ~/.config/axv.toml"
     )
-    fetch = commands.add_parser("fetch", parents=[shared], help="download the full text of papers into the axv cache")
+    paper = commands.add_parser(
+        "paper",
+        help="download the full text of papers, or convert it to Markdown",
+        description=filled("The full text of single papers, outside the stages: download it into the axv cache, or convert it to Markdown."),
+        formatter_class=DescribedHelpFormatter,
+    )
+    papers = paper.add_subparsers(dest="paper_command", metavar="COMMAND")
+    fetch = papers.add_parser("fetch", parents=[shared], help="download the full text of papers into the axv cache")
     fetch.add_argument("targets", nargs="+", metavar="TARGET", help=f"{PAPER}; {STDIN} reads one per line")
     fetch.add_argument("--dry-run", action="store_true", help="tell which targets the cache holds and which would be requested, without any request")
     fetch.set_defaults(run=run_fetch)
-    to = commands.add_parser("to", help="convert the full text of papers")
-    formats = to.add_subparsers(dest="format", required=True, metavar="FORMAT")
-    markdown = formats.add_parser("md", parents=[shared], help="Markdown, with the formulas as TeX; a pdf becomes plain text")
+    markdown = papers.add_parser("md", parents=[shared], help="convert the full text of papers to Markdown, with the formulas as TeX; a pdf becomes plain text")
     markdown.add_argument("targets", nargs="+", metavar="TARGET", help=f"{PAPER}, or an html or pdf file; {STDIN} reads one per line")
     markdown.add_argument(
         "-o", dest="output", type=Path, metavar="DIR", help="write each paper into a folder of its own in DIR; otherwise one paper goes to stdout"
@@ -45,6 +52,7 @@ def configure(commands: Any) -> None:  # noqa: ANN401
         "--parts", type=allowed_parts, metavar="NAMES", help=f"without -o, the parts to print, separated by commas, out of {', '.join(PARTS)}; otherwise {BODY}"
     )
     markdown.set_defaults(run=run_to)
+    grouped(paper, papers, (("commands", ("fetch TARGET ...", "md TARGET ...")),))
 
 
 def allowed_sources(text: str) -> list[Source]:

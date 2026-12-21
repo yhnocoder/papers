@@ -39,12 +39,6 @@ def dollars(cost: float) -> str:
     return f"${cost:.2f}"
 
 
-def asked_text(status: Mapping[str, Any]) -> str:
-    if "date" in status and "ids" in status:
-        return f"{status['date']} --ids {' '.join(status['ids'])}"
-    return status["date"] if "date" in status else " ".join(status["ids"])
-
-
 def papers_text(status: Mapping[str, Any]) -> str:
     if "date" in status and "ids" in status:
         return f"{counted(status['papers'], 'named paper')} of the batch of {status['date']}"
@@ -145,9 +139,7 @@ def footer(flow: Flow, status: Mapping[str, Any], *, watching: bool) -> Group:
         at_work = counted(status["agents_at_work"], "agent")
         lines.append(Text(f"Not counted yet: the cost of {at_work} at work, known only when an agent ends", style="dim"))
     if not status["running"]:
-        asked = asked_text(status)
-        if command := flow.command_of(steps):
-            lines.append(Text(f"To go on with it: {command} {asked} --resume {status['run']}", style="yellow"))
+        lines.append(Text(f"To go on with it: axv {status['stage']} --resume {status['name']}", style="yellow"))
     elif watching:
         lines.append(Text("Ctrl-C stops watching; the run goes on", style="dim"))
     else:

@@ -1,12 +1,12 @@
 import json
 import os
 import shutil
-from collections.abc import Generator, Iterable
+from collections.abc import Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from axv.common.errors import AxvError
 
@@ -15,6 +15,8 @@ RESULTS = "runs"
 WORK = "work"
 LOCK = "lock"
 SAME_SECOND_RUNS = 100
+RUN_DEPTH = 4
+REFERENCE_DEPTH = 3
 
 
 class RunError(AxvError):
@@ -57,12 +59,30 @@ def located(value: str, folder: Path) -> Path:
     return folder / value
 
 
+def reference(result: Path, folder: Path) -> str:
+    return Run.of(result).full_name if result.is_relative_to(folder) and len(result.relative_to(folder).parts) == RUN_DEPTH else str(result)
+
+
+def referenced(value: str, folder: Path) -> Path:
+    path = Path(value)
+    if not path.is_absolute() and len(path.parts) == REFERENCE_DEPTH:
+        return Run.at(folder, *path.parts).result
+    if path.is_absolute() and len(path.parts) > RUN_DEPTH and (here := folder.joinpath(*path.parts[-RUN_DEPTH:])).is_dir():
+        return here
+    return located(value, folder)
+
+
 def read_jsonl(path: Path) -> list[Any]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def read_json(path: Path) -> Any:  # noqa: ANN401
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def section(held: Mapping[str, Any], name: str) -> dict[str, Any]:
+    found = held.get(name)
+    return cast("dict[str, Any]", found) if isinstance(found, dict) else {}
 
 
 def jsonl_text(rows: Iterable[object]) -> str:

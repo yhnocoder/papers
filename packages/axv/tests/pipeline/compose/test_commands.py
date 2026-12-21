@@ -2,105 +2,38 @@ import hashlib
 import json
 import shutil
 from collections import Counter
-from dataclasses import replace
-from pathlib import Path
 
+from support.composing import (
+    DAY,
+    FEATURED,
+    KNOWN_OPSD,
+    LATEST_NOTES,
+    NOTED,
+    OPSD_FIGURES,
+    OTHER_FEATURED,
+    OUT_BY_ABSTRACT,
+    OUT_BY_MAIN_TEXT,
+    READING_RUNS,
+    RELATED,
+    SAVED,
+    UNNOTED,
+    abstracts_answer,
+    answers,
+    compose,
+    editing_answer,
+    edition_of,
+    first_plan,
+    first_run,
+    laid_out,
+    papers_of,
+    related_answer,
+)
 from support.configs import written_config
-from support.edits import edited, rows_in, strings_edited
-from support.recalling import agentrun_calls, fake_agentrun, ran_in, still_at_work, text
+from support.edits import edited, rows_in
+from support.recalling import fake_agentrun, ran_in, still_at_work, text
 from support.running import Terminal, plain_lines
 
 from axv.pipeline.runtime.agents.skills import packaged_instructions
-
-FIXTURES = Path(__file__).parents[2] / "fixtures"
-SAVED = FIXTURES / "pipeline" / "compose"
-SAVED_DATA = "/Users/zach/Projects/papers/data"
-OPSD_FIGURES = FIXTURES / "skills" / "reading" / "2612.17319" / "papers" / "2612.17319" / "figures"
-DAY = "2026-12-10"
-FEATURED, OTHER_FEATURED = "2612.16829", "2612.17319"
-NOTED = ("2612.15723", "2612.16928", "2612.17241")
-UNNOTED = ("2612.16055", "2612.16310")
-RELATED = ("2612.16382", "2612.16666", "2612.16786", "2612.17343")
-OUT_BY_MAIN_TEXT, OUT_BY_ABSTRACT = "2612.16406", "2612.16851"
-KNOWN_OPSD = {
-    "term": "On-policy self-distillation",
-    "en": "On-Policy Self-Distillation (OPSD)",
-    "def": (
-        "模型在自己采样的回答上，逐 token 拟合同一模型在额外看到特权上下文（如标准答案、解题过程）时给出的分布，"
-        "老师和学生是同一个模型。常用来在不训独立老师的情况下提升准确率、缩短推理。"
-    ),
-}
-READING_RUNS = SAVED / "data" / "reading" / "runs" / f"date-{DAY}"
-LATEST_NOTES = {
-    FEATURED: READING_RUNS / "20261217T144636Z" / "reading" / "notes" / FEATURED,
-    OTHER_FEATURED: READING_RUNS / "20261218T112856Z" / "reading" / "notes" / OTHER_FEATURED,
-    "2612.17241": READING_RUNS / "20261217T143030Z" / "reading" / "notes" / "2612.17241",
-}
-
-
-def answers():
-    guides = {tier: (SAVED / "answers" / "guides" / f"{tier}.md").read_text() for tier in ("featured", "interested", "related")}
-    return guides, (SAVED / "answers" / "abstracts.jsonl").read_text()
-
-
-def editing_answer(tiers, same=()):
-    guides, _abstracts = answers()
-    return {"files": {f"guides/{tier}.md": guides[tier] for tier in tiers}, "judged": text([{"id": "editing", "same": list(same)}])}
-
-
-def related_answer():
-    guides, _abstracts = answers()
-    return {"files": {"guides/related.md": guides["related"]}, "judged": text([{"id": "related"}])}
-
-
-def abstracts_answer(papers=RELATED):
-    _guides, abstracts = answers()
-    return text([row for row in map(json.loads, abstracts.splitlines()) if row["id"] in papers])
-
-
-def laid_out(tmp_path, glossary=None, *, relative=False, default_folders=False):
-    cache = tmp_path / "home" / ".cache" / "axv"
-    data = cache if default_folders else tmp_path / "data"
-    shutil.copytree(SAVED / "data", data)
-    runs = sorted(data.rglob("run.json"))
-    old, new = (f"{SAVED_DATA}/", "") if relative else (SAVED_DATA, str(data))
-    moved = strings_edited([json.loads(run.read_text()) for run in runs], old, new)
-    for run, content in zip(runs, moved, strict=True):
-        run.write_text(json.dumps(content, ensure_ascii=False, indent=1))
-    papers = tmp_path / "papers"
-    shutil.copytree(SAVED / "papers", papers)
-    shutil.copytree(OPSD_FIGURES, papers / f"{OTHER_FEATURED}v1" / "figures")
-    written_config(tmp_path / "axv.toml", {"papers": {"dir": papers}} | ({} if default_folders else {"pipeline": {"dir": "data"}}))
-    cached = cache / "glossary.json"
-    cached.parent.mkdir(parents=True, exist_ok=True)
-    cached.write_text(json.dumps({"terms": glossary or []}, ensure_ascii=False))
-    return cached
-
-
-def compose(tmp_path, plan, *arguments):
-    fake_agentrun(tmp_path, plan)
-    ran = ran_in(tmp_path, "compose", DAY, "--concurrency", "1", *arguments)
-    return replace(ran, calls=agentrun_calls(tmp_path))
-
-
-def edition_of(tmp_path, summary):
-    return json.loads((tmp_path / "data" / summary["result"] / "edition" / "edition.json").read_text())
-
-
-def papers_of(edition):
-    return {paper["basic"]["id"]: paper for paper in edition["papers"]}
-
-
-def first_plan(editing=None):
-    editing = editing or editing_answer(("featured", "interested"))
-    return {"compose/editing": [editing], "compose/related": [related_answer()], "compose/abstracts-01": [abstracts_answer()]}
-
-
-def first_run(tmp_path):
-    plan = first_plan()
-    ran = compose(tmp_path, plan)
-    assert ran.code == 0
-    return json.loads(ran.stdout), ran.calls
 
 
 def test_an_edition_holds_every_paper_of_the_day_with_the_latest_note_of_each_and_its_figures_as_png(tmp_path):
@@ -291,7 +224,7 @@ def test_a_resumed_run_asks_again_only_the_agent_that_did_not_finish_and_then_pu
 
 
 def test_a_run_stopped_halfway_goes_on_after_the_whole_data_folder_is_moved(tmp_path):
-    laid_out(tmp_path, relative=True)
+    laid_out(tmp_path)
     unfinished = abstracts_answer(RELATED[1:])
     ran = compose(tmp_path, first_plan() | {"compose/abstracts-01": [unfinished, unfinished]})
     first = json.loads(ran.stdout)
@@ -311,7 +244,7 @@ def test_a_run_is_resumed_only_by_its_own_name_and_with_what_it_was_started_with
     ran = compose(tmp_path, first_plan() | {"compose/abstracts-01": [unfinished, unfinished]})
     name = json.loads(ran.stdout)["run"]
     ran = compose(tmp_path, {}, "--resume", name, "--rewrite", "related", "--feedback", str(tmp_path / "feedback.jsonl"))
-    assert (ran.code, ran.calls) == (1, [])
+    assert (ran.code, ran.calls) == (2, [])
     assert "--rewrite" in ran.stderr
     assert "--feedback" in ran.stderr
     absent = "20261214T000000Z"
@@ -394,7 +327,7 @@ def test_an_edition_is_refused_when_the_translation_is_of_another_version_than_t
 
 
 def test_a_new_term_that_means_a_glossary_term_takes_its_id_in_the_notes_and_the_glossary_keeps_its_definition(tmp_path):
-    earlier = rows_in(SAVED / "data" / f"reading/runs/date-{DAY}/20261218T112856Z/reading/notes.jsonl")[0]["terms"]
+    earlier = next(row for row in rows_in(LATEST_NOTES[OTHER_FEATURED].parents[1] / "notes.jsonl") if row["id"] == OTHER_FEATURED)["terms"]
     known = {"id": "on-policy-self-distillation", **KNOWN_OPSD}
     cached = laid_out(tmp_path, [known])
     same = [{"terms": ["on-policy-self-distillation", "opsd"], "keep": "on-policy-self-distillation", "better": "opsd"}]
@@ -420,9 +353,12 @@ def test_a_new_term_that_means_a_glossary_term_takes_its_id_in_the_notes_and_the
 
 def test_an_edition_is_refused_when_a_note_marks_a_term_the_glossary_does_not_hold(tmp_path):
     laid_out(tmp_path)
-    older = tmp_path / "data" / "reading" / "runs" / f"date-{DAY}" / "20261217T143030Z"
-    rows = [row for row in rows_in(older / "reading" / "notes.jsonl") if row["id"] != "2612.17241"]
-    (older / "reading" / "notes.jsonl").write_text(text(rows))
+    runs = tmp_path / "data" / "reading" / "runs" / f"date-{DAY}"
+    current, older = runs / "20261218T112856Z" / "reading", runs / "20261217T135200Z" / "reading"
+    first = next(row for row in rows_in(older / "notes.jsonl") if row["id"] == "2612.17241")
+    (current / "notes.jsonl").write_text(text(first if row["id"] == "2612.17241" else row for row in rows_in(current / "notes.jsonl")))
+    shutil.rmtree(current / "notes" / "2612.17241")
+    shutil.copytree(older / "notes" / "2612.17241", current / "notes" / "2612.17241")
     ran = compose(tmp_path, first_plan())
     assert ran.code == 1
     assert "the interested note of 2612.17241 marks [[attention-sink]], which the glossary does not hold" in ran.stderr
@@ -431,7 +367,7 @@ def test_an_edition_is_refused_when_a_note_marks_a_term_the_glossary_does_not_ho
 def test_a_day_whose_recall_steps_did_not_record_the_version_they_read_is_refused_before_any_agent(tmp_path):
     laid_out(tmp_path)
     recall = tmp_path / "data" / "recall" / "runs" / f"date-{DAY}"
-    for step, run, command in (("main-text", "20261217T031336Z", "axv recall main-text"), ("abstract", "20261217T023543Z", "axv recall run")):
+    for step, run, command in (("main-text", "20261217T031336Z", "axv recall --step main-text"), ("abstract", "20261217T023543Z", "axv recall")):
         papers = recall / run / step / "papers.jsonl"
         papers.write_text(text({name: value for name, value in row.items() if name != "version"} for row in rows_in(papers)))
         ran = compose(tmp_path, {})
@@ -447,3 +383,32 @@ def test_compose_takes_no_taste(tmp_path):
     ran = compose(tmp_path, {})
     assert (ran.code, ran.calls) == (1, [])
     assert "[compose] has no setting taste" in ran.stderr
+
+
+def test_compose_puts_a_whole_day_together_and_takes_neither_papers_of_it_nor_papers_outside_any_day(tmp_path):
+    laid_out(tmp_path)
+    for asked in ((DAY, FEATURED), (FEATURED,)):
+        ran = ran_in(tmp_path, "compose", *asked)
+        assert ran.code == 2
+        assert "Compose puts a whole day together: name DATE alone" in ran.stderr
+    assert not (tmp_path / "data" / "compose").exists()
+
+
+def test_compose_records_the_current_result_of_each_stage_it_read_and_goes_on_from_them_when_resumed(tmp_path):
+    laid_out(tmp_path)
+    unfinished = abstracts_answer(RELATED[1:])
+    ran = compose(tmp_path, first_plan() | {"compose/abstracts-01": [unfinished, unfinished]})
+    summary = json.loads(ran.stdout)
+    inputs = rows_in(tmp_path / "data" / summary["result"] / "compose" / "inputs.jsonl")
+    read = {row["step"]: row["from"][row["step"]]["run"] for row in inputs}
+    assert read == {
+        "abstract": f"recall/date-{DAY}/20261217T023543Z",
+        "main-text": f"recall/date-{DAY}/20261217T031336Z",
+        "curate": f"curate/date-{DAY}/20261217T031923Z-2",
+        "reading": f"reading/date-{DAY}/20261218T112856Z",
+        "translate": f"translate/date-{DAY}/20261218T114304Z",
+    }
+    shutil.copytree(READING_RUNS / "20261218T112856Z", tmp_path / "data" / "reading" / "runs" / f"date-{DAY}" / "20261219T000000Z")
+    ran = compose(tmp_path, {"compose/abstracts-01": [abstracts_answer()]}, "--resume", f"compose/date-{DAY}/{summary['run']}")
+    assert ran.code == 0, ran.stderr
+    assert edition_of(tmp_path, json.loads(ran.stdout))["sources"]["reading"] == ["20261218T112856Z"]
