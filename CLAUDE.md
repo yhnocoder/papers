@@ -9,7 +9,7 @@
 | 阶段 | 做什么 | 交出什么 | 预期剩余篇数（每天） |
 |---|---|---|---|
 | Catalog | 当天公布的新论文，去掉已撤稿的 | 每篇的元数据 | 700–1000+ |
-| Recall · Abstract | 只看标题和摘要，宽松地筛掉不在读者范围里的论文 | 每篇进不进和依据；待定的附一个要在正文里查清的问题 | 约 150 |
+| Recall · Abstract | 只看标题和摘要，筛掉不在读者范围里的论文，再分出摘要里已经看得出读者不太感兴趣的（Related），这些不再读正文 | 每篇的判断（Related 以上、Related、不想看、无法判断）和依据 | 进正文的约 110，Related 约 35 |
 | Recall · Main text | 读正文，筛掉不在范围里的；其余分进 Interested（值得读一篇完整笔记）或 Related（看一两句总结就够），并从 Interested 里提名 Featured 候选 | 每篇的档位、依据和一两句总结；Interested 附上凭哪一条进来、是否为候选 | 在范围里的约 120–150 |
 | Curate | 读正文，决定哪些 Interested 够 Featured（读完读者会改掉自己工作里的某个做法或判断）；不够的保持 Interested | 每篇的最终档位和依据 | Featured 0–3，Interested 20–40，其余 Related |
 | Reading | 为 Featured 和 Interested 写精读笔记：写稿并对照原文核对，再请一个没读过论文的试读者指出读不懂的地方，据此修订 | 每篇的笔记（标题、正文、配图）和新起的术语 | 同上 |

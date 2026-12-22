@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator
 
-Direction = Literal["model", "efficiency", "behavior", "agent", "retrieval", "safety", "other"]
+Direction = Literal["model", "efficiency", "behavior", "agent", "retrieval", "other"]
 Aspect = Literal["field", "audience", "genre", "direction", "generality"]
 CannotJudgeReason = Literal["unclear", "conflict", "uncovered", "questionable", "other"]
 

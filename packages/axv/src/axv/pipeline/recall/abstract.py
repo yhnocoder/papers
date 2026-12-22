@@ -25,11 +25,12 @@ from axv.skills.checking import PAPERS
 NAME = "abstract"
 ENTERS = "in"
 STAYS_OUT = "out"
+RELATED = "related"
 FIELDS = ("id", "title", "authors", "cats", "comments", "abstract")
 PAGES = "pages"
-ENTERS_MAIN_TEXT = ("want", "unsure", "cannot_judge")
-INTERESTS = ("want", "unsure", "cannot_judge", "no")
-LABELS = {"want": "want", "unsure": "unsure", "cannot_judge": "cannot judge", "no": "no"}
+ENTERS_MAIN_TEXT = ("beyond", "cannot_judge")
+INTERESTS = ("beyond", "related", "cannot_judge", "no")
+LABELS = {"beyond": "beyond related", "related": "related", "cannot_judge": "cannot judge", "no": "no"}
 
 
 class AbstractError(AxvError):
@@ -105,22 +106,27 @@ def statistics(judgments: Sequence[Mapping[str, Any]], titles: Mapping[str, str]
     def by_reason(interest: str) -> dict[str, int]:
         return dict(Counter(row["reason"] for row in judgments if row["interest"] == interest).most_common())
 
+    def by_direction(interest: str) -> dict[str, int]:
+        return dict(Counter(direction for row in judgments if row["interest"] == interest for direction in row["directions"]).most_common())
+
     return {
         "counts": {
             "judged": len(judgments),
             "by_interest": {interest: interests[interest] for interest in INTERESTS},
             "enters_main_text": entering,
             "enters_main_text_rate": round(entering / len(judgments), 3) if judgments else None,
-            "want_by_direction": dict(Counter(direction for row in judgments if row["interest"] == "want" for direction in row["directions"]).most_common()),
-            "unsure_by_reason": by_reason("unsure"),
+            "beyond_by_direction": by_direction("beyond"),
+            "related_by_direction": by_direction("related"),
+            "related_by_reason": by_reason("related"),
             "no_by_reason": by_reason("no"),
         },
-        "cannot_judge": [
-            {"id": row["id"], "title": titles.get(row["id"], ""), "reason": row["reason"], "why": row["why"]}
-            for row in judgments
-            if row["interest"] == "cannot_judge"
-        ],
+        "cannot_judge": listed([row for row in judgments if row["interest"] == "cannot_judge"], titles),
+        "related_for_other_reasons": listed([row for row in judgments if row["interest"] == RELATED and row["reason"] == "other"], titles),
     }
+
+
+def listed(rows: Sequence[Mapping[str, Any]], titles: Mapping[str, str]) -> list[dict[str, Any]]:
+    return [{"id": row["id"], "title": titles.get(row["id"], ""), "reason": row["reason"], "why": row["why"]} for row in rows]
 
 
 def sum_up(_part: Run, judgments: Sequence[Mapping[str, Any]], papers: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -129,7 +135,7 @@ def sum_up(_part: Run, judgments: Sequence[Mapping[str, Any]], papers: Sequence[
 
 def verdict(row: Mapping[str, Any]) -> dict[str, Any]:
     judged = " · ".join([LABELS[row["interest"]], *filter(None, [row["reason"]]), *row["directions"]])
-    return {"judged": judged, "why": row["why"], "note": row["question"]}
+    return {"judged": judged, "why": row["why"], "note": None}
 
 
 def outcomes(part: Run, last: bool) -> dict[str, Outcome]:  # noqa: FBT001
@@ -139,7 +145,7 @@ def outcomes(part: Run, last: bool) -> dict[str, Outcome]:  # noqa: FBT001
         entered = enters_main_text(row)
         if entered and not last:
             continue
-        found[row["id"]] = Outcome(NAME, ENTERS if entered else STAYS_OUT, verdict(row))
+        found[row["id"]] = Outcome(NAME, ENTERS if entered else RELATED if row["interest"] == RELATED else STAYS_OUT, verdict(row))
     return found
 
 
@@ -154,11 +160,18 @@ def shown(statistics: Mapping[str, Any], _folder: Path) -> list[RenderableType]:
     ]
     parts += [
         counts_table(title, counts[key])
-        for title, key in (("Want, by direction", "want_by_direction"), ("Unsure, by reason", "unsure_by_reason"), ("No, by reason", "no_by_reason"))
+        for title, key in (
+            ("Beyond Related, by direction", "beyond_by_direction"),
+            ("Related, by direction", "related_by_direction"),
+            ("Related, by reason", "related_by_reason"),
+            ("No, by reason", "no_by_reason"),
+        )
         if counts[key]
     ]
     if statistics["cannot_judge"]:
         parts.append(papers_table("Cannot judge", statistics["cannot_judge"], "reason"))
+    if statistics["related_for_other_reasons"]:
+        parts.append(papers_table("Related for other reasons", statistics["related_for_other_reasons"], "why"))
     return parts
 
 
@@ -175,7 +188,7 @@ STEP = Step(
     timeout=900,
     model="sonnet",
     source=None,
-    expected=(ENTERS, STAYS_OUT),
+    expected=(ENTERS, RELATED, STAYS_OUT),
     preparing="Writing the chunks",
     counts=frozenset(statistics([], {})["counts"]),
     carry=rows_carried(PAPERS, JUDGMENTS),

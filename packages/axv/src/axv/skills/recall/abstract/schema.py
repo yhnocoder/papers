@@ -4,6 +4,8 @@ from checking import Text
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 from taste import Aspect, CannotJudgeReason, Directions, directions_against_aspect
 
+RelatedReason = Literal["distant", "dated", "small_scale", "minor", "impractical", "other"]
+
 
 class Judgment(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -14,11 +16,17 @@ class Judgment(BaseModel):
     why: Text = Field(description="一到两句中文，做出这个判断的依据")
 
 
-class Want(Judgment):
+class Beyond(Judgment):
     directions: Directions = Field(min_length=1, description="论文所属的全部方向，不分先后，至少一个")
-    interest: Literal["want"] = Field(description="想看：五个方面都满足。")
+    interest: Literal["beyond"] = Field(description="Related 以上：在范围里，读者想每天看到，交给正文筛选分档。")
     reason: None = None
-    question: None = None
+
+
+class Related(Judgment):
+    directions: Directions = Field(min_length=1, description="论文所属的全部方向，不分先后，至少一个")
+    why: Text = Field(description="一到两句中文，写明依据的是摘要里的哪项事实，例如题目是什么、用的是哪个模型、在多大规模上验证")
+    interest: Literal["related"] = Field(description="Related：在范围里，但读者不太感兴趣，或者摘要里已经看得出不值得细看。")
+    reason: RelatedReason = Field(description="判 Related 依据的那一类事实；不止一类时，写最能说明问题的那一类")
 
 
 class No(Judgment):
@@ -36,7 +44,6 @@ class No(Judgment):
     )
     interest: Literal["no"] = Field(description="不想看：五个方面里有一个不满足。")
     reason: Aspect = Field(description="不满足的那个方面的名字；不止一个不满足时，写顺序最靠前的那个")
-    question: None = None
 
     @model_validator(mode="after")
     def directions_only_past_the_direction_aspect(self) -> Self:
@@ -44,22 +51,13 @@ class No(Judgment):
         return self
 
 
-class Unsure(Judgment):
-    directions: Directions = Field(description="补上所缺的事实后论文可能属于的方向，没有则为空数组")
-    why: Text = Field(description="一到两句中文，写明是哪条规定需要这项事实")
-    interest: Literal["unsure"] = Field(description="待定：摘要缺少判断所需的事实。")
-    reason: Aspect = Field(description="摘要看不出论文能不能通过的那个方面的名字")
-    question: Text = Field(description="把摘要没有交代的那项事实写成一个问题，正文筛选时据此去找答案")
-
-
 class CannotJudge(Judgment):
     directions: Directions = Field(description="论文可能属于的方向，没有则为空数组")
     why: Text = Field(description="一到两句中文，写明是文档的哪一处规定出了问题、问题是什么")
     interest: Literal["cannot_judge"] = Field(description="无法判断：文档的问题影响了这篇论文的结论。")
     reason: CannotJudgeReason
-    question: None = None
 
 
-AnyJudgment = Annotated[Want | No | Unsure | CannotJudge, Field(discriminator="interest")]
+AnyJudgment = Annotated[Beyond | Related | No | CannotJudge, Field(discriminator="interest")]
 JUDGMENT = TypeAdapter(AnyJudgment)
-REASONS = [reason for group in (Aspect, CannotJudgeReason) for reason in get_args(group)]
+REASONS = [reason for group in (RelatedReason, Aspect, CannotJudgeReason) for reason in get_args(group)]
