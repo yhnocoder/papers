@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$(git rev-parse --show-toplevel)/.claude/skills/dev-lead/break-reminder.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}
