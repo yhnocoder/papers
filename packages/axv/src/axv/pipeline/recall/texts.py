@@ -25,13 +25,13 @@ class TextsError(AxvError):
     pass
 
 
-def file_lines(paper: str, body: int, appendix: int, *, from_pdf: bool) -> list[str]:
+def file_lines(paper: str, body: int, appendix: int, *, from_pdf: bool, reading: str = "读完") -> list[str]:
     folder = f"{TEXTS}/{paper}"
     text = f"- 正文：`{folder}/{BODY_FILE}`，{body:,} 字符"
     if from_pdf:
         return [text + "。这篇从 PDF 转出，附录和参考文献分不出来，都在这个文件的末尾，判断时可以跳过", "- 附录：没有单独的文件，见上一条"]
     if appendix:
-        return [text, f"- 附录：`{folder}/{APPENDIX_FILE}`，{appendix:,} 字符，读完正文仍判断不出时才读"]
+        return [text, f"- 附录：`{folder}/{APPENDIX_FILE}`，{appendix:,} 字符，{reading}正文仍判断不出时才读"]
     return [text, "- 附录：没有"]
 
 

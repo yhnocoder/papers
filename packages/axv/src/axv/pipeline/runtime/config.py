@@ -23,7 +23,7 @@ class StepSettings:
     model: str | None
     instructions: Mapping[str, Path]
     timeout: float
-    sizes: Mapping[str, int]
+    sizes: Mapping[str, int | None]
     models: Mapping[str, str]
     files: Mapping[str, Path | None]
 
@@ -53,7 +53,7 @@ def read_settings(config: Path | None, environment: Environment, flow: Flow) -> 
                 only_known(found, section(found, nested(found, step.section), step.section), step.section, step_keys(step))
     return Settings(
         folder=configured_folder(found, PIPELINE, environment.home) or environment.cache,
-        concurrency=whole_number(found, held, "concurrency", CONCURRENCY, PIPELINE),
+        concurrency=whole_number(found, held.get("concurrency", CONCURRENCY), "concurrency", PIPELINE),
         quiet_after=seconds_of(found, held, "quiet_after", QUIET_AFTER, PIPELINE),
         steps={name: step_settings(found, step, nested(found, step.stage), nested(found, step.section), environment) for name, step in steps.items()},
         remote=remote_for(buckets_in(found, environment.home), environment),
@@ -97,7 +97,7 @@ def step_settings(path: Path, step: Step, stage_settings: object, step_section: 
             skill.key: file_of(path, held, skill.key, where, environment.home) or packaged_instructions(step.stage, skill.name) for skill in step.skills
         },
         timeout=seconds_of(path, held, "timeout", step.timeout, where),
-        sizes={size.name: whole_number(path, held, size.name, size.default, where) for size in step.sizes},
+        sizes={size.name: whole_number(path, held[size.name], size.name, where) if size.name in held else size.default for size in step.sizes},
         models={skill.name: model_of(path, held, skill.model_key, skill.model, where) for skill in step.skills if skill.model is not None},
         files={
             each.name: file_of(path, held, each.name, where, environment.home) or (environment.cache / each.cached if each.cached else None)
@@ -123,8 +123,7 @@ def file_of(path: Path, settings: Mapping[str, Any], name: str, where: str, home
     return path.parent / expanded(named, home)
 
 
-def whole_number(path: Path, settings: Mapping[str, Any], name: str, default: int, where: str) -> int:
-    number: object = settings.get(name, default)
+def whole_number(path: Path, number: object, name: str, where: str) -> int:
     if isinstance(number, bool) or not isinstance(number, int) or number < 1:
         raise ConfigError(f"{path}: [{where}] {name} must be a whole number of at least 1")
     return number

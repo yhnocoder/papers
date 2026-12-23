@@ -246,12 +246,13 @@ def add_step_options(parser: argparse.ArgumentParser, step: Step, steps: Sequenc
         )
     for size in step.sizes:
         if size.help is not None:
+            default = size.default if size.default is not None else "no limit"
             parser.add_argument(
                 f"--{prefix}" + size.name.replace("_", "-"),
                 dest=option(step, size.name),
                 type=positive,
                 metavar="N",
-                help=f"{size.help}; otherwise {size.name} in [{step.section}] of the config, then {size.default}",
+                help=f"{size.help}; otherwise {size.name} in [{step.section}] of the config, then {default}",
             )
 
 

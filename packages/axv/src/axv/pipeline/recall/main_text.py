@@ -15,7 +15,7 @@ from axv.papers.main_texts import MainText, main_texts
 from axv.papers.shelf import Shelf
 from axv.papers.target import Versioned
 from axv.pipeline.recall import STAGE, abstract
-from axv.pipeline.recall.texts import LIST, TEXTS, file_lines, text_digests, write_text
+from axv.pipeline.recall.texts import BODY_FILE, LIST, TEXTS, file_lines, text_digests, write_text
 from axv.pipeline.runtime.agents.chunks import grouped_by, write_chunks
 from axv.pipeline.runtime.expectations import Outcome
 from axv.pipeline.runtime.phrases import counted
@@ -70,21 +70,23 @@ def take(given: Given) -> Taken:
     return Taken([letting_in[paper] for paper in asked.ids], taken_from={abstract.NAME: screened})
 
 
-def listing(papers: Sequence[Mapping[str, Any]], texts: Mapping[str, MainText]) -> str:
+def listing(folder: Path, papers: Sequence[Mapping[str, Any]]) -> str:
     lines = ["# 这一份的论文", "", f"共 {len(papers)} 篇，按顺序判断。"]
     for number, paper in enumerate(papers, 1):
-        text = texts[paper["id"]]
-        files = file_lines(paper["id"], len(text.body), len(text.appendix), from_pdf=text.from_pdf)
+        body = (folder / TEXTS / paper["id"] / BODY_FILE).read_text(encoding="utf-8").splitlines()
+        headings = [f"{n} {line[:100]}" for n, line in enumerate(body, 1) if line.startswith(("# ", "## ", "### "))]
+        chars = paper["chars"]
+        files = file_lines(paper["id"], chars["body"], chars["appendix"], from_pdf=paper["from_pdf"], reading="选读")
         question = f"- 摘要筛选留下的问题：{paper['question']}" if paper["question"] else "- 摘要筛选留下的问题：没有"
-        lines += ["", f"## {number}. {paper['id']}", "", paper["title"], "", *files, question]
+        lines += ["", f"## {number}. {paper['id']}", "", f"正文共 {len(body)} 行。章节起始行如下。", *headings, "", paper["title"], "", *files, question]
     return "\n".join(lines) + "\n"
 
 
 def write_chunk(folder: Path, papers: Sequence[Mapping[str, Any]], texts: Mapping[str, MainText]) -> None:
     (folder / PAPERS).write_text(jsonl_text({name: paper[name] for name in CHUNK_FIELDS} for paper in papers), encoding="utf-8")
-    (folder / LIST).write_text(listing(papers, texts), encoding="utf-8")
     for paper in papers:
         write_text(folder / TEXTS / paper["id"], texts[paper["id"]])
+    (folder / LIST).write_text(listing(folder, papers), encoding="utf-8")
 
 
 def prepare(part: Run, papers: Papers, chosen: Mapping[str, Any], given: Given) -> None:
@@ -93,7 +95,7 @@ def prepare(part: Run, papers: Papers, chosen: Mapping[str, Any], given: Given) 
         texts, missing = main_texts([Versioned(paper["id"], paper[VERSION]) for paper in papers], given.config, given.environment, say)
     if missing:
         stderr.write(f"No main text, so not judged: {', '.join(missing)}\n")
-    rows = [
+    rows: Papers = [
         {
             **{name: paper[name] for name in CHUNK_FIELDS},
             VERSION: texts[paper["id"]].version if paper["id"] in texts else None,
@@ -103,8 +105,8 @@ def prepare(part: Run, papers: Papers, chosen: Mapping[str, Any], given: Given) 
         }
         for paper in papers
     ]
-    obtained = [paper for paper in papers if paper["id"] in texts]
-    groups = grouped_by(obtained, lambda paper: len(texts[paper["id"]].body), chosen["chunk_size"], chosen["chunk_chars"])
+    obtained = [paper for paper in rows if paper["id"] in texts]
+    groups = grouped_by(obtained, lambda paper: paper["chars"]["body"], chosen["chunk_size"], chosen["chunk_chars"])
     write_chunks(part, NAME, rows, groups, lambda folder, group: write_chunk(folder, group, texts))
 
 
@@ -211,8 +213,8 @@ STEP = Step(
     stage=STAGE,
     skills=(Skill(NAME, "instructions", "how the Main text step judges"),),
     sizes=(
-        Size("chunk_size", 7, "the most papers one agent judges"),
-        Size("chunk_chars", 420_000, "the most characters of main text one agent reads, though a longer paper gets a chunk of its own"),
+        Size("chunk_size", 14, "the most papers one agent judges"),
+        Size("chunk_chars", None, "the most characters of main text in a chunk, though a longer paper gets a chunk of its own"),
     ),
     timeout=1800,
     model="sonnet",

@@ -8,6 +8,12 @@ from axv.pipeline.flow import FLOW
 from axv.pipeline.runtime.config import read_settings
 
 
+def test_main_text_defaults_to_fourteen_papers_without_a_character_limit(tmp_path):
+    step = read_settings(None, in_repo(tmp_path), FLOW).steps["main-text"]
+    assert step.model == "sonnet"
+    assert step.sizes == {"chunk_size": 14, "chunk_chars": None}
+
+
 def test_curate_chunks_its_candidates_by_its_own_sizes_and_not_by_those_of_main_text(tmp_path):
     placed(tmp_path, "repo", "axv.toml").write_text("[recall.main-text]\nchunk_size = 3\n\n[curate]\nchunk_size = 1\n")
     steps = read_settings(None, in_repo(tmp_path), FLOW).steps

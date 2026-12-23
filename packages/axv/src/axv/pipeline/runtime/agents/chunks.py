@@ -53,12 +53,12 @@ def write_named_chunks[T](
     (part.result / PAPERS).write_text(jsonl_text(papers), encoding="utf-8")
 
 
-def grouped_by[T](items: Sequence[T], length: Callable[[T], int], size: int, chars: int) -> list[list[T]]:
+def grouped_by[T](items: Sequence[T], length: Callable[[T], int], size: int, chars: int | None) -> list[list[T]]:
     groups: list[list[T]] = []
     current: list[T] = []
     total = 0
     for item in items:
-        if current and (len(current) == size or total + length(item) > chars):
+        if current and (len(current) == size or (chars is not None and total + length(item) > chars)):
             groups.append(current)
             current, total = [], 0
         current.append(item)

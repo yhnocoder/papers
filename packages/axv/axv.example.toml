@@ -83,13 +83,12 @@ page_size = 20
 # Optional. Seconds one agent may work on a chunk before agentrun stops it.
 timeout = 1800
 
-# Optional. The most papers one agent judges; --chunk-size on the command line wins over it.
-chunk_size = 7
+# Optional. The most papers one agent judges. --main-text-chunk-size on the command line wins over it.
+chunk_size = 14
 
-# Optional. The most characters of main text one agent reads; a longer paper gets a chunk of its
-# own. --chunk-chars on the command line wins over it. The main text of a paper is about 40,000
-# characters at the median.
-chunk_chars = 420000
+# Optional. By default only the paper count limits a chunk. Set a character limit to split
+# long chunks earlier. --main-text-chunk-chars on the command line wins over it.
+# chunk_chars = 420000
 
 [curate]
 

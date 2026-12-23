@@ -34,7 +34,7 @@ class Skill:
 @dataclass(frozen=True, slots=True)
 class Size:
     name: str
-    default: int
+    default: int | None
     help: str | None = None
 
 

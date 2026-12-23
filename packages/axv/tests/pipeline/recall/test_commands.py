@@ -40,6 +40,15 @@ def test_a_run_reads_the_main_text_of_the_papers_let_in_without_a_question_or_th
     assert not [name for name in reading if "references" in name]
     given = rows_in(work / "chunks" / "01" / "papers.jsonl")
     assert [(paper["id"], paper["question"]) for paper in given] == [(UNSURE, None), (WANTED, None)]
+    chunk = work / "chunks" / "01"
+    listing = (chunk / "papers.md").read_text()
+    for paper in given:
+        body = (chunk / "papers" / paper["id"] / "paper.md").read_text().splitlines()
+        section = listing.split(f". {paper['id']}\n", 1)[1].split("\n## ", 1)[0]
+        headings = re.findall(r"^(\d+) (#+ .+)$", section, re.MULTILINE)
+        assert headings
+        for number, heading in headings:
+            assert body[int(number) - 1].startswith(heading)
     given_files = [
         path for path in work.rglob("*") if path.is_file() and ".skills" not in path.parts and path.name != "judged.jsonl" and "logs" not in path.parts
     ]

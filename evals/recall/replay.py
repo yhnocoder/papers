@@ -23,6 +23,7 @@ def replay(source: Path, options: argparse.Namespace) -> int:
     rows = read_jsonl(saved.result / PAPERS)
     inputs = read_jsonl(saved.result / "inputs.jsonl")
     chunks = chunk_folders(saved)
+    by_id = {row["id"]: row for row in rows}
     ids = [row["id"] for row in rows]
     if not ids or [row["id"] for folder in chunks for row in read_jsonl(folder / PAPERS)] != ids:
         raise ValueError("The saved chunks must cover all papers in order")
@@ -34,9 +35,10 @@ def replay(source: Path, options: argparse.Namespace) -> int:
         return Taken([{key: row[key] for key in (*main_text.CHUNK_FIELDS, "version")} for row in rows])
 
     def write(folder: Path, original: Path) -> None:
-        for name in (LIST, PAPERS):
-            shutil.copyfile(original / name, folder / name)
+        shutil.copyfile(original / PAPERS, folder / PAPERS)
         shutil.copytree(original / TEXTS, folder / TEXTS)
+        papers = [by_id[row["id"]] for row in read_jsonl(folder / PAPERS)]
+        (folder / LIST).write_text(main_text.listing(folder, papers), encoding="utf-8")
 
     def prepare(part: Run, _papers: Papers, _chosen: Mapping[str, Any], _given: Given) -> None:
         write_chunks(part, main_text.NAME, rows, chunks, write)
@@ -49,7 +51,8 @@ def replay(source: Path, options: argparse.Namespace) -> int:
     commands.configure(parser.add_subparsers(), flow)
     args = ["recall", "--step", main_text.NAME, "--model", config["model"]]
     for key in ("chunk_size", "chunk_chars"):
-        args.extend(["--main-text-" + key.replace("_", "-"), str(config["main-text"][key])])
+        if (value := config["main-text"].get(key)) is not None:
+            args.extend(["--main-text-" + key.replace("_", "-"), str(value)])
     args.extend(ids)
     if options.dry_run:
         args.append("--dry-run")
