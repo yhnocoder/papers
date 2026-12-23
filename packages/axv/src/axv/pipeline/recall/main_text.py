@@ -24,7 +24,7 @@ from axv.pipeline.runtime.runs import Run, jsonl_text, read_jsonl
 from axv.pipeline.runtime.status.tables import counts_table, papers_summed_up, papers_table
 from axv.pipeline.runtime.step import Given, Papers, Size, Skill, Step, Taken, fields
 from axv.pipeline.runtime.summary import JUDGMENTS
-from axv.pipeline.tiers import INTERESTED, LABELS, MAIN_TEXT_TIERS, OUT, RELATED
+from axv.pipeline.tiers import INTERESTED, LABELS, MAIN_TEXT_TIERS, OUT, RELATED, SKIM
 from axv.pipeline.versions import VERSION, recorded_versions
 from axv.skills.checking import PAPERS
 
@@ -42,7 +42,7 @@ def judged_by_abstract(folder: Path, kept: Callable[[Mapping[str, Any]], bool]) 
     versions = recorded_versions(papers, "Abstract", folder.parent, "axv recall")
     titles = {paper["id"]: paper["title"] for paper in papers}
     rows = read_jsonl(folder / JUDGMENTS)
-    return [{"id": row["id"], "title": titles[row["id"]], VERSION: versions[row["id"]], "question": row["question"]} for row in rows if kept(row)]
+    return [{"id": row["id"], "title": titles[row["id"]], VERSION: versions[row["id"]], "question": row.get("question")} for row in rows if kept(row)]
 
 
 def entering(source: Run) -> Papers:
@@ -137,21 +137,20 @@ def listed(judgments: Sequence[Mapping[str, Any]], titles: Mapping[str, str], fi
 def statistics(judgments: Sequence[Mapping[str, Any]], papers: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     titles = {paper["id"]: paper["title"] for paper in papers}
     tiers = Counter(row["tier"] for row in judgments)
-    in_scope = [row for row in judgments if row["tier"] in (INTERESTED, RELATED)]
+    in_scope = [row for row in judgments if row["tier"] in (INTERESTED, SKIM, RELATED)]
 
     def by_reason(tier: str) -> dict[str, int]:
-        return dict(Counter(row["reason"] for row in judgments if row["tier"] == tier).most_common())
+        return dict(Counter(row["reason"] for row in judgments if row["tier"] == tier and row["reason"]).most_common())
 
     return {
         "counts": {
             "judged": len(judgments),
             "by_tier": {tier: tiers[tier] for tier in MAIN_TEXT_TIERS},
-            "featured_candidates": sum(map(candidate, judgments)),
             "in_scope_by_direction": dict(Counter(direction for row in in_scope for direction in row["directions"]).most_common()),
             "interested_by_reason": by_reason(INTERESTED),
             "out_by_reason": by_reason(OUT),
         },
-        "interested_papers": listed([row for row in judgments if row["tier"] == INTERESTED], titles, ("directions", "reason", CANDIDATE, "summary", "why")),
+        "interested_papers": listed([row for row in judgments if row["tier"] == INTERESTED], titles, ("directions", "reason", "summary", "why")),
         "cannot_judge": listed([row for row in judgments if cannot_judge(row)], titles, ("reason", "why", "summary")),
         "without_text": [{"id": paper["id"], "title": paper["title"], "missing": paper["missing"]} for paper in papers if paper["missing"]],
     }
@@ -179,14 +178,14 @@ def shown(statistics: Mapping[str, Any], _folder: Path) -> list[RenderableType]:
     counts = statistics["counts"]
     parts: list[RenderableType] = []
     if counts["judged"]:
-        parts.append(counts_table("Tiers", {LABELS[tier]: counts["by_tier"][tier] for tier in MAIN_TEXT_TIERS}))
+        parts.append(counts_table("Tiers", {LABELS[tier]: counts["by_tier"].get(tier, 0) for tier in MAIN_TEXT_TIERS}))
         interested = counted(counts["by_tier"][INTERESTED], "Interested paper")
-        parts.append(Text.assemble("Enters Curate: ", (interested, "bold"), f", {counts['featured_candidates']} of them Featured candidates"))
+        parts.append(Text.assemble("Enters Curate: ", (interested, "bold")))
         parts += [
             counts_table(title, counts[key])
             for title, key in (
                 ("In scope, by direction", "in_scope_by_direction"),
-                ("Interested, by reason", "interested_by_reason"),
+                ("Interested, technical reports", "interested_by_reason"),
                 ("Out, by reason", "out_by_reason"),
             )
             if counts[key]

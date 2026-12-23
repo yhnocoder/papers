@@ -135,7 +135,10 @@ def test_on_a_terminal_compose_sums_up_the_guides_abstracts_terms_and_edition_of
     }
     curated = Counter(row["tier"] for row in rows_in(SAVED / "data" / f"curate/runs/date-{DAY}/20261217T031923Z-2/curate/tiers.jsonl") if row["tier"] != "out")
     day = rows_in(SAVED / "data" / f"recall/runs/date-{DAY}/20261217T023543Z/abstract/papers.jsonl")
-    tiers = f"{curated['featured']} Featured, {curated['interested']} Interested, {curated['related']} Related, {len(day) - curated.total()} Out"
+    tiers = (
+        f"{curated['featured']} Featured, {curated['interested']} Interested, {curated['skim']} Skim, "
+        f"{curated['related']} Related, {len(day) - curated.total()} Out"
+    )
     assert ran.code == 0
     assert not ran.stdout.lstrip().startswith("{")
     assert f"Guides: Featured from {run.name}, Interested from {run.name}, Related from {run.name}" in lines

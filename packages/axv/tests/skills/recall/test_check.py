@@ -122,7 +122,7 @@ def test_the_main_text_output_of_a_real_agent_passes_and_so_do_the_packaged_tast
         (lambda rows: [rows[0], rows[1] | {"directions": []}], "第 2 行（2606.05769）整行：Value error, reason 是 generality，"),
         (lambda rows: [rows[0], rows[1] | {"tier": "related", "reason": "weak_contribution"}], "第 2 行（2606.05769）reason："),
         (lambda rows: [rows[0], rows[1] | {"tier": "noted", "reason": "unclear"}], "第 2 行（2606.05769）整行：Input tag 'noted'"),
-        (lambda rows: [rows[0], rows[1] | {"tier": "interested", "reason": None}], "第 2 行（2606.05769）featured_candidate："),
+        (lambda rows: [rows[0], rows[1] | {"tier": "interested", "reason": None}], None),
         (lambda rows: [rows[0], rows[1] | {"featured_candidate": False}], "第 2 行（2606.05769）featured_candidate：Extra inputs are not permitted"),
         (
             lambda rows: [rows[0], rows[1] | {"tier": "related", "reason": None, "featured_candidate": True}],
@@ -135,6 +135,8 @@ def test_each_kind_of_broken_main_text_output_is_named(main_text_skill, tmp_path
     assert (code, output) == (0, "合格\n") if complaint is None else complaint in output
 
 
-def test_an_interested_paper_that_does_not_name_the_rule_it_entered_by_is_stopped(main_text_skill, tmp_path):
-    _code, output = checked(main_text_skill, main_text_chunk_with(tmp_path, lambda rows: [rows[0], rows[1] | {"reason": None}, *rows[2:]], MAIN_TEXT_TIERS))
-    assert "第 2 行（2612.16328）reason：" in output
+def test_only_interested_papers_can_be_technical_reports(main_text_skill, tmp_path):
+    _code, output = checked(
+        main_text_skill, main_text_chunk_with(tmp_path, lambda rows: [*rows[:-1], rows[-1] | {"reason": "technical_report"}], MAIN_TEXT_TIERS)
+    )
+    assert "第 6 行（2612.15929）reason：" in output

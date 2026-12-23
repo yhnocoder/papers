@@ -44,7 +44,7 @@ def test_a_chunk_that_fails_the_check_is_judged_again_and_the_run_is_summed_up(t
     assert "2606.04031" in summary["attempts"]["01"][0]["problems"][0]
     assert summary["judged_by_attempt"] == {"01": 2, "02": 1}
     assert summary["complete"] is True
-    assert summary["statistics"]["counts"]["by_interest"] == {"want": 2, "unsure": 2, "cannot_judge": 0, "no": 8}
+    assert summary["statistics"]["counts"]["by_interest"] == {"beyond": 1, "related": 1, "cannot_judge": 0, "no": 10}
     assert judged_ids(result_of(tmp_path)) == [row["id"] for row in rows()]
     assert json.loads((result_of(tmp_path) / "summary.json").read_text()) == whole
     assert json.loads((result_of(tmp_path) / "abstract" / "summary.json").read_text()).items() <= summary.items()
@@ -240,7 +240,7 @@ def test_a_run_that_another_axv_is_judging_is_not_judged_twice(tmp_path):
 
 
 def test_on_a_terminal_the_result_is_a_summary_for_people_that_names_what_is_missing(tmp_path):
-    unclear = rows()[6] | {"interest": "cannot_judge", "reason": "unclear", "question": None, "why": "摘要没说清贡献。"}
+    unclear = rows()[6] | {"interest": "cannot_judge", "reason": "unclear", "why": "摘要没说清贡献。"}
     recall(tmp_path, {"01": [BROKEN_FIRST, BROKEN_FIRST], "02": [text([unclear, *rows()[7:]])]})
     fake_agentrun(tmp_path, {"01": [BROKEN_FIRST, BROKEN_FIRST]})
     shown = ran_in(tmp_path, "recall", "--step", "abstract", *IDS, "--resume", "20261214T093000Z", stdout=Terminal()).stdout
@@ -264,7 +264,7 @@ def test_a_run_of_a_day_leaves_out_the_withdrawn_papers_and_says_which(tmp_path)
 
 
 def test_the_judgments_are_compared_with_the_expectations_and_the_ones_that_differ_come_with_their_reasons(tmp_path):
-    (tmp_path / "cases.txt").write_text("2606.04031 out\n2606.03770 out  # 应当判为不想看\nhttps://arxiv.org/abs/2606.03381 in\n")
+    (tmp_path / "cases.txt").write_text("2606.04031 out\n2606.03770 out  # 应当判为不想看\nhttps://arxiv.org/abs/2606.03381 out\n")
     ran = recall(tmp_path, {"01": [GOOD_FIRST], "02": [GOOD_SECOND]}, "--expect", "cases.txt")
     compared = json.loads(ran.stdout)["expectations"]
     [missed] = compared["not_as_expected"]
@@ -272,7 +272,7 @@ def test_the_judgments_are_compared_with_the_expectations_and_the_ones_that_diff
     assert (missed["id"], missed["expected"], missed["judged"], missed["why"]) == (
         "2606.03770",
         "out",
-        " · ".join(["want", *rows()[1]["directions"]]),
+        " · ".join(["beyond related", *rows()[1]["directions"]]),
         rows()[1]["why"],
     )
     assert missed["title"].startswith("E2LLM")
@@ -307,7 +307,7 @@ def test_expectations_of_papers_the_run_does_not_judge_are_refused_before_any_ru
 
 
 def test_each_command_refuses_expectations_that_only_a_step_it_does_not_run_can_meet_before_any_run_is_made(tmp_path):
-    for command, wanted in (("abstract", "related+"), ("abstract", "related"), ("main-text", "featured"), ("main-text", "featured+")):
+    for command, wanted in (("abstract", "skim+"), ("abstract", "skim"), ("main-text", "featured"), ("main-text", "featured+")):
         (tmp_path / "cases.txt").write_text(f"2606.04031 out\n2606.03770 {wanted}\n")
         ran = recall(tmp_path, {}, "--expect", "cases.txt", command=command)
         assert (ran.code, ran.calls) == (1, [])
@@ -315,7 +315,7 @@ def test_each_command_refuses_expectations_that_only_a_step_it_does_not_run_can_
     (tmp_path / "cases.txt").write_text("2606.04031 out+\n")
     ran = recall(tmp_path, {}, "--expect", "cases.txt", command="main-text")
     assert ran.code == 1
-    assert "cases.txt line 1: write a paper, then interested, related or out, or interested+ or related+" in ran.stderr
+    assert "cases.txt line 1: write a paper, then interested, skim, related or out, or interested+, skim+ or related+" in ran.stderr
     assert not (tmp_path / "recall").exists()
 
 
@@ -352,7 +352,7 @@ def test_the_taste_and_instructions_named_on_the_command_line_are_the_ones_the_a
 
 def test_instructions_whose_example_breaks_the_schema_are_refused_before_any_agent_starts(tmp_path):
     instructions = (FIXTURES.parents[3] / "src" / "axv" / "skills" / "recall" / "abstract" / "instructions.md").read_text()
-    (tmp_path / "abstract.md").write_text(edited(instructions, '"interest": "want"', '"interest": "maybe"', 1))
+    (tmp_path / "abstract.md").write_text(edited(instructions, '"interest": "beyond"', '"interest": "maybe"', 1))
     ran = recall(tmp_path, {}, "--abstract-instructions", "abstract.md")
     assert (ran.code, ran.calls) == (1, [])
     assert "abstract.md 的示例 0000.00001 不合格" in ran.stderr

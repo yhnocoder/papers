@@ -32,23 +32,22 @@ EXAMPLE = """\
 """
 VALUES = f"""\
     interested   Main text puts it in Interested: worth a full note
-    related      Main text puts it in Related: in scope, but a summary of a
-                 sentence or two is enough, or the taste cannot judge it
+    skim         Main text recommends a short summary in the feed
+    related      in scope but not recommended for daily reading, or unclear
     out          Abstract judges it no, or Main text finds it out of scope
     in           with --step abstract only: it enters Main text (want,
                  unsure or cannot judge)
   A tier followed by + means that tier or above, in the order
-  {TIER_ORDER}: related+ is met by Interested and Related.
+  {TIER_ORDER}: skim+ is met by Interested and Skim.
   With --step abstract, a paper is expected in or out; the tiers are given by
-  Main text. Whether Main text marks a paper a Featured candidate is not
-  compared, and featured is decided by axv curate, so this command refuses it.
+  Main text. Only axv curate decides featured.
 """
 HELP = CommandHelp(
     summary="sort the papers of DATE: by abstract, then by main text",
     description=(
         "Judge the papers in two steps, one agent for each chunk: Abstract reads the title and abstract of every paper,"
-        " and Main text reads the main text of each paper Abstract lets in and puts it in Interested, in Related or out of scope,"
-        " naming some of Interested Featured candidates. Then sum up the judgments. axv curate goes on from here."
+        " and Main text reads the main text of each paper Abstract lets in and puts it in Interested, Skim, Related or Out."
+        " Then sum up the judgments. axv curate goes on from here."
     ),
     forms=FORMS,
     expect_example=EXAMPLE,

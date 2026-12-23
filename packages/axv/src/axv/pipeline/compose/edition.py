@@ -19,7 +19,7 @@ from axv.pipeline.compose.assembly import EDITION_FILE, Caches, Composed
 from axv.pipeline.compose.day import Day, Noted
 from axv.pipeline.compose.terms import handle
 from axv.pipeline.compose.tex import unicode_of
-from axv.pipeline.tiers import FEATURED_TIER, INTERESTED, RELATED
+from axv.pipeline.tiers import FEATURED_TIER, INTERESTED, RELATED, SKIM
 from axv.skills.reading.katex import failure
 from axv.skills.reading.note import FORMULA, IMAGE, MARK, parsed
 from axv.skills.reading.render import DPI_FOR_POINT_SIZES, WIDEST, ZOOM, png_of
@@ -31,7 +31,7 @@ RENDERINGS_KEPT_UNUSED = timedelta(days=30)
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 ARXIV_FIGURE = re.compile(r"https://arxiv\.org/html/(?P<name>[^/\s]+)/(?P<file>[^\s)]+)")
 MENTION = re.compile(r"\[\[@(?P<id>[^\]|]*)(?:\|(?P<shown>[^\]]*))?\]\]")
-WITH_ABSTRACT = (FEATURED_TIER, INTERESTED, RELATED)
+WITH_ABSTRACT = (FEATURED_TIER, INTERESTED, SKIM, RELATED)
 
 
 class EditionError(AxvError):

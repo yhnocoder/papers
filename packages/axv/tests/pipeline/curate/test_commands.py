@@ -97,7 +97,7 @@ def test_a_paper_that_curate_does_not_make_featured_keeps_the_tier_and_reason_of
         UNSURE: ("interested", INTERESTED["reason"], "pick", KEPT["why"]),
     }
     assert summary["expectations"]["as_expected"] == 2
-    assert summary["curate"]["statistics"]["counts"]["by_tier"] == {"featured": 0, "interested": 2, "related": 0, "out": 0}
+    assert summary["curate"]["statistics"]["counts"]["by_tier"] == {"featured": 0, "interested": 2, "skim": 0, "related": 0, "out": 0}
 
 
 def test_a_paper_picked_from_interested_is_featured_and_expectations_compare_the_final_tiers(tmp_path):
@@ -116,7 +116,7 @@ def test_a_paper_picked_from_interested_is_featured_and_expectations_compare_the
     assert [paper["id"] for paper in statistics["featured_papers"]] == [UNSURE]
     shown = ran_in(tmp_path, "curate", DAY, "--resume", summary["run"], stdout=Terminal()).stdout
     flat = "".join(plain(shown).split())
-    assert "FinaltiersFeatured1Interested1Related0Out0" in flat
+    assert "FinaltiersFeatured1Interested1Skim0Related0Out0" in flat
     assert "Reviewed1Featuredcandidate:0Featured" in flat
     assert "Lookedover1otherInterestedpaper:read1maintext,1Featured" in flat
 

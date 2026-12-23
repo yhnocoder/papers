@@ -9,14 +9,14 @@ from axv.pipeline.reading import step as reading
 from axv.pipeline.recall import abstract, main_text
 from axv.pipeline.runtime.runs import RESULTS, RUN, Run, read_jsonl
 from axv.pipeline.runtime.summary import JUDGMENTS
-from axv.pipeline.tiers import INTERESTED, OUT, RELATED
+from axv.pipeline.tiers import INTERESTED, OUT, RELATED, SKIM
 from axv.pipeline.translate import step as translate
 from axv.pipeline.translate.translator import PDF, TRANSLATIONS, pdf_name
 from axv.pipeline.versions import recorded_versions
 from axv.skills.checking import PAPERS
 from axv.skills.reading.note import NOTE
 
-IN_SCOPE = (INTERESTED, RELATED)
+IN_SCOPE = (INTERESTED, SKIM, RELATED)
 CURATED_BY = (curate.REVIEW, curate.PICK)
 
 

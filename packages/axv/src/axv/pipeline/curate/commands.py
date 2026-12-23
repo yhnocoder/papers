@@ -33,6 +33,7 @@ EXPECT_EXAMPLE = """\
 EXPECT_VALUES = f"""\
     featured     its final tier is Featured
     interested   its final tier is Interested
+    skim         its final tier is Skim
     related      its final tier is Related
     out          Main text found it out of scope
   A tier followed by + means that tier or above, in the order

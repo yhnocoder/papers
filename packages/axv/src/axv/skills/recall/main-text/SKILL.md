@@ -29,4 +29,4 @@ python3 .skills/recall/check.py
 
 `papers.md`、`papers.jsonl`、`papers/` 和 `.skills/` 里的文件是输入，保持原样。
 
-最后报告三个档位各自的篇数，以及提名为 Featured 候选的篇数。
+最后报告各个档位的篇数。

@@ -108,7 +108,8 @@ def pick_listing(papers: Sequence[Mapping[str, Any]], folder: Path) -> str:
     for number, paper in enumerate(papers, 1):
         lines += ["", f"## {number}. {paper['id']}", "", paper["title"], ""]
         lines += [f"- 摘要：{' '.join(paper['abstract'].split())}", f"- 上一步写的总结：{paper['summary']}", f"- 上一步写的理由：{paper['why']}"]
-        lines.append(f"- 进 Interested 凭的那一条：`{paper['reason']}`")
+        if paper["reason"]:
+            lines.append(f"- 进 Interested 凭的那一条：`{paper['reason']}`")
         lines += own_file_lines(paper, folder)
     return "\n".join(lines) + "\n"
 
@@ -234,7 +235,7 @@ def marks(row: Mapping[str, Any]) -> list[str]:
 def shown(statistics: Mapping[str, Any], _folder: Path) -> list[RenderableType]:
     counts = statistics["counts"]
     parts: list[RenderableType] = [
-        counts_table("Final tiers", {LABELS[tier]: counts["by_tier"][tier] for tier in TIERS}),
+        counts_table("Final tiers", {LABELS[tier]: counts["by_tier"].get(tier, 0) for tier in TIERS}),
         Text.assemble("Reviewed ", (counted(counts["candidates"], "Featured candidate"), "bold"), f": {counts['featured_by_review']} Featured"),
         Text.assemble(
             "Looked over ",

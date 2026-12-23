@@ -19,7 +19,7 @@ DAY = "2026-06-05"
 DAY_ROWS = [FIRST_STEP.get(row["id"], row) for row in rows_in(FIXTURES / "batch-2026-06-05.judged.jsonl")]
 WITHOUT_TEXT = ("2606.05489v1", "2606.05817v1", "2606.06492v2", "2606.05342v2")
 ABSTRACTS = {f"abstract/{number:02d}": [text(DAY_ROWS[start : start + 6])] for number, start in enumerate(range(0, len(DAY_ROWS), 6), 1)}
-CANDIDATE = SECOND_STEP[WANTED]
+CANDIDATE = SECOND_STEP[WANTED] | {"featured_candidate": True, "reason": "interesting"}
 INTERESTED = SECOND_STEP[UNSURE] | {"tier": "interested", "reason": "solid", "featured_candidate": False}
 KEPT_BY_REVIEW = next(row for row in REVIEWED if row["tier"] == "interested") | {"id": WANTED}
 PROMOTED = next(row for row in REVIEWED if row["tier"] == "featured") | {"id": WANTED}
@@ -45,10 +45,15 @@ def made_once(tmp_path, make, *inputs):
 def judge_through_main_text(folder, main_text_rows):
     cached_at_catalog_version(folder, UNSURE, WANTED)
     order = [row["id"] for row in DAY_ROWS]
-    plan = ABSTRACTS | {"main-text/01": [text(sorted(main_text_rows, key=lambda row: order.index(row["id"])))]}
+    ordered = sorted(main_text_rows, key=lambda row: order.index(row["id"]))
+    current = [{k: v for k, v in row.items() if k != "featured_candidate"} | {"reason": None} if "featured_candidate" in row else row for row in ordered]
+    plan = ABSTRACTS | {"main-text/01": [text(current)]}
     ran = recall(folder, plan, asked=[DAY], command="run", arxiv=Arxiv().without(*WITHOUT_TEXT))
     assert ran.code == 0, ran.stderr
     summary = json.loads(ran.stdout)
+    if current != ordered:
+        judgments = folder / summary["result"] / "main-text" / "judgments.jsonl"
+        judgments.write_text(text([row | {"chunk": "01"} for row in ordered]))
     return {"result": summary["result"], "work": summary["work"]}
 
 

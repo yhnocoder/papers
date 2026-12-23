@@ -16,7 +16,7 @@ UNCACHED = "2606.05489"
 LETTING_IN = ("2606.05489v1", "2606.05769v2", "2606.06477v1", "2606.05817v1", "2606.06492v2", "2606.05342v2")
 FIRST = {"abstract/01": [text([FIRST_STEP[UNSURE], FIRST_STEP[WANTED]])]}
 SECOND = text([SECOND_STEP[UNSURE], SECOND_STEP[WANTED]])
-BROKEN_SECOND = text([SECOND_STEP[UNSURE] | {"answer": None}, SECOND_STEP[WANTED]])
+BROKEN_SECOND = text([rows_in(FIXTURES / "main-text-chunk" / "judged.jsonl")[1], SECOND_STEP[WANTED]])
 
 
 def two_steps(tmp_path, plan, *arguments, arxiv=None):
@@ -29,7 +29,7 @@ def folders(tmp_path, stdout, step):
     return tmp_path / summary["result"] / step, tmp_path / summary["work"] / step
 
 
-def test_a_run_reads_the_main_text_of_the_papers_let_in_with_the_question_left_but_not_the_judgment(tmp_path):
+def test_a_run_reads_the_main_text_of_the_papers_let_in_without_a_question_or_the_judgment(tmp_path):
     arxiv = Arxiv()
     ran = two_steps(tmp_path, FIRST | {"main-text/01": [SECOND]}, arxiv=arxiv)
     summary = json.loads(ran.stdout)
@@ -39,18 +39,17 @@ def test_a_run_reads_the_main_text_of_the_papers_let_in_with_the_question_left_b
     assert {f"papers/{UNSURE}/paper.md", f"papers/{UNSURE}/appendix.md", f"papers/{WANTED}/paper.md", "papers.md", "papers.jsonl"} <= reading
     assert not [name for name in reading if "references" in name]
     given = rows_in(work / "chunks" / "01" / "papers.jsonl")
-    assert [(paper["id"], paper["question"]) for paper in given] == [(UNSURE, FIRST_STEP[UNSURE]["question"]), (WANTED, None)]
+    assert [(paper["id"], paper["question"]) for paper in given] == [(UNSURE, None), (WANTED, None)]
     given_files = [
         path for path in work.rglob("*") if path.is_file() and ".skills" not in path.parts and path.name != "judged.jsonl" and "logs" not in path.parts
     ]
     written = "".join(path.read_text() for path in given_files if path.suffix in {".md", ".jsonl"})
-    assert FIRST_STEP[UNSURE]["question"] in written
     for row in FIRST_STEP.values():
         assert row["why"] not in written
         assert row["summary"] not in written
     assert not re.search(r'"(interest|why|summary|directions)"', written)
     statistics = summary["main-text"]["statistics"]
-    assert statistics["counts"]["by_tier"] == {"interested": 1, "related": 0, "out": 1}
+    assert statistics["counts"]["by_tier"] == {"interested": 1, "skim": 0, "related": 0, "out": 1}
     assert [(paper["summary"], paper["why"]) for paper in statistics["interested_papers"]] == [(SECOND_STEP[WANTED]["summary"], SECOND_STEP[WANTED]["why"])]
 
 
@@ -88,16 +87,16 @@ def test_a_refusal_while_obtaining_main_texts_stops_the_step_before_any_agent_an
 
 def test_one_agent_reads_no_more_main_text_than_a_chunk_holds(tmp_path):
     cached_at_catalog_version(tmp_path, UNSURE, WANTED)
-    plan = {"main-text/01": [text([SECOND_STEP[UNSURE] | {"answer": None}])], "main-text/02": [text([SECOND_STEP[WANTED]])]}
+    plan = {"main-text/01": [text([SECOND_STEP[UNSURE]])], "main-text/02": [text([SECOND_STEP[WANTED]])]}
     ran = recall(tmp_path, plan, "--main-text-chunk-chars", "50000", asked=[UNSURE, WANTED], command="main-text")
     assert (ran.code, [call["chunk"] for call in ran.calls]) == (0, ["01", "02"])
 
 
-def test_an_answer_left_out_for_the_question_of_the_abstract_step_fails_the_check(tmp_path):
+def test_an_answer_without_a_question_fails_the_check(tmp_path):
     ran = two_steps(tmp_path, FIRST | {"main-text/01": [BROKEN_SECOND, SECOND]})
     attempts = json.loads(ran.stdout)["main-text"]["attempts"]["01"]
     assert (ran.code, len(ran.calls)) == (0, 3)
-    assert [FIRST_STEP[UNSURE]["question"] in problem for problem in attempts[0]["problems"]] == [True]
+    assert ["没有摘要筛选的问题" in problem for problem in attempts[0]["problems"]] == [True]
 
 
 def test_a_run_whose_main_text_step_failed_goes_on_with_it_when_resumed_and_does_not_judge_the_abstracts_again(tmp_path):
@@ -147,9 +146,20 @@ def test_a_paper_the_taste_cannot_judge_is_related_but_listed_apart_from_the_pap
     statistics = summary["main-text"]["statistics"]
     assert summary["expectations"]["as_expected"] == 2
     counts = statistics["counts"]
-    assert (counts["judged"], counts["by_tier"], counts["featured_candidates"]) == (2, {"interested": 1, "related": 1, "out": 0}, 1)
+    assert (counts["judged"], counts["by_tier"]) == (2, {"interested": 1, "skim": 0, "related": 1, "out": 0})
     assert counts["out_by_reason"] == {}
     assert ([paper["id"] for paper in statistics["cannot_judge"]], [paper["id"] for paper in statistics["interested_papers"]]) == ([UNSURE], [WANTED])
+
+
+def test_skim_counts_toward_the_feed_but_does_not_enter_curate(tmp_path):
+    (tmp_path / "cases.txt").write_text(f"{UNSURE} skim+\n{WANTED} skim+\n")
+    skim = SECOND_STEP[UNSURE] | {"tier": "skim", "reason": None}
+    ran = two_steps(tmp_path, FIRST | {"main-text/01": [text([skim, SECOND_STEP[WANTED]])]}, "--expect", "cases.txt")
+    summary = json.loads(ran.stdout)
+    stats = summary["main-text"]["statistics"]
+    assert summary["expectations"]["as_expected"] == 2
+    assert stats["counts"]["by_tier"]["skim"] == 1
+    assert [row["id"] for row in stats["interested_papers"]] == [WANTED]
 
 
 def test_expecting_a_tier_or_a_tier_and_above_tells_each_tier_apart(tmp_path):
@@ -163,7 +173,7 @@ def test_expecting_a_tier_or_a_tier_and_above_tells_each_tier_apart(tmp_path):
     terminal = ran_in(tmp_path, "recall", UNSURE, WANTED, "--resume", json.loads(ran.stdout)["run"], "--expect", "cases.txt", stdout=Terminal())
     shown = " ".join(plain(terminal.stdout).split())
     assert "expected interested+, judged related · model" in shown
-    assert "expected related, judged interested · featured candidate · interesting · model" in shown
+    assert "expected related, judged interested · model" in shown
 
 
 def test_main_text_of_a_day_reads_the_papers_let_in_by_the_latest_run_that_judged_every_abstract(tmp_path):
@@ -178,7 +188,7 @@ def test_main_text_of_a_day_reads_the_papers_let_in_by_the_latest_run_that_judge
     result, _work = folders(tmp_path, ran.stdout, "main-text")
     read_from = {row["from"]["abstract"]["run"] for row in rows_in(result / "inputs.jsonl")}
     assert (ran.code, ran.calls, read_from) == (0, [], {f"recall/{finished.parent.name}/{finished.name}"})
-    letting_in = [row["id"] for row in DAY if row["interest"] != "no"]
+    letting_in = [row["id"] for row in DAY if row["interest"] in ("beyond", "cannot_judge")]
     assert [paper["id"] for paper in rows_in(result / "papers.jsonl")] == letting_in
     assert [paper["id"] for paper in summary["main-text"]["statistics"]["without_text"]] == letting_in
 
@@ -213,9 +223,8 @@ def test_on_a_terminal_each_step_is_summed_up_and_the_papers_of_each_tier_come_w
     shown = ran_in(tmp_path, "recall", UNSURE, WANTED, "--resume", name, stdout=Terminal()).stdout
     flat = "".join(plain(shown).split())
     assert "Abstract" in flat
-    assert "TiersInterested1Related0Out1" in flat
-    assert "EntersCurate:1Interestedpaper,1ofthemFeaturedcandidates" in flat
-    assert "Interested,byreasoninteresting1" in flat
+    assert "TiersInterested1Skim0Related0Out1" in flat
+    assert "EntersCurate:1Interestedpaper" in flat
     assert "Out,byreasongenerality1" in flat
     assert "".join(SECOND_STEP[WANTED]["summary"].split()) in flat
 
@@ -280,7 +289,7 @@ def test_the_inputs_of_each_step_record_the_version_and_a_checksum_of_what_each_
     assert all(len(row["abstract_sha256"]) == 64 for row in abstracts.values())
     body = (read / "paper.md").read_bytes() + (read / "appendix.md").read_bytes()
     assert texts[WANTED]["main_text_sha256"] == hashlib.sha256(body).hexdigest()
-    assert texts[UNSURE]["question"] == FIRST_STEP[UNSURE]["question"]
+    assert texts[UNSURE]["question"] is None
     assert {row["from"]["abstract"]["run"] for row in texts.values()} == {f"recall/{result.parent.name}/{result.name}"}
 
 
@@ -294,8 +303,7 @@ def test_a_dry_run_lists_each_paper_and_what_would_run_without_starting_any_agen
     first = day_judged_by_abstract(tmp_path)
     ran = recall(tmp_path, {}, "--dry-run", "--step", "main-text", asked=["2026-06-05", UNSURE])
     shown = json.loads(ran.stdout)
-    question = next(row["question"] for row in DAY if row["id"] == UNSURE)
-    assert (ran.code, shown["papers"]) == (0, [{"id": UNSURE, "version": 2, "question": question}])
+    assert (ran.code, shown["papers"]) == (0, [{"id": UNSURE, "version": 2, "question": None}])
     assert shown["from"]["abstract"]["run"] == f"recall/date-2026-06-05/{first.name}"
     ran = recall(tmp_path, {}, "--dry-run", asked=[UNSURE, WANTED])
     shown = json.loads(ran.stdout)
