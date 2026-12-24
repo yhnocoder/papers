@@ -16,7 +16,7 @@ from axv.pipeline.reading.step import GLOSSARY, GLOSSARY_FILE, GLOSSARY_INDEX, g
 from axv.pipeline.runtime.agents.chunks import CHUNKS, write_named_chunks
 from axv.pipeline.runtime.expectations import Outcome
 from axv.pipeline.runtime.phrases import counted
-from axv.pipeline.runtime.runs import Run, json_text, jsonl_text, read_json
+from axv.pipeline.runtime.runs import Run, json_text, jsonl_text, located, read_json
 from axv.pipeline.runtime.step import DataFile, Given, Papers, Size, Skill, Step, Taken
 from axv.pipeline.tiers import LABELS, RELATED
 from axv.skills.checking import PAPERS
@@ -159,7 +159,7 @@ def outcomes(_part: Run, _last: bool) -> dict[str, Outcome]:  # noqa: FBT001
     return {}
 
 
-def shown(statistics: Mapping[str, Any]) -> list[RenderableType]:
+def shown(statistics: Mapping[str, Any], folder: Path) -> list[RenderableType]:
     counts = statistics["counts"]
     parts: list[RenderableType] = []
     if statistics["guides"]:
@@ -174,7 +174,7 @@ def shown(statistics: Mapping[str, Any]) -> list[RenderableType]:
     parts += [Text(f"Better definition of {each['id']} from {each['from']}: {each['new']}", style="yellow") for each in statistics["better"]]
     if edition := statistics.get("edition"):
         tiers = ", ".join(f"{count} {LABELS[tier]}" for tier, count in edition["by_tier"].items())
-        parts.append(Text.assemble("Edition: ", (edition["path"], "cyan"), f", {tiers}; feedback up to {edition['feedback_seq']}"))
+        parts.append(Text.assemble("Edition: ", (str(located(edition["path"], folder)), "cyan"), f", {tiers}; feedback up to {edition['feedback_seq']}"))
     return parts
 
 

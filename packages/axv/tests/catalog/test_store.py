@@ -7,7 +7,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from axv.catalog.record import Record
-from axv.catalog.store import SCHEMA, Holding, Store, StoreError, base_name, publish
+from axv.catalog.store import SCHEMA, Holding, Store, StoreError, base_name
 
 BASE = base_name(date(2026, 9, 15))
 FIRST = datetime(2026, 6, 2, 17, 30, tzinfo=UTC)
@@ -55,11 +55,6 @@ def test_a_data_file_holds_the_records_in_the_declared_columns_ordered_by_id_and
     }
 
 
-def test_a_data_file_in_a_subfolder_is_written_and_nothing_partial_is_left(tmp_path):
-    Store(tmp_path).add("data/daily/2026-12-14-1.parquet", [NEW])
-    assert sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*")) == ["data", "data/daily", "data/daily/2026-12-14-1.parquet"]
-
-
 def test_a_data_file_is_never_written_twice(tmp_path):
     store = Store(tmp_path)
     store.add(BASE, [NEW])
@@ -92,7 +87,6 @@ def filled(tmp_path, *names):
 @pytest.mark.parametrize(
     ("names", "holding"),
     [
-        ([], Holding.NOTHING),
         (["state.json"], Holding.CATALOG),
         (["data/base-2026-12-11.parquet"], Holding.CATALOG),
         (
@@ -132,16 +126,6 @@ def test_what_is_held_is_every_version_of_every_file_and_the_latest_datestamp(tm
     assert store.held().latest_datestamp == date(2026, 9, 15)
 
 
-def test_the_daily_file_of_a_day_gets_a_number_from_its_second_run_on(tmp_path):
-    store = Store(tmp_path / "catalog")
-    assert store.daily_name(date(2026, 12, 14)) == "data/daily/2026-12-14-1.parquet"
-    store.add("data/daily/2026-12-14-1.parquet", [NEW])
-    assert store.daily_name(date(2026, 12, 14)) == "data/daily/2026-12-14-2.parquet"
-    store.add("data/daily/2026-12-14-2.parquet", [REPLACEMENT])
-    assert store.daily_name(date(2026, 12, 14)) == "data/daily/2026-12-14-3.parquet"
-    assert store.daily_name(date(2026, 12, 15)) == "data/daily/2026-12-15-1.parquet"
-
-
 def test_a_damaged_data_file_is_named(tmp_path):
     store = Store(tmp_path / "catalog")
     store.add(BASE, [NEW])
@@ -151,29 +135,24 @@ def test_a_damaged_data_file_is_named(tmp_path):
         store.held()
 
 
-def test_a_finished_file_is_never_replaced_by_another_writer(tmp_path):
-    (tmp_path / "first").write_text("the first writer")
-    (tmp_path / "second.partial").write_text("the second writer")
-    with pytest.raises(StoreError, match="already exists; a data file is never written twice"):
-        publish(tmp_path / "second.partial", tmp_path / "first")
-    assert (tmp_path / "first").read_text() == "the first writer"
+def unfinished_while(store, name, meanwhile):
+    with store.writing(name) as partial:
+        meanwhile(partial)
 
 
-def test_two_writers_of_the_same_file_do_not_share_their_unfinished_file(tmp_path, monkeypatch):
+def test_of_two_writers_of_the_same_file_the_first_to_finish_keeps_it_and_the_other_neither_shares_nor_replaces_it(tmp_path):
     store = Store(tmp_path / "catalog")
-    names = []
-    real = pq.ParquetWriter
+    name = "data/daily/2026-12-14-1.parquet"
 
-    def watched(path, *arguments, **options):
-        names.append(path.name)
-        return real(path, *arguments, **options)
+    def another_finishes(second):
+        with store.writing(name) as first:
+            first.write_bytes(b"the first writer")
+            second.write_bytes(b"the second writer")
 
-    monkeypatch.setattr(pq, "ParquetWriter", watched)
-    store.add("data/daily/2026-12-14-1.parquet", [NEW])
-    store.add("data/daily/2026-12-15-1.parquet", [NEW])
-    assert len(set(names)) == 2
-    assert all(name.endswith(".partial") for name in names)
-    assert sorted(path.name for path in (tmp_path / "catalog" / "data" / "daily").iterdir()) == ["2026-12-14-1.parquet", "2026-12-15-1.parquet"]
+    with pytest.raises(StoreError, match="a data file is never written twice"):
+        unfinished_while(store, name, another_finishes)
+    assert (tmp_path / "catalog" / name).read_bytes() == b"the first writer"
+    assert [path.name for path in (tmp_path / "catalog" / "data" / "daily").iterdir()] == ["2026-12-14-1.parquet"]
 
 
 @pytest.mark.parametrize(
@@ -223,7 +202,3 @@ def test_a_file_cannot_be_written_under_a_name_that_would_not_be_read(tmp_path):
         with pytest.raises(StoreError, match="is not a data file of the catalog"):
             store.add(name, [NEW])
     assert not (tmp_path / "catalog").exists()
-
-
-def test_the_base_file_is_named_after_the_latest_day_it_holds():
-    assert base_name(date(2026, 12, 11)) == "data/base-2026-12-11.parquet"

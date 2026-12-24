@@ -21,7 +21,7 @@ from axv.pipeline.runtime.agents.history import USAGE_FIELDS, Attempt, read_atte
 from axv.pipeline.runtime.agents.processes import Children
 from axv.pipeline.runtime.agents.skills import CHECK, INSTRUCTIONS, SKILL_FILE, TASTE
 from axv.pipeline.runtime.phrases import counted, one_line
-from axv.pipeline.runtime.runs import Run
+from axv.pipeline.runtime.runs import Run, recorded
 from axv.skills.checking import JUDGED
 
 AGENTRUN = "agentrun"
@@ -319,7 +319,7 @@ class Judge:
             passed=passed,
             problems=kept,
             outside=outside(chunk, raw),
-            log=str(log),
+            log=recorded(log, self.run.folder),
             detail=shown,
             blocker=blocker_of(status, written),
             usage=usage_of(end),
@@ -339,7 +339,7 @@ class Judge:
             passed=False,
             problems=[],
             outside=[],
-            log=str(log),
+            log=recorded(log, self.run.folder),
             detail=detail,
             blocker=CANNOT_START,
         )

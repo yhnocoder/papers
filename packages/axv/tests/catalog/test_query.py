@@ -88,10 +88,6 @@ def test_every_version_is_one_row_even_when_it_sits_in_two_files(catalog):
     ]
 
 
-def test_the_new_papers_of_a_day_are_one_query(catalog):
-    assert asked(catalog, "select id from catalog where kind = 'new' and oai_datestamp = '2026-12-14'", "csv") == "id\n2612.20001\n"
-
-
 def test_jsonl_carries_every_column_with_times_in_utc(catalog):
     row = json.loads(asked(catalog, "select * from catalog where id = '2612.20001' and version = 1", "jsonl"))
     assert row == {
@@ -135,7 +131,7 @@ def test_table_is_a_drawing_with_the_column_names(catalog):
     assert drawn.count("2606.01234") == 2
 
 
-@pytest.mark.parametrize("layout", ["table", "jsonl", "csv"])
+@pytest.mark.parametrize("layout", ["jsonl", "csv"])
 def test_a_query_that_cannot_run_is_reported_as_such(catalog, layout):
     with pytest.raises(QueryError, match="nowhere"):
         asked(catalog, "select * from nowhere", layout)

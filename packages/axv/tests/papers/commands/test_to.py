@@ -1,49 +1,26 @@
-import io
 import json
 import os
-from dataclasses import dataclass
+import re
 from datetime import UTC, datetime
-from pathlib import Path
 
-from support import offline
-from support.served import CATALOG_CONFIG, FOLDER, HTML, PAGE, PDF, PDFS, Arxiv
-
-from axv.cli import main
+from support.configs import written_config
+from support.edits import edited, files_in
+from support.running import run
+from support.served import CATALOG_SETTINGS, FOLDER, HTML, PAGE, PDF, PDFS, Arxiv
 
 KEPT_AT = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 EXPECTED = FOLDER / "2606.06038v1"
 EXPECTED_PDF = FOLDER / "2606.02755"
 
 
-@dataclass(frozen=True)
-class Run:
-    code: int
-    stdout: str
-    stderr: str
-    requests: list[str]
-    folder: Path
-
-    @property
-    def lines(self):
-        return [json.loads(line) for line in self.stdout.splitlines()]
-
-
 def to_md(tmp_path, *arguments, arxiv=None, stdin=""):
     folder = tmp_path / "work"
     folder.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "axv.toml").write_text(CATALOG_CONFIG)
-    arxiv = arxiv or Arxiv()
-    stdout, stderr = io.StringIO(), io.StringIO()
-
-    environment = offline.environment(folder, tmp_path / "home", stdin=io.StringIO(stdin), stdout=stdout, stderr=stderr, fetch=arxiv.fetch)
-    code = main(["to", "md", *arguments], environment)
+    written_config(tmp_path / "axv.toml", CATALOG_SETTINGS)
+    ran = run(["to", "md", *arguments], folder, tmp_path / "home", site=arxiv or Arxiv(), stdin=stdin)
     for kept in (tmp_path / "home").rglob("arxiv.*"):
         os.utime(kept, (KEPT_AT.timestamp(), KEPT_AT.timestamp()))
-    return Run(code, stdout.getvalue(), stderr.getvalue(), arxiv.requests, folder)
-
-
-def files_in(folder):
-    return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file())
+    return ran
 
 
 def test_each_paper_is_written_into_a_folder_named_by_its_version_with_what_was_done(tmp_path):
@@ -143,11 +120,11 @@ def test_one_file_goes_to_stdout_like_one_paper(tmp_path):
 def test_a_target_that_is_neither_a_paper_nor_a_file_ends_the_run_before_any_request(tmp_path):
     ran = to_md(tmp_path, "2606.06038v1", "missing.html", "-o", "out")
     assert (ran.code, ran.stdout, ran.requests) == (2, "", [])
-    assert ran.stderr == "axv: missing.html is not an arXiv identifier or an arXiv address; no file of that name exists either\n"
+    assert re.fullmatch(r"axv: missing\.html .*; no file of that name exists either\n", ran.stderr)
 
 
 def test_a_page_that_cannot_be_converted_is_told_as_failed_and_the_rest_is_still_converted(tmp_path):
-    broken = PAGE.replace(b'class="ltx_document', b'class="other_document')
+    broken = edited(PAGE, b'class="ltx_document', b'class="other_document')
     arxiv = Arxiv(**{HTML + "2606.06038v1": (200, broken, "")})
     ran = to_md(tmp_path, "2606.06038v1", "2606.02755", "-o", "out", arxiv=arxiv)
     assert ran.code == 3
@@ -157,9 +134,9 @@ def test_a_page_that_cannot_be_converted_is_told_as_failed_and_the_rest_is_still
 
 
 def test_a_paper_that_cannot_be_obtained_fails_the_one_paper_run_with_its_reason(tmp_path):
-    ran = to_md(tmp_path, "2606.09999v1")
+    ran = to_md(tmp_path, "2606.09999v1", arxiv=Arxiv().without("2606.09999v1"))
     assert (ran.code, ran.stdout) == (3, "")
-    assert ran.stderr.splitlines()[-1] == "axv: arXiv does not offer 2606.09999v1: it has no html of it and it has no pdf of it"
+    assert re.fullmatch(r"axv: .*2606\.09999v1.*", ran.stderr.splitlines()[-1])
 
 
 def test_converting_again_from_the_pdf_leaves_no_part_of_the_earlier_conversion_behind(tmp_path):

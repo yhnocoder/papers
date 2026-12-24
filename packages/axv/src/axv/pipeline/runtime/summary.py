@@ -1,12 +1,13 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 from axv.pipeline.runtime.agents.chunks import chunk_folders
 from axv.pipeline.runtime.agents.history import Attempt, usage_total
 from axv.pipeline.runtime.agents.judge import ATTEMPTS, CANNOT_START, INTERRUPTED, LIMIT, REJECTED, UNKNOWN_MODEL
 from axv.pipeline.runtime.phrases import counted, one_line
-from axv.pipeline.runtime.runs import Run, read_jsonl
+from axv.pipeline.runtime.runs import Run, located, read_jsonl
 from axv.skills.checking import JUDGED
 
 JUDGMENTS = "judgments.jsonl"
@@ -78,7 +79,7 @@ def cannot_run_part(history: Mapping[str, Sequence[Attempt]], invocation: int, r
     return {"blocker": first.blocker, "detail": first.detail, "fix": FIXES[first.blocker].format(run=run, model=model)}
 
 
-def unfinished_text(summary: Mapping[str, Any], titles: Mapping[str, str]) -> str:
+def unfinished_text(summary: Mapping[str, Any], titles: Mapping[str, str], folder: Path) -> str:
     step = next(step for step in summary["steps"] if summary[step]["ended"] != FINISHED)
     part = summary[step]
     states: dict[str, str] = part["states"]
@@ -104,7 +105,8 @@ def unfinished_text(summary: Mapping[str, Any], titles: Mapping[str, str]) -> st
         lines.append(f"Not started: {', '.join(by_state[NOT_STARTED])}")
     lines += [f"Used paths outside its folder: {name}: {', '.join(found)}" for name, found in part["outside"].items()]
     unjudged = part["unjudged_papers"]
-    lines.append(f"{len(unjudged)} of {counted(part['papers'], 'paper')} have no judgment; their ids are under unjudged_papers in {part['result']}/{SUMMARY}")
+    where = located(part["result"], folder) / SUMMARY
+    lines.append(f"{len(unjudged)} of {counted(part['papers'], 'paper')} have no judgment; their ids are under unjudged_papers in {where}")
     if summary["ended"] != CANNOT_RUN:
         lines.append(f"To go on with this run: the same command with --resume {summary['run']}")
     return "\n".join(lines) + "\n"

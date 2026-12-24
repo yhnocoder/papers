@@ -22,16 +22,19 @@ from axv.pipeline.runtime.command import (
     RunCommandError,
     announce,
     now,
+    place,
     positive,
+    read_described,
     signals_to,
     source_origin,
     source_run,
     source_text,
     sum_up,
+    write_described,
 )
 from axv.pipeline.runtime.config import read_settings
 from axv.pipeline.runtime.phrases import counted
-from axv.pipeline.runtime.runs import RUN, Run, json_text, new_run, read_json, read_jsonl, removed_unless_whole, write_whole
+from axv.pipeline.runtime.runs import RUN, Run, json_text, new_run, read_jsonl, recorded, removed_unless_whole, write_whole
 from axv.pipeline.runtime.step import Flow, Given, Step
 from axv.pipeline.runtime.summary import SUMMARY, attempts_part, outcome
 from axv.pipeline.translate import STAGE
@@ -57,12 +60,13 @@ where the results go:
   dir in the [pipeline] section of the config (~/.cache/axv without it) holds
   {STAGE}/. A run of DATE is {STAGE}/runs/date-DATE/RUN/ there, and a run of
   named papers is {STAGE}/runs/papers-HASH/RUN/. In it, run.json holds what
-  the run was started with and summary.json what stdout shows. In its
-  {STAGE}/ folder, {TRANSLATIONS} holds each paper that ended: whether it
-  was translated, the PDF in {PDF}/ or the reason it was not, and the tokens
-  and cost of its sessions; attempts.jsonl and logs/ record each time tongtu
-  ran. The working folder tongtu kept for each paper is under work/ beside
-  runs/, at the same names, in {STAGE}/chunks/ID/.
+  the run was started with and summary.json what stdout shows; a path they
+  hold is relative to dir when it lies inside dir. In its {STAGE}/ folder,
+  {TRANSLATIONS} holds each paper that ended: whether it was translated,
+  the PDF in {PDF}/ or the reason it was not, and the tokens and cost of its
+  sessions; attempts.jsonl and logs/ record each time tongtu ran. The
+  working folder tongtu kept for each paper is under work/ beside runs/, at
+  the same names, in {STAGE}/chunks/ID/.
 
 exit codes:
   0    every paper was translated or has the reason it was not
@@ -109,7 +113,7 @@ def run_translate(flow: Flow, step: Step, options: argparse.Namespace, environme
     request = Request(flow, [step], options, asked, settings, environment)
     executable = find_tongtu(environment.variables)
     with resumed(request) if options.resume else started(request) as run:
-        described = read_json(run.result / RUN)
+        described = read_described(run, [step])
         judged = Judged(run, described)
         part = run.part(step.name)
         invocations = read_invocations(part.result)
@@ -137,7 +141,7 @@ def started(request: Request) -> Generator[Run]:
             chosen = {TIMEOUT: request.settings.steps[step.name].timeout}
             described = {**asked.source, "steps": [step.name], "started_at": began.isoformat(timespec="seconds"), "papers": len(papers), step.name: chosen}
             described["from"] = None if origin is None else str(origin)
-            (run.result / RUN).write_text(json_text(described), encoding="utf-8")
+            write_described(run, described, [step])
             step.prepare(run.part(step.name), papers, chosen, given)
         yield run
 
@@ -148,14 +152,15 @@ def resumed(request: Request) -> Generator[Run]:
     run = Run.at(settings.folder, step.stage, asked.label, options.resume.removeprefix(f"{step.stage}/").removeprefix(f"{asked.label}/"))
     if not (run.result / RUN).is_file() or not run.work.is_dir():
         raise RunCommandError(f"no run named {options.resume} is in {run.result.parent}")
-    described = read_json(run.result / RUN)
+    described = read_described(run, [step])
     if described["steps"] != [step.name]:
         raise RunCommandError(f"{run.name} was not made by axv {STAGE}; go on with it by the command that made it")
     if source_text(described) != source_text(asked.source):
         raise RunCommandError(f"{run.name} translated {source_text(described)}, not {source_text(asked.source)}")
     origin = source_run(step.source, options, settings, environment) if step.source is not None else None
-    if origin is not None and str(origin) != described["from"]:
-        raise RunCommandError(f"{run.name} was started with from {described['from']}; a resumed run keeps it, so leave the option out")
+    kept = place(described["from"])
+    if origin is not None and origin.resolve() != kept:
+        raise RunCommandError(f"{run.name} was started with from {kept}; a resumed run keeps it, so leave the option out")
     announce(run, "Going on with", environment)
     with locked(run, now(environment)):
         yield run
@@ -184,7 +189,8 @@ def step_report(
     ended = outcome(attempts["states"], translator.signal)
     invocations[-1] |= {"finished_at": now(environment).isoformat(timespec="seconds"), "ended": ended}
     write_invocations(part.result, invocations)
-    summary: dict[str, Any] = {"result": str(part.result), "work": str(part.work), "papers": len(papers), "chunks": len(names)}
+    summary: dict[str, Any] = {"result": recorded(part.result, part.folder), "work": recorded(part.work, part.folder)}
+    summary |= {"papers": len(papers), "chunks": len(names)}
     summary |= {"ended": ended, "invocations": invocations, "resumed": len(invocations) - 1, **attempts}
     if (blocked := translator.blocked) is not None and blocked.blocker == CANNOT_START:
         fix = f"This is about the machine, not the papers: install tongtu ({TONGTU_SOURCE}) or put it in PATH, then go on with --resume {part.name}"

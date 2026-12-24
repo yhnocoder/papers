@@ -18,7 +18,7 @@ from axv.pipeline.recall.texts import APPENDIX_FILE, BODY_FILE, LIST, TEXTS, tex
 from axv.pipeline.runtime.agents.chunks import CHUNKS, write_named_chunks
 from axv.pipeline.runtime.expectations import Outcome
 from axv.pipeline.runtime.phrases import counted
-from axv.pipeline.runtime.runs import RUN, Run, jsonl_text, read_json, read_jsonl
+from axv.pipeline.runtime.runs import RUN, Run, jsonl_text, located, read_json, read_jsonl, recorded
 from axv.pipeline.runtime.status.tables import counts_table, papers_table
 from axv.pipeline.runtime.step import DataFile, Given, Papers, Skill, Step, Taken
 from axv.pipeline.tiers import FEATURED_TIER, INTERESTED, LABELS
@@ -66,7 +66,7 @@ def main_text_run(origin: Path) -> Run:
     went_on_from = read_json(origin / RUN).get("from")
     if not went_on_from:
         raise ReadingError(f"{origin} does not name the run whose Main text step read the main texts")
-    return Run.of(Path(went_on_from)).part(main_text.NAME)
+    return Run.of(located(went_on_from, Run.of(origin).folder)).part(main_text.NAME)
 
 
 def paper_figures(texts: Path) -> list[Figure]:
@@ -164,7 +164,7 @@ def kept_note(part: Run, row: Mapping[str, Any], tiers: Mapping[str, str]) -> di
         "id": row["id"],
         "tier": tiers[row["id"]],
         "title": note.title,
-        "note": str(kept / NOTE),
+        "note": recorded(kept / NOTE, part.folder),
         "figures": figures,
         "formulas": len(note.formulas),
         "glossary": list(dict.fromkeys(note.marks)),
@@ -192,7 +192,7 @@ def sum_up(part: Run, judgments: Sequence[Mapping[str, Any]], papers: Sequence[M
     tiers = {paper["id"]: paper["tier"] for paper in papers}
     notes = [kept_note(part, row, tiers) for row in judgments]
     (part.result / NOTES_FILE).write_text(jsonl_text(notes), encoding="utf-8")
-    return {"notes": str(part.result / NOTES_FILE), "statistics": statistics(notes)}
+    return {"notes": recorded(part.result / NOTES_FILE, part.folder), "statistics": statistics(notes)}
 
 
 def outcomes(part: Run, _last: bool) -> dict[str, Outcome]:  # noqa: FBT001
@@ -201,7 +201,7 @@ def outcomes(part: Run, _last: bool) -> dict[str, Outcome]:  # noqa: FBT001
     return {row["id"]: Outcome(NAME, row["tier"], {"judged": row["tier"], "why": row["title"], "note": None}) for row in rows}
 
 
-def shown(statistics: Mapping[str, Any]) -> list[RenderableType]:
+def shown(statistics: Mapping[str, Any], _folder: Path) -> list[RenderableType]:
     counts = statistics["counts"]
     parts: list[RenderableType] = [
         counts_table("Notes", {LABELS[tier]: counts["by_tier"][tier] for tier in NOTED}),

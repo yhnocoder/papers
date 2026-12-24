@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from support.edits import rows_in, rows_written, strings_edited
 
 from axv.pipeline.runtime.agents.audit import outside
 
@@ -11,12 +12,11 @@ RAW = FIXTURES / "tool-uses.raw.jsonl"
 def audited(tmp_path, *changes, raw_log=RAW):
     chunk = tmp_path / "run" / "chunks" / "01"
     chunk.mkdir(parents=True)
-    text = raw_log.read_text().replace("<chunk>", str(chunk))
+    events = strings_edited(rows_in(raw_log), "<chunk>", str(chunk))
     for old, new in changes:
-        assert old in text
-        text = text.replace(old, new, 1)
+        events = strings_edited(events, old, new, 1)
     raw = tmp_path / "01.1.raw.jsonl"
-    raw.write_text(text)
+    rows_written(raw, events)
     return outside(chunk, raw)
 
 
@@ -39,7 +39,7 @@ def test_an_unquoted_heredoc_is_still_audited_since_the_shell_expands_it(tmp_pat
 
 
 def test_a_command_after_a_quoted_heredoc_ends_is_still_audited(tmp_path):
-    ended = (r"\nEOF", r"\nEOF\ncat /etc/hosts")
+    ended = ("\nEOF", "\nEOF\ncat /etc/hosts")
     assert audited(tmp_path, ended, raw_log=FIXTURES / "main-text-heredoc.raw.jsonl") == ["Bash: /etc/hosts"]
 
 
@@ -47,9 +47,9 @@ def test_a_command_after_a_quoted_heredoc_ends_is_still_audited(tmp_path):
     ("change", "found"),
     [
         (("/.skills/recall/guideline.md", "/../../guideline.md"), "Read: {chunk}/../../guideline.md"),
-        (('"cat .skills/recall/SKILL.md;', '"cat /etc/hosts;'), "Bash: /etc/hosts"),
-        (('"cat .skills/recall/SKILL.md;', '"cat ../02/judged.jsonl;'), "Bash: .."),
-        (('"cat .skills/recall/SKILL.md;', '"cat /etc/*/hosts;'), "Bash: /etc/*/hosts"),
+        (("cat .skills/recall/SKILL.md;", "cat /etc/hosts;"), "Bash: /etc/hosts"),
+        (("cat .skills/recall/SKILL.md;", "cat ../02/judged.jsonl;"), "Bash: .."),
+        (("cat .skills/recall/SKILL.md;", "cat /etc/*/hosts;"), "Bash: /etc/*/hosts"),
     ],
 )
 def test_a_path_outside_the_folder_is_named(tmp_path, change, found):

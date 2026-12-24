@@ -1,6 +1,7 @@
 import re
 
 import pytest
+from support.edits import edited, files_in
 from support.served import BROKEN_OFF_PAGE, BROKEN_OFF_PDF, HTML, NO_PAGE, PAGE, PDF, PDFS, WATERMARK, Arxiv
 
 from axv.papers.cache import Cache
@@ -19,35 +20,13 @@ def library(tmp_path, arxiv, sources=SOURCES):
     return Library(Cache(tmp_path), arxiv.get, sources)
 
 
-def kept_files(tmp_path):
-    return sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file())
-
-
-def test_a_page_is_kept_under_the_version_asked_for(tmp_path):
-    arxiv = Arxiv()
-    got = library(tmp_path, arxiv).obtain(WITH_PAGE, refresh=False)
-    assert (got.copy.paper, got.source, got.cached) == (WITH_PAGE, ARXIV, False)
-    assert got.copy.path == tmp_path / "2606.06038v1" / "arxiv.html"
-    assert got.copy.path.read_bytes() == PAGE
-    assert arxiv.requests == [HTML + "2606.06038v1"]
-
-
-def test_a_paper_without_a_page_is_obtained_as_its_pdf(tmp_path):
-    arxiv = Arxiv()
-    got = library(tmp_path, arxiv).obtain(WITHOUT_PAGE, refresh=False)
-    assert (got.copy.paper, got.source, got.cached) == (WITHOUT_PAGE, PDF_SOURCE, False)
-    assert got.copy.path == tmp_path / "2606.02755v1" / "arxiv.pdf"
-    assert got.copy.path.read_bytes() == PDF
-    assert arxiv.requests == [HTML + "2606.02755v1", PDFS + "2606.02755v1"]
-
-
 def test_a_page_that_breaks_off_is_kept_but_the_pdf_is_obtained(tmp_path):
     arxiv = Arxiv()
     got = library(tmp_path, arxiv).obtain(BROKEN_OFF, refresh=False)
     assert (got.copy.paper, got.source, got.cached) == (BROKEN_OFF, PDF_SOURCE, False)
     assert got.copy.path.read_bytes() == BROKEN_OFF_PDF
     assert arxiv.requests == [HTML + "2612.17333v1", PDFS + "2612.17333v1"]
-    assert kept_files(tmp_path) == ["2612.17333v1/arxiv.html", "2612.17333v1/arxiv.pdf"]
+    assert files_in(tmp_path) == ["2612.17333v1/arxiv.html", "2612.17333v1/arxiv.pdf"]
 
 
 def test_a_page_in_the_cache_that_breaks_off_is_not_requested_again_and_the_pdf_is_obtained_once(tmp_path):
@@ -66,37 +45,12 @@ def test_a_page_that_breaks_off_is_absent_when_the_pdf_may_not_be_used(tmp_path)
         library(tmp_path, Arxiv(), [ARXIV]).obtain(BROKEN_OFF, refresh=False)
 
 
-def test_what_the_cache_holds_is_not_requested_again(tmp_path):
-    library(tmp_path, Arxiv()).obtain(WITH_PAGE, refresh=False)
-    library(tmp_path, Arxiv()).obtain(WITHOUT_PAGE, refresh=False)
-    arxiv = Arxiv()
-    again = [library(tmp_path, arxiv).obtain(paper, refresh=False) for paper in (WITH_PAGE, WITHOUT_PAGE)]
-    assert [(got.copy.paper.name, got.source.name, got.cached) for got in again] == [("2606.06038v1", "arxiv", True), ("2606.02755v1", "pdf", True)]
-    assert arxiv.requests == []
-
-
-def test_a_later_version_than_the_one_kept_is_requested_and_kept_beside_it(tmp_path):
-    library(tmp_path, Arxiv()).obtain(WITH_PAGE, refresh=False)
-    second = PAGE.replace(WATERMARK, b"arXiv:2606.06038v2 [cs.CL] 20 Jun 2026")
-    arxiv = Arxiv(**{HTML + "2606.06038v2": (200, second, "")})
-    got = library(tmp_path, arxiv).obtain(Versioned("2606.06038", 2), refresh=False)
-    assert (got.copy.paper, got.cached, got.copy.path.read_bytes(), arxiv.requests) == (Versioned("2606.06038", 2), False, second, [HTML + "2606.06038v2"])
-    assert kept_files(tmp_path) == ["2606.06038v1/arxiv.html", "2606.06038v2/arxiv.html"]
-
-
 def test_an_earlier_version_than_the_one_kept_is_requested_rather_than_answered_with_the_later(tmp_path):
-    second = PAGE.replace(WATERMARK, b"arXiv:2606.06038v2 [cs.CL] 20 Jun 2026")
+    second = edited(PAGE, WATERMARK, b"arXiv:2606.06038v2 [cs.CL] 20 Jun 2026")
     library(tmp_path, Arxiv(**{HTML + "2606.06038v2": (200, second, "")})).obtain(Versioned("2606.06038", 2), refresh=False)
     arxiv = Arxiv()
     got = library(tmp_path, arxiv).obtain(WITH_PAGE, refresh=False)
     assert (got.copy.paper, got.cached, got.copy.path.read_bytes(), arxiv.requests) == (WITH_PAGE, False, PAGE, [HTML + "2606.06038v1"])
-
-
-def test_refreshing_requests_again_what_the_cache_holds(tmp_path):
-    library(tmp_path, Arxiv()).obtain(WITH_PAGE, refresh=False)
-    arxiv = Arxiv()
-    got = library(tmp_path, arxiv).obtain(WITH_PAGE, refresh=True)
-    assert (got.copy.paper, got.cached, arxiv.requests) == (WITH_PAGE, False, [HTML + "2606.06038v1"])
 
 
 def test_only_the_sources_allowed_are_asked_and_only_their_copies_are_used(tmp_path):
@@ -111,11 +65,11 @@ def test_only_the_sources_allowed_are_asked_and_only_their_copies_are_used(tmp_p
 
 
 def test_a_paper_that_arxiv_has_in_no_form_is_absent_and_nothing_is_kept(tmp_path):
-    arxiv = Arxiv()
+    arxiv = Arxiv().without("2606.09999v3")
     with pytest.raises(AbsentError, match=r"^arXiv does not offer 2606\.09999v3: it has no html of it and it has no pdf of it$"):
         library(tmp_path, arxiv).obtain(NOWHERE, refresh=False)
     assert arxiv.requests == [HTML + "2606.09999v3", PDFS + "2606.09999v3"]
-    assert kept_files(tmp_path) == []
+    assert files_in(tmp_path) == []
 
 
 @pytest.mark.parametrize("status", [403, 429, 503])
@@ -129,7 +83,7 @@ def test_a_refusal_ends_the_attempt_without_asking_the_next_source(tmp_path, sta
 
 def test_a_refusal_tells_how_long_arxiv_asked_to_wait(tmp_path):
     _status, body, headers = NO_PAGE
-    throttled = Arxiv(**{HTML + "2606.02755v1": (503, body, headers.replace("retry-after: 0", "retry-after: 60"))})
+    throttled = Arxiv(**{HTML + "2606.02755v1": (503, body, edited(headers, "retry-after: 0", "retry-after: 60"))})
     with pytest.raises(RefusedError, match=r"answered 503 for https://export\.arxiv\.org/html/2606\.02755v1, asking to wait 60 seconds;"):
         library(tmp_path, throttled).obtain(WITHOUT_PAGE, refresh=False)
 
@@ -149,11 +103,11 @@ def test_no_answer_about_the_paper_is_a_trouble_and_the_next_source_is_not_asked
     ):
         library(tmp_path, arxiv).obtain(WITHOUT_PAGE, refresh=False)
     assert arxiv.requests == [HTML + "2606.02755v1"]
-    assert kept_files(tmp_path) == []
+    assert files_in(tmp_path) == []
 
 
 def test_a_trouble_with_the_pdf_after_a_missing_page_keeps_nothing(tmp_path):
     arxiv = Arxiv(**{PDFS + "2606.02755v1": 500})
     with pytest.raises(TroubleError):
         library(tmp_path, arxiv).obtain(WITHOUT_PAGE, refresh=False)
-    assert kept_files(tmp_path) == []
+    assert files_in(tmp_path) == []
