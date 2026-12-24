@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { build as bundle } from "esbuild";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { readEdition } from "@papers/press";
@@ -157,6 +158,45 @@ test("a full line of a note reaches the edge of its column, while the last line 
   const blankEnd = (line: string) => (/[，。、；：！？）」』》”’]$/.test(line) ? HALF_EM : 0);
   assert.deepEqual(lines.flush.filter(([gap, line]) => gap > 1.5 || gap < -1.5 - blankEnd(line)), []);
   assert.ok(lines.short.filter(([gap]) => gap > 1.5).length > lines.short.length * 0.9);
+});
+
+test("a formula that wraps between its parts stays inside the column at any width once its line breaks are frozen", async () => {
+  const built = await book();
+  const bundled = await bundle({
+    stdin: { contents: `import { freezeLines } from "@papers/press/columns"; globalThis.freezeLines = freezeLines;`, resolveDir: import.meta.dirname },
+    bundle: true,
+    format: "iife",
+    write: false,
+  });
+  const script = `${bundled.outputFiles[0]!.text};globalThis[${JSON.stringify(ENTRY)}] = async () => {
+    await document.fonts.ready;
+    const stage = document.querySelector(".cols > .col");
+    const out = { formulas: 0, over: [] };
+    for (const source of [...document.querySelectorAll(".cols > .col > p")].filter((p) => p.querySelector(".katex"))) {
+      for (const added of source.querySelectorAll("br, wbr, .room")) added.remove();
+      source.removeAttribute("data-lines");
+      for (let width = 180; width <= 330; width += 3) {
+        const p = source.cloneNode(true);
+        p.normalize();
+        p.style.width = width + "px";
+        document.body.classList.add("measuring");
+        stage.replaceChildren(p);
+        globalThis.freezeLines(stage, "p", ".col>p");
+        document.body.classList.remove("measuring");
+        const right = p.getBoundingClientRect().right;
+        for (const base of p.querySelectorAll(".katex .katex-base")) {
+          out.formulas++;
+          const over = base.getBoundingClientRect().right - right;
+          if (over > 1) out.over.push([width, Math.round(over), base.textContent]);
+        }
+      }
+    }
+    return out;
+  };`;
+  const page = built.html.replace(/<script src="[^"]+"><\/script>/, "");
+  const { formulas, over } = (await measure<null, { formulas: number; over: [number, number, string][] }>({ document: page, script, resolve: (path) => built.assets.served(path), inputs: new Map([[1500, null]]) })).get(1500)!;
+  assert.ok(formulas > 100);
+  assert.deepEqual(over, []);
 });
 
 test("a frozen line break leaves a link or highlight that opens the next line whole on that line", async () => {

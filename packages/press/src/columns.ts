@@ -159,14 +159,19 @@ const LOOSEST = 0.16;
 const SHORT = 0.5;
 const SPACE = /\s/;
 
-type Unit = { node: Text; at: number } | { node: Element; at: null };
+type Unit = { node: Text; at: number } | { node: Element; at: null; box: Element };
+
+const FORMULA_PARTS = ".katex-html > .katex-base";
 
 function unitsOf(block: Element): Unit[] {
   const out: Unit[] = [];
   const walk = (node: Node) => {
     for (const child of node.childNodes) {
       if (child instanceof Text) for (let i = 0; i < child.data.length; i++) out.push({ node: child, at: i });
-      else if (atomic(child) && child.classList.contains("katex")) out.push({ node: child, at: null });
+      else if (atomic(child) && child.classList.contains("katex")) {
+        const [head, ...parts] = child.querySelectorAll(FORMULA_PARTS);
+        out.push({ node: child, at: null, box: head ?? child }, ...parts.map((part) => ({ node: part, at: null, box: part })));
+      }
       else walk(child);
     }
   };
@@ -175,7 +180,7 @@ function unitsOf(block: Element): Unit[] {
 }
 
 function rectOf(unit: Unit, range: Range): DOMRect | null {
-  if (unit.at === null) return unit.node.getBoundingClientRect();
+  if (unit.at === null) return unit.box.getBoundingClientRect();
   const { node, at } = unit;
   const ch = node.data[at]!;
   if (SPACE.test(ch) || (ch >= "\udc00" && ch <= "\udfff")) return null;
