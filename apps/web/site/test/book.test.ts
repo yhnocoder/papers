@@ -132,6 +132,7 @@ test("a full line of a note reaches the edge of its column, while the last line 
   const built = await book();
   const script = `globalThis[${JSON.stringify(ENTRY)}] = async () => {
     await document.fonts.ready;
+    for (const unseen of document.querySelectorAll(".katex-mathml")) unseen.remove();
     const range = document.createRange();
     const out = { flush: [], short: [] };
     for (const p of document.querySelectorAll(".cols > .col > p")) {
