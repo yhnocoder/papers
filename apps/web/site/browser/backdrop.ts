@@ -80,6 +80,8 @@ export function backdrop(stage: HTMLElement, texture: string, busy: () => boolea
   let time = start;
   let last = 0;
   let moving = !still;
+  let focused = document.hasFocus();
+  let frame = 0;
   const draw = () => {
     if (!ready) return;
     const d = Math.min(MAX_DPR, devicePixelRatio || 1);
@@ -93,8 +95,8 @@ export function backdrop(stage: HTMLElement, texture: string, busy: () => boolea
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
   const loop = (now: number) => {
-    requestAnimationFrame(loop);
-    if (!moving || document.hidden || busy() || now - last < FRAME_MS) return;
+    frame = focused ? requestAnimationFrame(loop) : 0;
+    if (!frame || !moving || document.hidden || busy() || now - last < FRAME_MS) return;
     time += Math.min(MAX_STEP, (now - last) / 1000);
     last = now;
     gl.uniform1f(at("uTime"), time);
@@ -113,9 +115,14 @@ export function backdrop(stage: HTMLElement, texture: string, busy: () => boolea
     ready = true;
     draw();
     c.classList.add("on");
-    requestAnimationFrame(loop);
+    frame = requestAnimationFrame(loop);
   };
   img.src = texture;
+  addEventListener("blur", () => (focused = false));
+  addEventListener("focus", () => {
+    focused = true;
+    if (ready && !frame) frame = requestAnimationFrame(loop);
+  });
   let pending = 0;
   addEventListener("resize", () => {
     clearTimeout(pending);
