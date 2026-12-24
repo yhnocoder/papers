@@ -10,7 +10,8 @@ const STRIPS = [
 export const EDGE = STRIPS.map((strip) => Int8Array.from(strip, (c) => DIGITS.indexOf(c) - 1));
 export const EDGE_STEPS = 4;
 export const EDGE_HAIR = 0.35;
-export const EDGE_BLUR = 0.26;
+export const EDGE_BLUR = 0.08;
+export const GUTTER = { x: 22, top: 4, foot: 5 };
 
 export function bite(raw: number): number {
   return (raw > 2 ? 2 + (raw - 2) * EDGE_HAIR : raw) / EDGE_STEPS;

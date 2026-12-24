@@ -1,8 +1,10 @@
 const BAD_START = /^[，。、；：？！）」』》”’…]/;
 const BAD_END = /[（「『《“‘]$/;
+const WORD_END = /[A-Za-z0-9.+\-→]$/;
+const WORD_START = /^[A-Za-z0-9.%+\-→]/;
 const MIN_UNITS = 8;
 const MIN_LINES = 2;
-const PUNCTUATION_TRIES = 6;
+const BREAK_TRIES = 40;
 const FIT_SLACK = 0.5;
 
 const atomic = (node: Node): node is Element => node instanceof Element && (node.classList.contains("katex") || node.tagName === "CODE");
@@ -75,11 +77,10 @@ function heightIn(column: HTMLElement, node: HTMLElement): number {
   return h;
 }
 
+export const badBreak = (before: string, after: string) => BAD_START.test(after) || BAD_END.test(before) || (WORD_END.test(before) && WORD_START.test(after));
+
 function avoidBadBreak(block: HTMLElement, k: number): number {
-  for (let i = 0; i < PUNCTUATION_TRIES; i++) {
-    if (BAD_START.test(rest(block, k).textContent ?? "") || BAD_END.test(cut(block, k).textContent ?? "")) k--;
-    else break;
-  }
+  for (let i = 0; i < BREAK_TRIES && k > MIN_UNITS && badBreak(cut(block, k).textContent ?? "", rest(block, k).textContent ?? ""); i++) k--;
   return k;
 }
 
@@ -114,7 +115,9 @@ export function fill(column: HTMLElement, queue: HTMLElement[]): void {
       while (k > MIN_UNITS && heightIn(column, cut(node, k)) > h0 - lh / 2) k--;
       k = avoidBadBreak(node, k);
     }
-    column.append(cut(node, k));
+    const piece = cut(node, k);
+    piece.classList.add("cut");
+    column.append(piece);
     queue[0] = rest(node, k);
     break;
   }
@@ -152,6 +155,8 @@ export function shrink(box: HTMLElement, columns: readonly HTMLElement[], nodes:
 }
 
 export const FROZEN = "data-lines";
+const LOOSEST = 0.16;
+const SHORT = 0.5;
 const SPACE = /\s/;
 
 type Unit = { node: Text; at: number } | { node: Element; at: null };
@@ -179,19 +184,29 @@ function rectOf(unit: Unit, range: Range): DOMRect | null {
   return [...range.getClientRects()].find((r) => r.width || r.height) ?? null;
 }
 
-function lineStarts(block: Element): Unit[] {
+interface Line {
+  start: Unit;
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+function linesOf(block: Element): Line[] {
   const range = document.createRange();
-  const starts: Unit[] = [];
-  let line: { top: number; bottom: number } | null = null;
+  const lines: Line[] = [];
   for (const unit of unitsOf(block)) {
     const r = rectOf(unit, range);
     if (!r || (!r.width && !r.height)) continue;
     const middle = r.top + r.height / 2;
-    if (line && middle < line.bottom) continue;
-    starts.push(unit);
-    line = { top: r.top, bottom: r.bottom };
+    const line = lines.at(-1);
+    if (line && middle < line.bottom) {
+      line.left = Math.min(line.left, r.left);
+      line.right = Math.max(line.right, r.right);
+    }
+    else lines.push({ start: unit, top: r.top, bottom: r.bottom, left: r.left, right: r.right });
   }
-  return starts;
+  return lines;
 }
 
 function previousContent(node: Node): Node | null {
@@ -200,15 +215,15 @@ function previousContent(node: Node): Node | null {
   return previous;
 }
 
-function afterBreak(unit: Unit, block: Element): boolean {
-  if (unit.at !== null && unit.node.data.slice(0, unit.at).trim()) return false;
+function breakBefore(unit: Unit, block: Element): Element | null {
+  if (unit.at !== null && unit.node.data.slice(0, unit.at).trim()) return null;
   let node: Node | null = unit.node;
   while (node && node !== block) {
     const previous = previousContent(node);
-    if (previous) return previous instanceof HTMLBRElement;
+    if (previous) return previous instanceof HTMLBRElement ? previous : null;
     node = node.parentNode;
   }
-  return false;
+  return null;
 }
 
 function outermostOpening(node: ChildNode, block: Element): ChildNode {
@@ -217,17 +232,30 @@ function outermostOpening(node: ChildNode, block: Element): ChildNode {
   return outer;
 }
 
-export function freezeLines(root: Element, selector: string): void {
+export function freezeLines(root: Element, selector: string, flush: string): void {
   for (const block of root.querySelectorAll(selector)) {
     if (block.closest(`[${FROZEN}]`)) continue;
-    const starts = lineStarts(block);
-    for (const unit of starts.slice(1).reverse()) {
-      if (afterBreak(unit, block)) continue;
+    const lines = linesOf(block);
+    const { right, width } = block.getBoundingClientRect();
+    const loose = (line: Line) => (right - line.right) / width > LOOSEST;
+    const flushed = block.matches(flush);
+    const written = lines.map((line) => breakBefore(line.start, block));
+    for (let k = lines.length - 1; k > 0; k--) {
+      if (written[k]) continue;
+      const unit = lines[k]!.start;
       const first = unit.at === null || unit.at === 0 ? unit.node : unit.node.splitText(unit.at);
-      outermostOpening(first, block).before(document.createElement("br"));
+      const full = flushed && !loose(lines[k - 1]!);
+      outermostOpening(first, block).before(document.createElement(full ? "wbr" : "br"));
+      const last = k === lines.length - 1;
+      if (!full || !(last || written[k + 1]) || (lines[k]!.right - lines[k]!.left) / width > SHORT) continue;
+      const room = document.createElement("i");
+      room.className = "room";
+      if (last) block.append(room);
+      else written[k + 1]!.before(room);
     }
-    block.setAttribute(FROZEN, String(starts.length));
-    const after = lineStarts(block).length;
-    if (after !== starts.length) throw new Error(`定死断行后行数变了（${starts.length} → ${after}）：${block.textContent?.slice(0, 40)}`);
+    if (block.classList.contains("cut") && (block.querySelector("br") || loose(lines.at(-1)!))) block.classList.remove("cut");
+    block.setAttribute(FROZEN, String(lines.length));
+    const after = linesOf(block).length;
+    if (after !== lines.length) throw new Error(`定死断行后行数变了（${lines.length} → ${after}）：${block.textContent?.slice(0, 40)}`);
   }
 }

@@ -1,13 +1,12 @@
 import { esc } from "@papers/press/html";
 import { backdrop } from "./backdrop.ts";
 import { createFlip, ease, invEase, params } from "./flip.ts";
-import { SPREAD_PX, stackSVG } from "./stack.ts";
+import { sheetOutline, SPREAD_PX, stackSVG } from "./stack.ts";
 
 interface Titled {
   id: string;
   page: number;
   title: string;
-  directions: string;
   summary: string;
   figure: string | null;
 }
@@ -20,7 +19,6 @@ interface Data {
   notes: Titled[];
   interested: number | null;
   related: number | null;
-  guides: { interested: number | null; related: number | null };
   dropped: string;
   backdrop: string;
   last: number;
@@ -30,6 +28,9 @@ interface Data {
 interface Entry {
   turn: number;
   time: number;
+  plan: boolean;
+  dates: string[];
+  counts: Record<string, Data["counts"]>;
 }
 
 interface Swap extends Event {
@@ -96,6 +97,19 @@ const STACKED = 0.004;
 const POSITION = "book:position:";
 const ENTER = "book:enter";
 const WEEK = "日一二三四五六";
+const WEEK_FROM_MONDAY = "一二三四五六日";
+const TRAIL_MOST = 30;
+const ZOOM_MAX = 2;
+const ZOOM_OUT_MS = 180;
+const SWIPE = { turn: 50, quiet: 400, settle: 250, rise: 10 };
+const PLAN = { width: 1494, height: 937 };
+const PLAN_OUT_MS = 260;
+const PART_AHEAD = 140;
+const MOST_LEADS = 3;
+const LEADS_WHEN_MANY = 2;
+const RECENT_DATES = 7;
+const PEEK = { width: 680, height: 520, frame: 48, gap: 12, side: 16, edge: 14 };
+const PEEK_DELAY = 180;
 
 const data = JSON.parse(document.getElementById("book-data")!.textContent!) as Data;
 const TERMS = JSON.parse(document.getElementById("terms")!.textContent!) as Record<string, Term>;
@@ -130,9 +144,11 @@ function store(key: string, value: string): void {
   } catch {}
 }
 
-function day(date: string): { m: number; d: number; w: string } {
+const two = (n: number) => String(n).padStart(2, "0");
+
+function day(date: string): { y: number; m: number; d: number; w: string } {
   const [y, m, d] = date.split("-").map(Number) as [number, number, number];
-  return { m, d, w: WEEK[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]! };
+  return { y, m, d, w: WEEK[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]! };
 }
 
 const dateText = (date: string) => `${day(date).m} 月 ${day(date).d} 日`;
@@ -481,8 +497,6 @@ function bump(dir: number, text: string): void {
   note(text);
 }
 
-let chips = () => {};
-
 function stamp(): void {
   endBox.classList.remove("arm");
   const next = dates[issue + 1];
@@ -494,7 +508,7 @@ function stamp(): void {
       ? `<a href="/${next}#1" class="nx" data-issue="1"><small>下一期</small><b>${dateText(next)}</b><span>${c ? `Featured ${c.featured} · Interested ${c.interested} · Related ${c.related}` : ""}</span></a>`
       : '<div class="nx none"><small>下一期</small><b>已是最新一期</b></div>') +
     (previous ? `<a href="/${previous}" class="pv" data-issue="-1">← 上一期 · ${dateText(previous)}</a>` : "");
-  chips();
+  drawDates();
 }
 
 function switchIssue(k: number, fresh: boolean): void {
@@ -508,7 +522,7 @@ function switchIssue(k: number, fresh: boolean): void {
   hideTip();
   store(POSITION + data.date, String(tgt));
   try {
-    sessionStorage.setItem(ENTER, JSON.stringify({ turn: dir, time: clock() } satisfies Entry));
+    sessionStorage.setItem(ENTER, JSON.stringify({ turn: dir, time: clock(), plan: planOn, dates, counts } satisfies Entry));
   } catch {}
   location.assign(`/${dates[k]}${fresh ? "#1" : ""}`);
 }
@@ -577,6 +591,41 @@ function go(i: number): void {
   mark();
   kick();
 }
+
+const trail: number[] = [];
+const backButton = el("button", "back");
+backButton.hidden = true;
+backButton.title = "返回 (Backspace)";
+
+function showTrail(): void {
+  const at = trail.at(-1);
+  backButton.hidden = at === undefined;
+  if (at !== undefined) backButton.textContent = `← 返回 ${2 * at + 1}–${2 * at + 2}`;
+}
+
+function leap(i: number): void {
+  if (busy) return;
+  const at = V[tgt]!;
+  if (V !== ID && !planOn) return;
+  if (i !== at) {
+    trail.push(at);
+    if (trail.length > TRAIL_MOST) trail.shift();
+    showTrail();
+    if (planOn) jump(i);
+    else go(i);
+  }
+  setPlan(false);
+}
+
+function goBack(): void {
+  if (busy || V !== ID || !trail.length) return;
+  const i = trail.pop()!;
+  showTrail();
+  if (planOn) jump(i);
+  else go(i);
+  setPlan(false);
+}
+backButton.onclick = goBack;
 
 const K = () => parseFloat(root.style.getPropertyValue("--k")) || 1;
 const toBook = (e: PointerEvent) => {
@@ -712,7 +761,7 @@ book.addEventListener("click", (e) => {
     return;
   }
   if (target.closest("button.date")) {
-    setPlan(true, true);
+    setPlan(true);
     return;
   }
   const a = target.closest<HTMLElement>("a[data-ref]");
@@ -720,7 +769,7 @@ book.addEventListener("click", (e) => {
   e.preventDefault();
   const ref = a.dataset.ref ?? "";
   const pg = data.refs[ref];
-  if (pg) go(spreadOf(pg));
+  if (pg) leap(spreadOf(pg));
   else if (pg === 0) location.assign(`${data.dropped}#p-${ref}`);
 });
 book.addEventListener("keydown", (e) => {
@@ -745,106 +794,343 @@ addEventListener("pointerdown", (e) => {
   if (tipFor && !(e.target as Element).closest(".term,#tip")) hideTip();
 });
 
+const zoom = el("div", "");
+zoom.id = "zoom";
+zoom.hidden = true;
+document.body.append(zoom);
+let zoomFrom: HTMLImageElement | null = null;
+let zoomGone = 0;
+
+function zoomPose(card: HTMLElement, from: HTMLElement): string {
+  const a = from.getBoundingClientRect();
+  const b = card.querySelector("img")!.getBoundingClientRect();
+  const c = card.getBoundingClientRect();
+  card.style.transformOrigin = `${b.left + b.width / 2 - c.left}px ${b.top + b.height / 2 - c.top}px`;
+  return `translate(${a.left + a.width / 2 - b.left - b.width / 2}px,${a.top + a.height / 2 - b.top - b.height / 2}px) scale(${a.width / b.width})`;
+}
+
+function openZoom(img: HTMLImageElement): void {
+  hideTip();
+  clearTimeout(zoomGone);
+  zoomFrom = img;
+  const big = document.createElement("img");
+  big.src = img.src;
+  big.alt = img.alt;
+  big.style.setProperty("--ar", String(img.naturalWidth / img.naturalHeight));
+  big.style.setProperty("--max", `${ZOOM_MAX * img.naturalWidth}px`);
+  const card = el("div", "card");
+  const bed = el("div", "bed");
+  const caption = el("p", "", img.closest("figure")!.querySelector("figcaption")!.innerHTML);
+  for (const br of caption.querySelectorAll("br")) br.remove();
+  bed.append(big);
+  card.append(bed, caption);
+  zoom.replaceChildren(card);
+  zoom.hidden = false;
+  void zoom.offsetWidth;
+  zoom.classList.add("open");
+  if (!reduce.matches) card.animate([{ transform: zoomPose(card, img), opacity: 0 }, { opacity: 1, offset: 0.35 }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.7,.2,1)" });
+}
+
+function closeZoom(): void {
+  if (!zoomFrom) return;
+  const card = zoom.firstElementChild as HTMLElement;
+  const from = zoomFrom;
+  zoomFrom = null;
+  zoom.classList.remove("open");
+  if (!reduce.matches) card.animate([{ transform: "none" }, { opacity: 1, offset: 0.6 }, { transform: zoomPose(card, from), opacity: 0 }], { duration: ZOOM_OUT_MS, easing: "ease-in", fill: "forwards" });
+  zoomGone = window.setTimeout(
+    () => {
+      zoom.hidden = true;
+      zoom.replaceChildren();
+    },
+    reduce.matches ? 0 : ZOOM_OUT_MS,
+  );
+}
+zoom.onclick = closeZoom;
+for (const type of ["pointerdown", "pointermove", "pointerup"]) zoom.addEventListener(type, (e) => e.stopPropagation());
+book.addEventListener("click", (e) => {
+  const img = (e.target as Element).closest<HTMLImageElement>(".plate img");
+  if (img && !air.size) openZoom(img);
+});
+
+const swipe = { sum: 0, last: 0, fired: 0, held: false, floor: 0 };
+addEventListener(
+  "wheel",
+  (e) => {
+    if (e.ctrlKey || planOn || zoomFrom || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    const now = e.timeStamp;
+    const size = Math.abs(e.deltaX);
+    const settled = now - swipe.fired > SWIPE.settle;
+    if (now - swipe.last > SWIPE.quiet || (swipe.held && settled && size > swipe.floor * 2 + SWIPE.rise)) {
+      swipe.sum = 0;
+      swipe.held = false;
+    }
+    swipe.floor = settled ? Math.min(swipe.floor, size) : size;
+    swipe.last = now;
+    if (swipe.held) return;
+    swipe.sum += e.deltaX;
+    if (Math.abs(swipe.sum) < SWIPE.turn) return;
+    swipe.held = true;
+    swipe.fired = now;
+    go(tgt + (swipe.sum > 0 ? 1 : -1));
+  },
+  { passive: false },
+);
+
 const plan = el("div", "");
 plan.id = "plan";
 plan.hidden = true;
-document.body.append(plan);
-const rail = el("nav", "rail");
-const sheet = el("div", "sheet");
-plan.append(rail, sheet);
-const cards: { b: HTMLElement; at: number }[] = [];
+const leaf = el("div", "leaf");
+const dateRow = el("nav", "dates");
+const jumps = el("nav", "jumps");
+const sheet = el("div", "sc");
+const papers = el("div", "in");
+const calendar = el("div", "in cal");
+const peek = el("div", "peek", '<div><img alt=""></div>');
+{
+  const header = el("header", "");
+  header.append(dateRow, jumps);
+  sheet.tabIndex = -1;
+  calendar.hidden = true;
+  sheet.append(papers, calendar);
+  leaf.append(header, sheet);
+  leaf.style.clipPath = sheetOutline(PLAN.width, PLAN.height);
+  plan.append(el("i", "cast"), leaf, peek);
+  document.body.append(plan);
+}
 
-function card(page: number, name: string, q: Titled | null, featured = false): HTMLElement {
-  const face = q?.figure ? `<span class="face"><img src="${esc(q.figure)}" loading="lazy" decoding="async" alt=""></span>` : `<span class="face words${q ? "" : " lead"}"><span>${name}</span></span>`;
-  const meta = `<span class="meta">${featured ? "<u>Featured</u>" : ""}${q ? esc(q.directions) : "Briefing"}<i>${page}</i></span>`;
-  const b = el("button", "ps", `${face}${meta}${q?.figure ? `<b>${name}</b>` : ""}${q ? `<p>${q.summary}</p>` : ""}`);
-  b.onclick = () => {
-    setPlan(false);
-    go(spreadOf(page));
-  };
-  cards.push({ b, at: spreadOf(page) });
+const spots: { at: number; b: HTMLElement | null }[] = [{ at: 0, b: null }];
+const parts: { sec: HTMLElement; b: HTMLElement }[] = [];
+const allDates = el("button", "", "<b>全部</b>");
+let calendarOn = false;
+let year = 0;
+let papersTop = 0;
+let planGone = 0;
+
+function markPart(): void {
+  const y = sheet.scrollTop + PART_AHEAD;
+  const end = sheet.scrollTop + sheet.clientHeight >= sheet.scrollHeight - 2;
+  const at = calendarOn ? -1 : Math.max(0, end ? parts.length - 1 : parts.findLastIndex((p) => p.sec.offsetTop <= y));
+  parts.forEach((p, k) => p.b.classList.toggle("on", k === at));
+}
+
+function entry(cls: string, q: Titled): HTMLElement {
+  const figure = q.figure ? `<span class="pl"><img src="${esc(q.figure)}" decoding="async" alt=""></span>` : "";
+  const b = el("button", `${cls}${figure ? "" : " no"}`, `${figure}<span class="tx"><b>${q.title}</b><span>${q.summary}</span></span>`);
+  const at = spreadOf(q.page);
+  b.onclick = () => leap(at);
+  spots.push({ at, b });
   return b;
 }
 
-function section(name: string, small: string | null): HTMLElement {
-  const sec = el("section", "grp");
-  sec.append(el("h3", "", small === null ? name : `${name}<small>${small}</small>`));
-  sheet.append(sec);
-  const r = el("button", "", small === null ? name : `${name}<small>${small}</small>`);
-  r.onclick = () => sec.scrollIntoView({ block: "start", behavior: "smooth" });
-  rail.append(r);
-  return sec;
-}
-
-function group(name: string, small: string, list: HTMLElement[]): void {
-  const box = el("div", "cards");
+function rows(cls: string, list: HTMLElement[]): HTMLElement {
+  const box = el("div", cls);
   box.append(...list);
-  section(name, small).append(box);
+  return box;
 }
 
-function strip(name: string, small: string, from: number, to: number): void {
-  const box = el("div", "pips");
-  for (let sp = spreadOf(from); sp <= spreadOf(to); sp++) {
+function part(name: string, n: number, titled: boolean, ...nodes: HTMLElement[]): void {
+  const sec = el("section", "");
+  if (titled) sec.append(el("h3", "", `${name}<i>${n} 篇</i>`));
+  sec.append(...nodes);
+  papers.append(sec);
+  const b = el("button", "", `${name}<small>${n}</small>`);
+  const first = !parts.length;
+  b.onclick = () => {
+    showCalendar(false);
+    sheet.scrollTo({ top: first ? 0 : sec.offsetTop, behavior: reduce.matches ? "auto" : "smooth" });
+  };
+  jumps.append(b);
+  parts.push({ sec, b });
+}
+
+if (data.stories.length) {
+  const leads = data.stories.length > MOST_LEADS ? LEADS_WHEN_MANY : data.stories.length;
+  const top = rows(`lead n${leads}`, data.stories.slice(0, leads).map((q) => entry("f", q)));
+  const more = data.stories.slice(leads).map((q) => entry("t", q));
+  part("Featured", data.stories.length, false, top, ...(more.length ? [rows("two", more)] : []));
+}
+if (data.interested !== null) {
+  spots.push({ at: spreadOf(data.interested), b: null });
+  part("Interested", data.notes.length, true, rows("three", data.notes.map((q) => entry("t", q))));
+}
+if (data.related !== null) {
+  const pips: HTMLElement[] = [];
+  for (let at = spreadOf(data.related); at <= spreadOf(data.last); at++) {
     const b = el("button", "pip");
-    b.title = `${2 * sp + 1}–${2 * sp + 2}`;
-    b.onclick = () => {
-      setPlan(false);
-      go(sp);
-    };
-    cards.push({ b, at: sp });
-    box.append(b);
+    b.title = `${2 * at + 1}–${2 * at + 2}`;
+    b.onclick = () => leap(at);
+    spots.push({ at, b });
+    pips.push(b);
   }
-  section(name, small).append(box);
+  part("Related", data.counts.related, true, rows("pips", pips));
 }
-
-{
-  const box = el("div", "chips");
-  section("期次", null).append(box);
-  chips = () =>
-    box.replaceChildren(
-      ...dates.map((date, k) => {
-        const { m, d, w } = day(date);
-        const seen = k === issue || stored(POSITION + date) !== null;
-        const b = el("button", `chip${k === issue ? " on" : ""}${seen ? "" : " new"}`, `<b>${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}</b><span>周${w}</span>${counts[date] ? `<em>${counts[date].featured} · ${counts[date].interested}</em>` : ""}`);
-        b.onclick = () => switchIssue(k, false);
-        return b;
-      }),
-    );
-}
-const lead = (page: number | null, name: string) => (page === null ? [] : [card(page, name, null)]);
-group("Featured", `${data.stories.length} 篇`, [...lead(2, "今日导读"), ...data.stories.map((q) => card(q.page, q.title, q, true))]);
-if (data.interested !== null) group("Interested", `${data.notes.length} 篇`, [...lead(data.guides.interested, "本版导读"), ...data.notes.map((q) => card(q.page, q.title, q))]);
-if (data.related !== null) strip("Related", `${data.counts.related} 篇`, data.related, data.last);
 if (data.counts.out) {
-  const r = el("button", "", `Dropped<small>${data.counts.out} 篇 ↗</small>`);
-  r.onclick = () => location.assign(data.dropped);
-  rail.append(r);
+  const b = el("button", "out", `Dropped<small>${data.counts.out} ↗</small>`);
+  b.onclick = () => location.assign(data.dropped);
+  jumps.append(b);
 }
 
-function setPlan(on: boolean, top = false): void {
-  planOn = on;
-  plan.hidden = false;
-  void plan.offsetWidth;
-  plan.classList.toggle("open", on);
-  if (on) {
-    let cur: (typeof cards)[number] | null = null;
-    for (const c of cards) {
-      c.b.classList.remove("on");
-      if (c.at <= tgt) cur = c;
-    }
-    if (cur) {
-      cur.b.classList.add("on");
-      if (top) sheet.scrollTop = 0;
-      else cur.b.scrollIntoView({ block: "center" });
-    }
-  } else
-    setTimeout(() => {
-      if (!planOn) plan.hidden = true;
-    }, 160);
+const isRead = (date: string) => date === data.date || stored(POSITION + date) !== null;
+
+function pick(date: string): void {
+  showCalendar(false);
+  if (date !== data.date) switchIssue(dates.indexOf(date), false);
 }
-plan.onclick = (e) => {
-  if (!(e.target as Element).closest("button")) setPlan(false);
-};
+
+function drawCalendar(): void {
+  const here = new Set(dates.filter((date) => day(date).y === year));
+  const years = [...new Set(dates.map((date) => day(date).y))];
+  const at = years.indexOf(year);
+  const turn = (to: number | undefined, text: string) => {
+    if (to === undefined) return [];
+    const b = el("button", "", text);
+    b.onclick = () => {
+      year = to;
+      drawCalendar();
+    };
+    return [b];
+  };
+  const top = el("div", "yr");
+  top.append(...turn(years[at - 1], `← ${years[at - 1]}`), el("b", "", String(year)), ...turn(years[at + 1], `${years[at + 1]} →`), el("i", "", `${here.size} 期`));
+  const months = el("div", "months");
+  for (let m = 1; m <= 12; m++) {
+    const days = el("div", "dd", [...WEEK_FROM_MONDAY].map((name) => `<em>${name}</em>`).join(""));
+    const blanks = (new Date(Date.UTC(year, m - 1, 1)).getUTCDay() + 6) % 7;
+    for (let k = 0; k < blanks; k++) days.append(el("span", ""));
+    const length = new Date(Date.UTC(year, m, 0)).getUTCDate();
+    for (let d = 1; d <= length; d++) {
+      const date = `${year}-${two(m)}-${two(d)}`;
+      if (!here.has(date)) {
+        days.append(el("span", "", String(d)));
+        continue;
+      }
+      const b = el("button", `${date === data.date ? "cur" : ""}${isRead(date) ? "" : " new"}`, String(d));
+      b.onclick = () => pick(date);
+      days.append(b);
+    }
+    const box = el("div", "mo", `<h4>${m} 月</h4>`);
+    box.append(days);
+    months.append(box);
+  }
+  calendar.replaceChildren(top, months);
+}
+
+function showCalendar(on: boolean): void {
+  if (on === calendarOn) return;
+  calendarOn = on;
+  allDates.classList.toggle("on", on);
+  dateRow.classList.toggle("all", on);
+  if (on) {
+    papersTop = sheet.scrollTop;
+    year = day(data.date).y;
+    drawCalendar();
+  }
+  calendar.hidden = !on;
+  papers.hidden = on;
+  sheet.scrollTop = on ? 0 : papersTop;
+  markPart();
+  if (planOn) fadeIn(on ? calendar : papers, 200);
+}
+allDates.onclick = () => showCalendar(!calendarOn);
+
+function drawDates(): void {
+  const recent = dates.slice(-RECENT_DATES);
+  const shown = recent.includes(data.date) ? recent : [...recent, data.date];
+  dateRow.replaceChildren(
+    ...shown.map((date) => {
+      const { m, d, w } = day(date);
+      const b = el("button", `${date === data.date ? "on" : ""}${isRead(date) ? "" : " new"}`, `<b>${two(m)}-${two(d)}</b>周${w}`);
+      b.onclick = () => pick(date);
+      return b;
+    }),
+    allDates,
+  );
+  if (calendarOn) drawCalendar();
+}
+
+function fadeIn(box: HTMLElement, duration: number): void {
+  if (!reduce.matches) box.animate([{ opacity: 0 }, { opacity: 1 }], { duration, easing: "ease-out" });
+}
+
+let peekAt: Element | null = null;
+let peekWait = 0;
+
+function hidePeek(): void {
+  clearTimeout(peekWait);
+  peekAt = null;
+  peek.classList.remove("show");
+}
+
+function showPeek(plate: Element): void {
+  const src = plate.querySelector("img")!;
+  const ratio = src.naturalWidth / src.naturalHeight;
+  if (!ratio) return;
+  const w = Math.min(PEEK.width, PEEK.height * ratio);
+  const h = w / ratio;
+  const outer = { w: w + PEEK.frame, h: h + PEEK.frame };
+  const k = K();
+  const o = plan.getBoundingClientRect();
+  const r = plate.getBoundingClientRect();
+  const left = (r.left - o.left) / k;
+  const right = (r.right - o.left) / k;
+  const middle = ((r.top + r.bottom) / 2 - o.top) / k;
+  const big = peek.querySelector("img")!;
+  big.src = src.src;
+  big.style.width = `${w}px`;
+  big.style.height = `${h}px`;
+  peek.style.left = `${right + PEEK.gap + outer.w <= PLAN.width - PEEK.side ? right + PEEK.gap : left - PEEK.gap - outer.w}px`;
+  peek.style.top = `${Math.max(PEEK.edge, Math.min(PLAN.height - PEEK.edge - outer.h, middle - outer.h / 2))}px`;
+  peek.classList.add("show");
+}
+sheet.addEventListener("pointerover", (e) => {
+  const plate = e.pointerType === "touch" ? null : (e.target as Element).closest(".t .pl");
+  if (plate === peekAt) return;
+  const open = peek.classList.contains("show");
+  clearTimeout(peekWait);
+  if (!plate) {
+    hidePeek();
+    return;
+  }
+  peekAt = plate;
+  if (open) showPeek(plate);
+  else peekWait = window.setTimeout(() => showPeek(plate), PEEK_DELAY);
+});
+sheet.addEventListener("pointerleave", hidePeek);
+sheet.addEventListener("click", hidePeek);
+sheet.addEventListener(
+  "scroll",
+  () => {
+    hidePeek();
+    markPart();
+  },
+  { passive: true },
+);
+
+function setPlan(on: boolean): void {
+  if (on === planOn) return;
+  planOn = on;
+  clearTimeout(planGone);
+  hideTip();
+  hidePeek();
+  if (on) {
+    const cur = spots.findLast((q) => q.at <= V[tgt]!);
+    for (const q of spots) q.b?.classList.toggle("here", q === cur);
+    plan.hidden = false;
+    void plan.offsetWidth;
+    markPart();
+    sheet.focus({ preventScroll: true });
+  } else
+    planGone = window.setTimeout(
+      () => {
+        showCalendar(false);
+        plan.hidden = true;
+      },
+      reduce.matches ? 0 : PLAN_OUT_MS,
+    );
+  plan.classList.toggle("open", on);
+}
 
 const pb = el("button", "grid", "<i></i>");
 pb.title = "版面总览 (G)";
@@ -861,7 +1147,7 @@ if (document.fullscreenEnabled) {
 }
 for (const q of SECS) {
   const b = el("button", "d", q.name);
-  b.onclick = () => go(q.at);
+  b.onclick = () => leap(q.at);
   dots.append(b);
 }
 if (data.counts.out) {
@@ -869,11 +1155,19 @@ if (data.counts.out) {
   b.onclick = () => location.assign(data.dropped);
   dots.append(b);
 }
-dots.append(count);
+dots.append(count, backButton);
 
 addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (zoomFrom) {
+    if (e.key === "Escape" || e.key === " " || e.key === "Enter") {
+      e.preventDefault();
+      closeZoom();
+    }
+    return;
+  }
   if (e.key === "Escape" && tipFor) hideTip();
+  else if (e.key === "Escape" && calendarOn) showCalendar(false);
   else if (e.key === "Escape" && planOn) setPlan(false);
   else if (e.key === "g" || e.key === "G") setPlan(!planOn);
   else if (e.key === "[") switchIssue(issue - 1, false);
@@ -883,6 +1177,9 @@ addEventListener("keydown", (e) => {
     hudOn = !hudOn;
     hud.hidden = !hudOn;
     showHud();
+  } else if (e.key === "Backspace") {
+    e.preventDefault();
+    goBack();
   } else if (planOn) return;
   else if (e.key === "ArrowRight" || e.key === " ") {
     e.preventDefault();
@@ -912,7 +1209,7 @@ function skipTransition(e: Event): void {
   transition.skipTransition();
 }
 addEventListener("pageswap", (e) => {
-  if (!busy) skipTransition(e);
+  if (!busy || planOn) skipTransition(e);
 });
 fit();
 glf?.resize();
@@ -935,19 +1232,28 @@ fetch("/api/dates")
 const fromHash = parseInt(location.hash.slice(1));
 const remembered = stored(POSITION + data.date);
 const start = Number.isFinite(fromHash) ? fromHash - 1 : remembered !== null ? Number(remembered) : 0;
-issueOf([]);
-jump(Math.max(0, Math.min(N - 1, start || 0)));
-let entry: Entry | null = null;
+let entered: Entry | null = null;
 try {
-  entry = JSON.parse(sessionStorage.getItem(ENTER) ?? "null") as Entry | null;
+  entered = JSON.parse(sessionStorage.getItem(ENTER) ?? "null") as Entry | null;
   sessionStorage.removeItem(ENTER);
 } catch {}
-if (entry) root.style.setProperty("--turn", String(entry.turn));
+if (entered) counts = { ...entered.counts, [data.date]: data.counts };
+issueOf(entered?.dates ?? []);
+jump(Math.max(0, Math.min(N - 1, start || 0)));
+if (entered) root.style.setProperty("--turn", String(entered.turn));
+if (entered?.plan) {
+  plan.style.transition = "none";
+  setPlan(true);
+  void plan.offsetWidth;
+  plan.style.transition = "";
+}
+let slides = entered !== null && !entered.plan;
 addEventListener("pagereveal", (e) => {
-  if (!entry) skipTransition(e);
-  entry = null;
+  if (entered?.plan) fadeIn(papers, 260);
+  if (!slides) skipTransition(e);
+  slides = false;
 });
-const clock = backdrop(document.getElementById("stage")!, data.backdrop, () => air.size > 0 || !!drag, reduce.matches, entry?.time ?? 0);
+const clock = backdrop(document.getElementById("stage")!, data.backdrop, () => air.size > 0 || !!drag, reduce.matches, entered?.time ?? 0);
 
 if (glf)
   new MutationObserver((records) => {

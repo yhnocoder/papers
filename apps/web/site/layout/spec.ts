@@ -133,7 +133,6 @@ export interface Titled {
   id: string;
   page: number;
   title: string;
-  directions: string;
   summary: string;
   figure: string | null;
 }
@@ -144,7 +143,6 @@ export interface BookPlan {
   notes: Titled[];
   interested: number | null;
   related: number | null;
-  guides: { interested: number | null; related: number | null };
   last: number;
   refs: Record<string, number>;
 }

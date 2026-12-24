@@ -1,4 +1,4 @@
-import { bite, EDGE, EDGE_STEPS } from "./edge.ts";
+import { bite, EDGE, EDGE_STEPS, GUTTER } from "./edge.ts";
 
 const PW = 728;
 const PH = 920;
@@ -52,7 +52,8 @@ float rim(){
     bool top = d.y < R; vec2 q = d - vec2(X, top ? R : H - R); float th = atan(q.y, q.x);
     dist = R - length(q); s = top ? X + R * (th + Q) : B + R * th;
   } else {
-    float t = d.y, b = H - d.y, e = W - d.x;
+    float q = max(0.0, 1.0 - d.x / ${GUTTER.x.toFixed(1)}), dip = 1.0 - sqrt(1.0 - q * q);
+    float t = d.y - ${GUTTER.top.toFixed(1)} * dip, b = H - d.y - ${GUTTER.foot.toFixed(1)} * dip, e = W - d.x;
     if (e <= t && e <= b) { dist = e; s = A + d.y - R; }
     else if (t <= b) { dist = t; s = d.x; }
     else { dist = b; s = B + R * Q + X - d.x; }
@@ -81,6 +82,8 @@ void main(){
   float edge = (1.0 - smoothstep(0.0, 0.14, abs(dot(N, V)))) * uLift;
   vec3 lit = me * e + me * vec3(1.0, 0.9, 0.74) * back * (1.0 - 0.5 * ink) / flatE;
   lit = mix(lit, lit * (nl > 0.0 ? 1.1 : 0.7), edge);
+  vec3 gain = lit / max(me, vec3(1e-3)), over = max(gain - 1.0, 0.0);
+  lit = me * (min(gain, 1.0) + 0.05 * (1.0 - exp(-over / 0.12)));
   o = vec4(min(lit, 1.0) * a, a);
 }`;
 const CAST_VS = `#version 300 es

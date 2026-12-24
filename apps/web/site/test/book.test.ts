@@ -9,6 +9,7 @@ import { noteText } from "./notes.ts";
 
 const FIXTURE = new URL("../../../../packages/press/test/fixtures/edition-2026-12-10.json", import.meta.url);
 const raw = () => JSON.parse(readFileSync(FIXTURE, "utf8"));
+const HALF_EM = 7.25;
 const squash = (text: string) => text.replace(/\s+/g, "").replace(/·/g, "");
 
 let once: Promise<Built> | null = null;
@@ -61,13 +62,13 @@ test("the contents page and the Interested index give the page each paper's head
   for (const [id, page] of listed) assert.equal(page, printed[id], id);
 });
 
-test("the contents and the bottom bar send the reader to the Interested and Related openers, and the overview's guide cards to the guides", async () => {
+test("the contents and the bottom bar send the reader to the Interested and Related openers, each followed by its guide", async () => {
   const built = await book();
   const shown = await readDocument(built.html, () => {
     const pages = [...document.querySelectorAll(".page")];
     const opener = (name: string) => pages.findIndex((page) => page.querySelector(".opn h1")?.textContent === name) + 1;
     const guide = (name: string) => pages.findIndex((page) => page.querySelector(".kick")?.textContent === name) + 1;
-    const plan = JSON.parse(document.getElementById("book-data")!.textContent!) as { interested: number; related: number; guides: { interested: number; related: number } };
+    const plan = JSON.parse(document.getElementById("book-data")!.textContent!) as { interested: number; related: number };
     const toc = Object.fromEntries([...pages[0]!.querySelectorAll(".toc li")].flatMap((row) => {
       const ref = row.querySelector("a[data-ref]")?.getAttribute("data-ref");
       return ref?.startsWith("@") ? [[ref, Number(row.querySelector("i")!.textContent)]] : [];
@@ -78,7 +79,6 @@ test("the contents and the bottom bar send the reader to the Interested and Rela
   assert.ok(interested! > 0 && related! > interested!);
   assert.deepEqual(shown.toc, { "@interested": interested, "@related": related });
   assert.deepEqual([shown.plan.interested, shown.plan.related], shown.openers);
-  assert.deepEqual([shown.plan.guides.interested, shown.plan.guides.related], shown.guides);
   assert.deepEqual(shown.guides, [interested! + 1, related! + 1]);
 });
 
@@ -114,10 +114,55 @@ test("a reader's browser keeps the build's line breaks even when its letters com
   }
 });
 
+test("no English word or number is cut in two where a note goes on in the next column or on the next page", async () => {
+  const built = await book();
+  const joints = await readDocument(built.html, () => {
+    const columns = [...document.querySelectorAll(".cols > .col")];
+    return columns.flatMap((column, i) => {
+      const next = columns.slice(i + 1).find((each) => each.childElementCount)?.firstElementChild;
+      return column.lastElementChild && next?.matches("p.cont") ? [[column.lastElementChild.textContent!.slice(-12), next.textContent!.slice(0, 12)] as const] : [];
+    });
+  });
+  assert.ok(joints.length > 20);
+  assert.deepEqual(joints.filter(([before, after]) => /[A-Za-z0-9]$/.test(before) && /^[A-Za-z0-9]/.test(after)), []);
+});
+
+test("a full line of a note reaches the edge of its column, while the last line of a paragraph and a line left short by a long word keep their natural width", async () => {
+  const built = await book();
+  const script = `globalThis[${JSON.stringify(ENTRY)}] = async () => {
+    await document.fonts.ready;
+    const range = document.createRange();
+    const out = { flush: [], short: [] };
+    for (const p of document.querySelectorAll(".cols > .col > p")) {
+      const box = p.getBoundingClientRect();
+      const ends = [...p.querySelectorAll("br, wbr")];
+      const edges = [...ends, null];
+      edges.forEach((end, k) => {
+        range.setStart(p, 0);
+        if (k) range.setStartAfter(ends[k - 1]);
+        if (end) range.setEndBefore(end);
+        else range.setEnd(p, p.childNodes.length);
+        const rects = [...range.getClientRects()].filter((r) => r.width);
+        if (!rects.length) return;
+        const gap = box.right - Math.max(...rects.map((r) => r.right));
+        const full = end ? end.tagName === "WBR" : p.classList.contains("cut");
+        out[full ? "flush" : "short"].push([Math.round(gap * 10) / 10, range.toString()]);
+      });
+    }
+    return out;
+  };`;
+  const page = built.html.replace(/<script src="[^"]+"><\/script>/, "");
+  const lines = (await measure<null, Record<"flush" | "short", [number, string][]>>({ document: page, script, resolve: (path) => built.assets.served(path), inputs: new Map([[1500, null]]) })).get(1500)!;
+  assert.ok(lines.flush.length > 300 && lines.short.length > 30);
+  const blankEnd = (line: string) => (/[，。、；：！？）」』》”’]$/.test(line) ? HALF_EM : 0);
+  assert.deepEqual(lines.flush.filter(([gap, line]) => gap > 1.5 || gap < -1.5 - blankEnd(line)), []);
+  assert.ok(lines.short.filter(([gap]) => gap > 1.5).length > lines.short.length * 0.9);
+});
+
 test("a frozen line break leaves a link or highlight that opens the next line whole on that line", async () => {
   const built = await book();
   const stranded = await readDocument(built.html, () =>
-    [...document.querySelectorAll("[data-lines] br")].flatMap((br) => {
+    [...document.querySelectorAll("[data-lines] :is(br, wbr)")].flatMap((br) => {
       let previous = br.previousSibling;
       while (previous instanceof Text && !previous.data.trim()) previous = previous.previousSibling;
       return br.parentElement!.hasAttribute("data-lines") || previous ? [] : [br.parentElement!.outerHTML.slice(0, 80)];
@@ -131,7 +176,7 @@ test("the book's stylesheet refers only to files the build ships, so the paper g
   const sheet = /<link rel="stylesheet" href="([^"]+)">/.exec(built.html)![1]!;
   const css = built.assets.served(sheet)!.body.toString("utf8");
   const urls = [...css.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)].map((match) => match[2]!).filter((url) => !url.startsWith("data:"));
-  assert.ok(urls.some((url) => /\/paper\.[0-9a-f]+\.webp$/.test(url)));
+  for (const name of ["paper", "crease"]) assert.ok(urls.some((url) => new RegExp(`/${name}\\.[0-9a-f]+\\.webp$`).test(url)), name);
   for (const url of urls) assert.ok(built.assets.served(url), url);
 });
 

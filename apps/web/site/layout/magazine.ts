@@ -11,6 +11,8 @@ const GUIDE_LINES = 4;
 const TAIL_LINES = 2;
 const INDEX_PLACEHOLDER = "000";
 const LINED = ".col p, .col h4, .st-head h2, .st-head .en, .st-head .by span, figcaption, .rel h5, .rel p, .ix a, .toc a, .kick";
+const FLUSH = ".col>p";
+const BULLET = /^\s*·/;
 
 type Label = "Featured" | "Interested";
 type Figure = Extract<BookItem, { kind: "fig" }>;
@@ -98,7 +100,8 @@ class Composer {
     let nfig = 0;
     for (const item of s.items) {
       if (item.kind === "fig") figs.push({ at: queue.length, node: figure(item, ++nfig) });
-      else queue.push(el(item.kind === "h" ? "h4" : "p", "", item.html));
+      else if (item.kind === "h") queue.push(el("h4", "", item.html));
+      else queue.push(el("p", BULLET.test(item.html) ? "dot" : "", item.html));
     }
     const total = queue.length;
     let first = true;
@@ -215,7 +218,7 @@ function check(pages: readonly HTMLElement[]): void {
 
 function titled(s: BookStory, page: number): Titled {
   const figure = s.items.find((item): item is Figure => item.kind === "fig");
-  return { id: s.id, page, title: s.title, directions: s.directions.join(" · "), summary: s.summary, figure: figure?.src ?? null };
+  return { id: s.id, page, title: s.title, summary: s.summary, figure: figure?.src ?? null };
 }
 
 export function compose(src: BookSource, book: HTMLElement): BookLayout {
@@ -230,12 +233,11 @@ export function compose(src: BookSource, book: HTMLElement): BookLayout {
   const gq = children(src.guide);
   if (gq.length) shrink(gbox, gcols, gq, { from: lineHeight(gbox) * GUIDE_LINES, step: lineHeight(gbox) / 2 });
   const stories = src.stories.map((s) => titled(s, c.lay(s, "Featured", false)));
-  const guides: BookPlan["guides"] = { interested: null, related: null };
   let interested: number | null = null;
   let notes: Titled[] = [];
   if (src.notes.length) {
     interested = c.opener("Interested", src.day, src.notes);
-    if (src.guides.interested) guides.interested = c.flow("Interested", "Interested 导读", children(src.guides.interested));
+    if (src.guides.interested) c.flow("Interested", "Interested 导读", children(src.guides.interested));
     const idx = src.notes.map((n) => el("div", "ix", `<a href="#" data-ref="${esc(n.id)}">${n.title}</a><i>${INDEX_PLACEHOLDER}</i>`));
     c.flow("Interested", `本版 ${src.notes.length} 篇`, idx.slice());
     notes = src.notes.map((n) => titled(n, c.lay(n, "Interested", true)));
@@ -246,7 +248,7 @@ export function compose(src: BookSource, book: HTMLElement): BookLayout {
   let related: number | null = null;
   if (src.related.length) {
     related = c.opener("Related", src.day, src.related);
-    if (src.guides.related) guides.related = c.flow("Related", "Related 导读", children(src.guides.related));
+    if (src.guides.related) c.flow("Related", "Related 导读", children(src.guides.related));
     const rel = src.related.map((r) => el("article", "rel", `<h5 lang="en">${r.en}</h5><p>${r.summary}</p><div class="by"><span>${esc(r.directions.join(" · "))}</span><span class="links">${r.links}</span></div>`));
     c.flow("Related", `Related · ${src.related.length} 篇`, rel.slice());
     rel.forEach((node, k) => (refs[src.related[k]!.id] = c.pageOf(node)));
@@ -280,9 +282,9 @@ export function compose(src: BookSource, book: HTMLElement): BookLayout {
   const bp = c.newPage("");
   bp.append(el("div", "end", '<p class="fin">本期完</p>'));
   check(c.pages);
-  for (const page of c.pages) freezeLines(page, LINED);
+  for (const page of c.pages) freezeLines(page, LINED, FLUSH);
   check(c.pages);
-  const plan: BookPlan = { pages: c.pages.length, stories, notes, interested, related, guides, last, refs };
+  const plan: BookPlan = { pages: c.pages.length, stories, notes, interested, related, last, refs };
   return { pages: c.pages.map((page) => page.outerHTML), plan };
 }
 
