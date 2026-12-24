@@ -1,3 +1,4 @@
+import { esc } from "@papers/press/html";
 import { backdrop } from "./backdrop.ts";
 import { createFlip, ease, invEase, params } from "./flip.ts";
 import { SPREAD_PX, stackSVG } from "./stack.ts";
@@ -6,17 +7,20 @@ interface Titled {
   id: string;
   page: number;
   title: string;
+  directions: string;
+  summary: string;
+  figure: string | null;
 }
 
 interface Data {
   date: string;
-  sheet: { url: string; columns: number; rows: number };
   counts: { featured: number; interested: number; related: number; out: number };
   pages: number;
   stories: Titled[];
   notes: Titled[];
   interested: number | null;
   related: number | null;
+  guides: { interested: number | null; related: number | null };
   dropped: string;
   backdrop: string;
   last: number;
@@ -84,6 +88,7 @@ const FLICK = 0.35;
 const FLICK_WINDOW = 90;
 const DRAG_TWIST = 0.55;
 const TIP_DELAY = 220;
+const TIP_FADE_MS = 140;
 const NOTE_MS = 1500;
 const MAX_FRAME = 50;
 const FIRST_FRAME = 16.7;
@@ -293,7 +298,7 @@ function paint(): void {
 }
 
 const SECS = [
-  ["导读", 1],
+  ["Briefing", 1],
   ["Featured", data.stories[0]?.page ?? null],
   ["Interested", data.interested],
   ["Related", data.related],
@@ -653,21 +658,24 @@ tip.hidden = true;
 document.body.append(tip);
 let tipFor: HTMLElement | null = null;
 let tipTimer = 0;
+let tipGone = 0;
 
-function hideTip(): void {
+function hideTip(now = false): void {
   clearTimeout(tipTimer);
+  clearTimeout(tipGone);
   if (tipFor) {
     tipFor.setAttribute("aria-expanded", "false");
     tipFor = null;
   }
   tip.classList.remove("open");
-  tip.hidden = true;
+  if (now) tip.hidden = true;
+  else tipGone = window.setTimeout(() => (tip.hidden = true), TIP_FADE_MS);
 }
 
 function showTip(t: HTMLElement): void {
   const g = TERMS[t.dataset.g ?? ""];
   if (!g || tipFor === t) return;
-  hideTip();
+  hideTip(true);
   tipFor = t;
   t.setAttribute("aria-expanded", "true");
   const [b, i, p] = [el("b", ""), el("i", ""), el("p", "")];
@@ -740,24 +748,16 @@ addEventListener("pointerdown", (e) => {
 const plan = el("div", "");
 plan.id = "plan";
 plan.hidden = true;
-plan.style.setProperty("--sheet", `url(${data.sheet.url})`);
-plan.style.setProperty("--cols", String(data.sheet.columns));
-plan.style.setProperty("--rows", String(data.sheet.rows));
 document.body.append(plan);
 const rail = el("nav", "rail");
 const sheet = el("div", "sheet");
 plan.append(rail, sheet);
 const cards: { b: HTMLElement; at: number }[] = [];
 
-function thumb(page: number): string {
-  const { columns, rows } = data.sheet;
-  const x = columns > 1 ? (((page - 1) % columns) / (columns - 1)) * 100 : 0;
-  const y = rows > 1 ? (Math.floor((page - 1) / columns) / (rows - 1)) * 100 : 0;
-  return `background-position:${x}% ${y}%`;
-}
-
-function card(page: number, name: string): HTMLElement {
-  const b = el("button", "ps", `<span class="th" style="${thumb(page)}"></span><em>${page}</em><b>${name}</b>`);
+function card(page: number, name: string, q: Titled | null, featured = false): HTMLElement {
+  const face = q?.figure ? `<span class="face"><img src="${esc(q.figure)}" loading="lazy" decoding="async" alt=""></span>` : `<span class="face words${q ? "" : " lead"}"><span>${name}</span></span>`;
+  const meta = `<span class="meta">${featured ? "<u>Featured</u>" : ""}${q ? esc(q.directions) : "Briefing"}<i>${page}</i></span>`;
+  const b = el("button", "ps", `${face}${meta}${q?.figure ? `<b>${name}</b>` : ""}${q ? `<p>${q.summary}</p>` : ""}`);
   b.onclick = () => {
     setPlan(false);
     go(spreadOf(page));
@@ -811,9 +811,9 @@ function strip(name: string, small: string, from: number, to: number): void {
       }),
     );
 }
-const titled = (list: Titled[]) => list.map((q) => card(q.page, q.title));
-group("Featured", `${data.stories.length} 篇`, [card(1, "今日导读"), ...titled(data.stories)]);
-if (data.interested !== null) group("Interested", `${data.notes.length} 篇`, [card(data.interested, "本版导读"), ...titled(data.notes)]);
+const lead = (page: number | null, name: string) => (page === null ? [] : [card(page, name, null)]);
+group("Featured", `${data.stories.length} 篇`, [...lead(2, "今日导读"), ...data.stories.map((q) => card(q.page, q.title, q, true))]);
+if (data.interested !== null) group("Interested", `${data.notes.length} 篇`, [...lead(data.guides.interested, "本版导读"), ...data.notes.map((q) => card(q.page, q.title, q))]);
 if (data.related !== null) strip("Related", `${data.counts.related} 篇`, data.related, data.last);
 if (data.counts.out) {
   const r = el("button", "", `Dropped<small>${data.counts.out} 篇 ↗</small>`);
@@ -824,7 +824,6 @@ if (data.counts.out) {
 function setPlan(on: boolean, top = false): void {
   planOn = on;
   plan.hidden = false;
-  plan.classList.add("seen");
   void plan.offsetWidth;
   plan.classList.toggle("open", on);
   if (on) {
@@ -852,6 +851,14 @@ pb.title = "版面总览 (G)";
 pb.setAttribute("aria-label", "版面总览");
 pb.onclick = () => setPlan(!planOn);
 dots.append(pb);
+const fullscreen = () => void (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen()).catch(() => {});
+if (document.fullscreenEnabled) {
+  const fb = el("button", "fs", "<i></i>");
+  fb.title = "全屏 (Shift+F)";
+  fb.setAttribute("aria-label", "全屏");
+  fb.onclick = fullscreen;
+  dots.append(fb);
+}
 for (const q of SECS) {
   const b = el("button", "d", q.name);
   b.onclick = () => go(q.at);
@@ -871,6 +878,7 @@ addEventListener("keydown", (e) => {
   else if (e.key === "g" || e.key === "G") setPlan(!planOn);
   else if (e.key === "[") switchIssue(issue - 1, false);
   else if (e.key === "]") switchIssue(issue + 1, false);
+  else if (e.key === "F" && e.shiftKey && document.fullscreenEnabled) fullscreen();
   else if (e.key === "f" || e.key === "F") {
     hudOn = !hudOn;
     hud.hidden = !hudOn;

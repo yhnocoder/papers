@@ -5,15 +5,12 @@ import { dateText, day } from "./masthead.ts";
 import { arxiv, figureSrc, links, Renderer } from "./render.ts";
 import type { BookItem, BookLayout, BookSource, BookStory, Counts } from "./layout/spec.ts";
 
-export const SHEET = { file: "sheet.webp", columns: 12, tile: 354, scale: 2, quality: 0.82 } as const;
-
 export const DROPPED = "dropped";
 export const COUNTS = "counts.json";
 
-export const sheetOf = (date: string) => `/${date}/${SHEET.file}`;
 export const droppedPage = (date: string) => `/${date}/${DROPPED}`;
 
-const directions = (paper: Paper) => paper.basic.directions.map((direction) => DIRECTION_NAME[direction]).join(" · ");
+const directions = (paper: Paper) => paper.basic.directions.map((direction) => DIRECTION_NAME[direction]);
 
 function items(renderer: Renderer, edition: Edition, note: Note | null): BookItem[] {
   if (!note) return [];
@@ -59,6 +56,7 @@ export function bookSource(edition: Edition, renderer: Renderer): BookSource {
   const { m, d } = day(edition.date);
   const paragraphs = (text: string | null) => (text ? renderer.markdown(text) : "");
   return {
+    day: `${m} 月 ${d} 日`,
     label: `arXiv Daily · ${m} 月 ${d} 日`,
     guide: paragraphs(edition.guides.featured),
     guides: { interested: paragraphs(edition.guides.interested), related: paragraphs(edition.guides.related) },
@@ -95,7 +93,7 @@ const READY = "ready";
 
 export function bookHTML({ edition, layout, stylesheet, script, backdrop }: BookPage): string {
   const counts = countsOf(edition);
-  const data = { date: edition.date, dropped: droppedPage(edition.date), backdrop, sheet: { url: sheetOf(edition.date), columns: SHEET.columns, rows: Math.ceil(layout.plan.pages / SHEET.columns) }, counts, ...layout.plan };
+  const data = { date: edition.date, dropped: droppedPage(edition.date), backdrop, counts, ...layout.plan };
   return `<!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
@@ -113,10 +111,6 @@ export function bookHTML({ edition, layout, stylesheet, script, backdrop }: Book
 <script src="${script}"></script>
 <template id="${READY}"></template>
 `;
-}
-
-export function printHTML(stylesheet: string, pages: readonly string[]): string {
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="stylesheet" href="${stylesheet}"><body class="printing"><div id="book">${spreadsHTML(pages, false)}</div></body></html>`;
 }
 
 export function measureHTML(stylesheet: string): string {

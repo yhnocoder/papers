@@ -1,7 +1,6 @@
 2026-12-10/counts.json
 2026-12-10/dropped/index.html
 2026-12-10/index.html
-2026-12-10/sheet.webp
 _assets/KaTeX_AMS-Regular.0cdd387c9590.woff2
 _assets/KaTeX_Caligraphic-Bold.de7701e42cf1.woff2
 _assets/KaTeX_Caligraphic-Regular.5d53e70ad607.woff2
@@ -22,8 +21,8 @@ _assets/KaTeX_Size2-Regular.d04c54219f9e.woff2
 _assets/KaTeX_Size3-Regular.73d591271b16.woff2
 _assets/KaTeX_Size4-Regular.a4af7d414440.woff2
 _assets/KaTeX_Typewriter-Regular.71d517d67827.woff2
-_assets/book.1f6ebd44bc7f.js
-_assets/book.ca4232da812c.css
+_assets/book.3af3f08c35c6.js
+_assets/book.7d947bdd0b6d.css
 _assets/newsreader-latin-ext-standard-italic.bb24f6648f75.woff2
 _assets/newsreader-latin-ext-standard-normal.45683de03de3.woff2
 _assets/newsreader-latin-standard-italic.5dfcd10d24af.woff2

@@ -95,7 +95,7 @@ export interface BookStory {
   title: string;
   en: string;
   authors: string;
-  directions: string;
+  directions: string[];
   summary: string;
   links: string;
   items: BookItem[];
@@ -104,7 +104,7 @@ export interface BookStory {
 export interface BookRelated {
   id: string;
   en: string;
-  directions: string;
+  directions: string[];
   summary: string;
   links: string;
 }
@@ -117,6 +117,7 @@ export interface Counts {
 }
 
 export interface BookSource {
+  day: string;
   label: string;
   guide: string;
   guides: { interested: string; related: string };
@@ -132,6 +133,9 @@ export interface Titled {
   id: string;
   page: number;
   title: string;
+  directions: string;
+  summary: string;
+  figure: string | null;
 }
 
 export interface BookPlan {
@@ -140,6 +144,7 @@ export interface BookPlan {
   notes: Titled[];
   interested: number | null;
   related: number | null;
+  guides: { interested: number | null; related: number | null };
   last: number;
   refs: Record<string, number>;
 }

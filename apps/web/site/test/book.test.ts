@@ -61,6 +61,27 @@ test("the contents page and the Interested index give the page each paper's head
   for (const [id, page] of listed) assert.equal(page, printed[id], id);
 });
 
+test("the contents and the bottom bar send the reader to the Interested and Related openers, and the overview's guide cards to the guides", async () => {
+  const built = await book();
+  const shown = await readDocument(built.html, () => {
+    const pages = [...document.querySelectorAll(".page")];
+    const opener = (name: string) => pages.findIndex((page) => page.querySelector(".opn h1")?.textContent === name) + 1;
+    const guide = (name: string) => pages.findIndex((page) => page.querySelector(".kick")?.textContent === name) + 1;
+    const plan = JSON.parse(document.getElementById("book-data")!.textContent!) as { interested: number; related: number; guides: { interested: number; related: number } };
+    const toc = Object.fromEntries([...pages[0]!.querySelectorAll(".toc li")].flatMap((row) => {
+      const ref = row.querySelector("a[data-ref]")?.getAttribute("data-ref");
+      return ref?.startsWith("@") ? [[ref, Number(row.querySelector("i")!.textContent)]] : [];
+    }));
+    return { openers: [opener("Interested"), opener("Related")], guides: [guide("Interested 导读"), guide("Related 导读")], toc, plan };
+  });
+  const [interested, related] = shown.openers;
+  assert.ok(interested! > 0 && related! > interested!);
+  assert.deepEqual(shown.toc, { "@interested": interested, "@related": related });
+  assert.deepEqual([shown.plan.interested, shown.plan.related], shown.openers);
+  assert.deepEqual([shown.plan.guides.interested, shown.plan.guides.related], shown.guides);
+  assert.deepEqual(shown.guides, [interested! + 1, related! + 1]);
+});
+
 test("a reader's browser keeps the build's line breaks even when its letters come out wider or narrower", async () => {
   const built = await book();
   const script = `globalThis[${JSON.stringify(ENTRY)}] = async (spacing) => {
@@ -118,6 +139,5 @@ test("building the same edition twice gives the same page", async () => {
   const again = await buildPages(raw(), "magazine");
   const first = await book();
   assert.equal(again.html, first.html);
-  assert.equal(again.sheet, first.sheet);
   assert.deepEqual(again.extra, first.extra);
 });
