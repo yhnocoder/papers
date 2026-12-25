@@ -8,6 +8,7 @@ final class TurnPlayer: NSObject {
     private var renderer: TurnRenderer?
     private var link: CADisplayLink?
     private var loading = Set<Int>()
+    private var generation = 0
     private var waiting = [Int]()
     private var keep = Set<Int>()
     private var lastTick = 0.0
@@ -50,6 +51,15 @@ final class TurnPlayer: NSObject {
         } catch { fail(error) }
     }
 
+    func changeIssue() {
+        stop()
+        generation += 1
+        loading.removeAll()
+        renderer?.clearPages()
+        panel?.close()
+        panel = nil
+    }
+
     private func fail(_ error: Error) {
         failure = String(describing: error)
         NSLog("Turn: %@", failure!)
@@ -83,17 +93,19 @@ final class TurnPlayer: NSObject {
         while loading.count < 3 && !waiting.isEmpty {
             let page = waiting.removeFirst()
             loading.insert(page)
-            Task { [weak self, issue = reader.issue] in
+            Task { [weak self, issue = reader.issue, generation] in
                 do {
                     let texture = try await renderer.loader.load(page, issue: issue)
-                    guard let self else { return }
+                    guard let self, self.generation == generation else { return }
                     loading.remove(page)
                     if keep.contains(page) {
                         renderer.install(texture, page: page, keeping: keep)
                     }
                     if let pending { show(pending) }
                     fillQueue()
-                } catch { self?.fail(error) }
+                } catch {
+                    if self?.generation == generation { self?.fail(error) }
+                }
             }
         }
     }

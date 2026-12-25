@@ -35,13 +35,53 @@ struct Magazine: Decodable, Sendable {
     let links: [Int: [Link]]
     let dropped: [Paper]
 
-    static func load() throws -> Self {
-        let data = try Data(contentsOf: asset("Pages/issue.json"))
-        return try JSONDecoder().decode(Self.self, from: data)
+    private var directory: String?
+
+    static func load(from folder: String = "Pages") throws -> Self {
+        let data = try Data(contentsOf: asset(folder + "/issue.json"))
+        var issue = try JSONDecoder().decode(Self.self, from: data)
+        issue.directory = folder
+        return issue
+    }
+
+    func resource(_ file: String) -> String {
+        (directory ?? "Pages") + "/" + file
+    }
+
+    func library() throws -> [Magazine] {
+        let folders = try? FileManager.default.contentsOfDirectory(atPath: asset("Issues").path)
+        var issues = [self]
+        for folder in folders ?? [] where folder != date && !folder.hasPrefix(".") {
+            let path = "Issues/" + folder
+            guard FileManager.default.fileExists(atPath: asset(path + "/issue.json").path) else { continue }
+            let other = try Magazine.load(from: path)
+            guard other.date == folder else { throw CocoaError(.fileReadCorruptFile) }
+            issues.append(other)
+        }
+        return issues.sorted { $0.date > $1.date }
     }
 
     func spread(_ page: Int) -> Int {
         (min(max(page, 1), pages) - 1) / 2 * 2 + 1
+    }
+
+    var weekday: String {
+        let parts = date.split(separator: "-").compactMap { Int($0) }
+        let calendar = Calendar(identifier: .gregorian)
+        guard parts.count == 3,
+              let day = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return "" }
+        return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][calendar.component(.weekday, from: day) - 1]
+    }
+
+    func topic(after earlier: Magazine?) -> String {
+        let seen = Set(earlier?.articles.map(\.title) ?? [])
+        guard let story = articles.first(where: { !seen.contains($0.title) }) ?? articles.first else {
+            return "Related · \(relatedCount) 篇"
+        }
+        let phrase = story.title.prefix { !"：，。".contains($0) }
+        let subject = phrase.prefix { $0 != "的" }.trimmingCharacters(in: .whitespaces)
+        if (3...12).contains(subject.count) { return subject }
+        return phrase.count >= 3 ? String(phrase) : story.title
     }
 }
 
@@ -148,7 +188,7 @@ final class PrintedPages: PageContent {
 
     func bitmap(_ name: String) throws -> CGImage {
         if let hit = cache.object(forKey: name as NSString) { return hit }
-        let picture = try image("Pages/\(name)", limit: 1840)
+        let picture = try image(issue.resource(name), limit: 1840)
         cache.setObject(picture, forKey: name as NSString, cost: picture.height * picture.bytesPerRow)
         return picture
     }

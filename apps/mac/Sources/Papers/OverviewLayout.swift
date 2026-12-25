@@ -79,7 +79,13 @@ enum Stationery {
 @MainActor
 struct OverviewLayout {
     enum Destination: Equatable {
-        case page(Int), section(String), dropped
+        case page(Int), section(String), dropped, editions, resume
+    }
+
+    struct Thumbnail: Equatable, Sendable {
+        let row: Int
+        let file: String
+        let limit: Int
     }
 
     struct Text {
@@ -143,6 +149,12 @@ struct OverviewLayout {
         var inset: CGFloat = 0
         var marker = false
 
+        var imageLimit: Int {
+            guard let bed else { return 0 }
+            let edge = max(bed.width, bed.height) - 2 * inset
+            return min(rule == 0 ? 1440 : 320, 64 * Int(ceil(edge / 32)))
+        }
+
         func draw(in ctx: CGContext, image: CGImage?, current: Bool, hover: Bool) {
             ctx.setShouldSmoothFonts(false)
             if rule > 0 {
@@ -171,10 +183,22 @@ struct OverviewLayout {
                     text.draw()
                 }
             }
+            if destination == .editions {
+                let x = frame.width - 9, y = frame.height / 2
+                ctx.setStrokeColor((hover ? NSColor.paperAccent : .paperMuted).cgColor)
+                ctx.setLineWidth(1.2)
+                ctx.setLineCap(.round)
+                ctx.move(to: CGPoint(x: x-3.5, y: y-1.5))
+                ctx.addLine(to: CGPoint(x: x, y: y+1.5))
+                ctx.addLine(to: CGPoint(x: x+3.5, y: y-1.5))
+                ctx.strokePath()
+            }
         }
     }
 
     let size: CGSize
+    let indexWidth: CGFloat
+    var contentWidth: CGFloat { size.width - indexWidth }
     let scale: CGFloat
     let margin: CGFloat
     let headerHeight: CGFloat
@@ -182,9 +206,32 @@ struct OverviewLayout {
     private(set) var items = [Item]()
     private(set) var sections = [(name: String, y: CGFloat)]()
     private(set) var height: CGFloat = 0
+    private(set) var current: Int?
 
     var scrollFrame: CGRect {
-        CGRect(x: 0, y: headerHeight, width: size.width - 5, height: size.height - headerHeight - 5)
+        CGRect(x: indexWidth, y: headerHeight, width: contentWidth - 5, height: size.height - headerHeight - 5)
+    }
+
+    func scrollOffset(_ y: CGFloat, revealing frame: CGRect? = nil) -> CGFloat {
+        let visible = scrollFrame.height
+        var target = y
+        if let frame, frame.minY < y || frame.maxY > y + visible {
+            target = frame.minY - max(12, (visible - frame.height) / 2)
+        }
+        return max(0, min(target, height - visible))
+    }
+
+    func initialOffset(_ saved: CGFloat?) -> CGFloat {
+        if let saved { return scrollOffset(saved) }
+        return scrollOffset(0, revealing: current.map { items[$0].frame })
+    }
+
+    func thumbnails(at offset: CGFloat, padding: CGFloat = 1) -> [Thumbnail] {
+        let viewport = CGRect(origin: CGPoint(x: 0, y: offset), size: scrollFrame.size).insetBy(dx: 0, dy: -padding)
+        return items.enumerated().compactMap { i, item in
+            guard item.frame.intersects(viewport), let file = item.figure else { return nil }
+            return Thumbnail(row: i, file: file, limit: item.imageLimit)
+        }
     }
 
     func drawSheet(in context: CGContext) {
@@ -192,8 +239,17 @@ struct OverviewLayout {
         context.addPath(PaperStack.outline(CGRect(origin: .zero, size: size)))
         context.clip()
         Stationery.fill(CGRect(origin: .zero, size: size), in: context)
+        if indexWidth > 0 {
+            let color = NSColor(srgbRed: 0.39, green: 0.30, blue: 0.13, alpha: 1)
+            let colors = [0.045, 0.025, 0.078].map { color.withAlphaComponent($0).cgColor }
+            let shadow = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray,
+                                    locations: [0, 0.94, 1])!
+            context.drawLinearGradient(shadow, start: .zero, end: CGPoint(x: indexWidth, y: 0), options: [])
+            context.setFillColor(NSColor.paperLine.cgColor)
+            context.fill(CGRect(x: indexWidth - 1, y: 0, width: 1, height: size.height))
+        }
         context.setFillColor(NSColor.paperLine.cgColor)
-        context.fill(CGRect(x: margin, y: headerHeight - 1, width: size.width - 2 * margin, height: 1))
+        context.fill(CGRect(x: indexWidth + margin, y: headerHeight - 1, width: contentWidth - 2 * margin, height: 1))
         context.restoreGState()
     }
 
@@ -207,12 +263,14 @@ struct OverviewLayout {
                       width: floor(width), height: floor(height))
     }
 
-    init(issue: Magazine, size: CGSize) {
+    init(issue: Magazine, size: CGSize, indexOpen: Bool = false, resume: Int? = nil) {
         self.size = size
-        scale = min(1.35, max(0.90, size.width / 1494))
-        margin = (size.width * 67 / 1494).rounded()
-        headerHeight = (60 * scale).rounded()
-        buildHeader(issue)
+        indexWidth = indexOpen ? min(352, max(182, round(size.width * 0.21))) : 0
+        let width = size.width - indexWidth
+        scale = min(1.35, max(0.90, width / 1494))
+        margin = (width * 67 / 1494).rounded()
+        headerHeight = ((width < 680 ? 90 : 60) * scale).rounded()
+        buildHeader(issue, resume: resume)
         height = 26 * scale
         let top = issue.featuredCount > 3 ? 2 : issue.featuredCount
         if top > 0 {
@@ -223,13 +281,13 @@ struct OverviewLayout {
         let notes = issue.articles.dropFirst(issue.featuredCount)
         if !notes.isEmpty {
             section("Interested", count: notes.count)
-            rows(notes, columns: size.width < 1140 ? 2 : 3, lead: false)
+            rows(notes, columns: width < 650 ? 1 : width < 1140 ? 2 : 3, lead: false)
         }
         if let start = issue.sections["Related"], let end = issue.relatedLast, end >= start {
             section("Related", count: issue.relatedCount)
             var x = margin
             for page in stride(from: issue.spread(start), through: issue.spread(end), by: 2) {
-                if x + 24 * scale > size.width - margin {
+                if x + 24 * scale > width - margin {
                     height += 40 * scale
                     x = margin
                 }
@@ -240,25 +298,40 @@ struct OverviewLayout {
             }
             height += 31 * scale
         }
+        for i in items.indices {
+            if let file = items[i].figure { items[i].figure = issue.resource(file) }
+        }
+        if let resume, resume <= (issue.relatedLast ?? issue.pages) {
+            let start = issue.sections.values.filter { $0 <= resume }.max() ?? 1
+            current = items.lastIndex {
+                if case .page(let page) = $0.destination { return page >= start && page <= resume }
+                return false
+            }
+        }
         height = ceil(height + 64 * scale)
     }
 
-    private mutating func buildHeader(_ issue: Magazine) {
+    private mutating func buildHeader(_ issue: Magazine, resume: Int?) {
         let k = scale
         let y = headerHeight - 29 * k
         let font = NSFont.systemFont(ofSize: 12 * k, weight: .medium)
         let date = String(issue.date.suffix(5))
-        let parser = DateFormatter()
-        parser.locale = Locale(identifier: "en_US_POSIX")
-        parser.dateFormat = "yyyy-MM-dd"
-        let weekday = parser.date(from: issue.date).map { day in
-            ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][Calendar.current.component(.weekday, from: day) - 1]
-        } ?? ""
         let number = Text(date, font: .monospacedDigitSystemFont(ofSize: 13.5 * k, weight: .medium),
-                          color: .paperAccent, x: 0, y: 0, kern: 0.4)
-        let day = Text(weekday, font: font, color: .paperMuted, x: number.rect.maxX + 7 * k, y: k)
-        header.append(Item(frame: CGRect(x: margin, y: y, width: day.rect.maxX + 1, height: 24 * k),
-                           destination: nil, label: issue.date, texts: [number, day]))
+                          color: .paperAccent, x: 5, y: 8, kern: 0.4)
+        let day = Text(issue.weekday, font: font, color: .paperMuted, x: number.rect.maxX + 7 * k, y: 8 + k)
+        let origin = CGPoint(x: indexWidth + margin - 5, y: round(31 * k) - 8)
+        var dateTexts = [number, day]
+        var dateWidth = day.rect.maxX + 23
+        var label = issue.date + "，选择刊期"
+        if indexWidth > 0 {
+            let action = resume.map { "续读第 \($0) 页 →" } ?? "打开本期 →"
+            let button = Text(action, font: font, color: .paperAccent, x: day.rect.maxX + 18 * k, y: 8 + k)
+            dateTexts.append(button)
+            dateWidth = button.rect.maxX + 6
+            label = issue.date + "，" + action
+        }
+        let box = CGRect(origin: origin, size: CGSize(width: dateWidth, height: 28 * k))
+        header.append(Item(frame: box, destination: indexWidth == 0 ? .editions : .resume, label: label, texts: dateTexts))
         var x = size.width - margin
         for (name, count) in [("Dropped", issue.dropped.count), ("Related", issue.relatedCount),
                               ("Interested", issue.articles.count - issue.featuredCount), ("Featured", issue.featuredCount)] where count > 0 {
@@ -275,7 +348,7 @@ struct OverviewLayout {
 
     private mutating func section(_ name: String, count: Int) {
         let k = scale
-        let width = size.width - 2 * margin
+        let width = contentWidth - 2 * margin
         sections.append((name, height))
         let heading = Text(name, font: Stationery.serif("Light", size: 34 * k, fallback: "Baskerville"),
                            color: .paperInk, x: 0, y: 16 * k, kern: -0.68 * k)
@@ -290,7 +363,7 @@ struct OverviewLayout {
         guard !entries.isEmpty else { return }
         let k = scale
         let gap: CGFloat = (columns == 3 ? 34 : 44) * k
-        let width = floor((size.width - 2 * margin - CGFloat(columns - 1) * gap) / CGFloat(columns))
+        let width = floor((contentWidth - 2 * margin - CGFloat(columns - 1) * gap) / CGFloat(columns))
         for start in stride(from: entries.startIndex, to: entries.endIndex, by: columns) {
             let row = entries[start..<min(entries.endIndex, start + columns)]
             let first = items.count
@@ -310,8 +383,8 @@ struct OverviewLayout {
     private func entry(_ article: Magazine.Article, x: CGFloat, width: CGFloat, lead: Bool, columns: Int) -> Item {
         let k = scale
         let single = lead && columns == 1
-        let wide = !lead && columns == 2 && size.width >= 1140
-        let compact = !lead && size.width < 880
+        let wide = !lead && columns == 2 && contentWidth >= 1140
+        let compact = !lead && columns > 1 && contentWidth < 880
         let thumb = (wide ? 168 : compact ? 86 : 116) * k
         let top = (lead ? 0 : wide ? 18 : 16) * k
         var bed: CGRect?

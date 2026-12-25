@@ -18,8 +18,8 @@ final class Press {
     private let paper: CGImage
     private let crease: CGImage
     private lazy var stack = PaperStack()
-    private let pages: any PageContent
-    private let count: Int
+    private var pages: any PageContent
+    private var count: Int
     private var background: CGImage?
     private var previous: Frame?
     private var ghosts: [Int: CGImage] = [:]
@@ -30,6 +30,12 @@ final class Press {
         oil = try image("oil.webp")
         paper = try image("paper.webp")
         crease = try image("crease.webp")
+    }
+
+    func changeIssue(_ issue: Magazine) {
+        pages = PrintedPages(issue)
+        count = issue.pages
+        ghosts.removeAll()
     }
 
     func draw(_ frame: Frame) throws -> CGImage {
@@ -134,9 +140,12 @@ final class Press {
 
 actor Studio {
     private var press: Press?
+    private var date: String?
     func render(_ frame: Frame, issue: Magazine) throws -> CGImage {
         try Task.checkCancellation()
         if press == nil { press = try Press(pages: PrintedPages(issue), count: issue.pages) }
+        else if date != issue.date { press?.changeIssue(issue) }
+        date = issue.date
         return try press!.draw(frame)
     }
 }

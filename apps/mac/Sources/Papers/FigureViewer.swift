@@ -2,6 +2,7 @@ import AppKit
 
 final class FigureViewer: NSView {
     private let plate: Magazine.Plate
+    private let originalURL: URL
     private let side: Int
     private let original: CGImage
     private let paper: FigurePaper
@@ -17,8 +18,9 @@ final class FigureViewer: NSView {
     private(set) var zoom: CGFloat = 1
     var onDismiss: (() -> Void)?
 
-    init(plate: Magazine.Plate, side: Int, original: CGImage, paper: CGImage) {
+    init(plate: Magazine.Plate, side: Int, original: CGImage, originalURL: URL, paper: CGImage) {
         self.plate = plate
+        self.originalURL = originalURL
         self.side = side
         self.original = original
         self.paper = FigurePaper(paper)
@@ -151,7 +153,7 @@ final class FigureViewer: NSView {
     }
 
     func copyOriginal(to pasteboard: NSPasteboard) {
-        guard let data = try? Data(contentsOf: asset("Pages/\(plate.file)")) else { NSSound.beep(); return }
+        guard let data = try? Data(contentsOf: originalURL) else { NSSound.beep(); return }
         pasteboard.clearContents()
         pasteboard.setData(data, forType: .png)
     }

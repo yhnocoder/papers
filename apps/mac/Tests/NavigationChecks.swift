@@ -8,14 +8,30 @@ enum NavigationChecks {
         precondition(issue.date == "2026-12-10" && issue.pages == 34)
         checkNumbers(issue)
         checkHistory(issue)
-        for (width, height) in [(760,520), (990,750), (1280,800), (1512,982), (1728,1117), (2560,1440)] {
+        let next = String(decoding: data, as: UTF8.self).replacingOccurrences(of: issue.date, with: "2026-12-11")
+        checkSwitching(issue, try JSONDecoder().decode(Magazine.self, from: Data(next.utf8)))
+        for (width, height) in [(760,520), (890,630), (990,750), (1280,800), (1512,982), (1728,1117), (2560,1440)] {
             let size = CGSize(width: width, height: height)
             checkFooter(issue, size)
             for mode in [Presentation.window(buttonBottom: 28), .immersive(safeTop: 37), .reference] {
-                checkOverview(issue, SpreadGeometry(size, presentation: mode))
+                let geometry = SpreadGeometry(size, presentation: mode)
+                checkOverview(issue, geometry, indexOpen: false)
+                checkOverview(issue, geometry, indexOpen: true)
             }
         }
-        print("Verified page entry, jump history, footer and overview for \(issue.date)")
+        print("Verified page entry, history, issue switching, footer and overview for \(issue.date)")
+    }
+
+    static func checkSwitching(_ issue: Magazine, _ next: Magazine) {
+        var path = ReadingPath(issue, at: 20)
+        path.move(.open(next, 20))
+        precondition(path.previousDate == issue.date && path.previous == 19)
+        path.move(.turn(25))
+        path.move(.back)
+        precondition(path.issue.date == issue.date && path.focus == 20 && path.previous == nil)
+        precondition(path.positions[issue.date] == 20 && path.positions[next.date] == 25)
+        path.move(.open(next, next.pages + 1))
+        precondition(path.issue.date == issue.date && path.previous == nil)
     }
 
     static func checkNumbers(_ issue: Magazine) {
@@ -59,19 +75,34 @@ enum NavigationChecks {
             precondition(CGRect(origin: .zero, size: size).contains(control.0))
             precondition(!controls.prefix(index).contains { control.0.intersects($0.0) })
         }
+        let browsing = Navigation(issue: issue, page: 19, size: size, browsingEditions: true)
+        precondition(browsing.controls().map(\.1) == [.contents] && browsing.jumpRect.isEmpty)
     }
 
-    @MainActor static func checkOverview(_ issue: Magazine, _ geometry: SpreadGeometry) {
+    @MainActor static func checkOverview(_ issue: Magazine, _ geometry: SpreadGeometry, indexOpen: Bool) {
         let frame = OverviewLayout.frame(for: geometry)
         precondition(frame.minY >= 0 && frame.maxY <= geometry.size.height - 32)
-        let sheet = OverviewLayout(issue: issue, size: frame.size)
+        let sheet = OverviewLayout(issue: issue, size: frame.size, indexOpen: indexOpen, resume: 20)
+        precondition(sheet.header.first?.destination == (indexOpen ? .resume : .editions))
+        let resumed = sheet.thumbnails(at: sheet.initialOffset(nil))
+        precondition(resumed.contains { sheet.items[$0.row].destination == .page(20) })
+        let top = sheet.thumbnails(at: sheet.initialOffset(0))
+        precondition(top.contains { sheet.items[$0.row].destination == .page(3) })
+        if indexOpen && geometry.size.width == 760 {
+            precondition(!resumed.contains { sheet.items[$0.row].destination == .page(3) })
+        }
+        for (i, button) in sheet.header.enumerated() {
+            precondition(button.frame.minX >= sheet.indexWidth && button.frame.maxX <= frame.width)
+            precondition(button.frame.minY >= 0 && button.frame.maxY <= sheet.scrollFrame.minY)
+            precondition(!sheet.header.prefix(i).contains { button.frame.intersects($0.frame) })
+        }
         let entries = sheet.items.compactMap { item -> Int? in
             if case .page(let page) = item.destination { return page }
             return nil
         }
         precondition(entries == [3, 9, 17, 19, 20, 22, 25, 27, 29, 31])
         for (index, item) in sheet.items.enumerated() {
-            precondition(item.frame.minX >= 0 && item.frame.maxX <= frame.width && item.frame.maxY <= sheet.height)
+            precondition(item.frame.minX >= 0 && item.frame.maxX <= sheet.scrollFrame.width && item.frame.maxY <= sheet.height)
             precondition(!sheet.items.prefix(index).contains { item.frame.intersects($0.frame) })
             for text in item.texts {
                 precondition(text.rect.maxY <= item.frame.height && text.rect.maxX <= item.frame.width + 0.01)

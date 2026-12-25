@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { join, resolve, basename } from 'node:path'
 
 const [site, editionPath, figures, output, icon] = process.argv.slice(2)
-if (!icon) throw new Error('capture.mjs <built site> <edition.json> <figures> <output> <icon.svg>')
+if (!output) throw new Error('capture.mjs <built site> <edition.json> <figures> <output> [icon.svg]')
 const { chromium } = createRequire(resolve(import.meta.dirname, '../../../packages/press/package.json'))('playwright-core')
 const issue = JSON.parse(await readFile(editionPath))
 const images = new Map()
@@ -17,9 +17,10 @@ for (const paper of issue.papers) {
   }
 }
 const html = await readFile(join(site, issue.date, 'index.html'))
-const pages = join(output, 'Pages')
+const pages = join(output, icon ? 'Pages' : issue.date)
 const web = join(output, 'Web')
-await Promise.all([pages, web].map(path => mkdir(path, { recursive: true })))
+await mkdir(pages, { recursive: true })
+if (icon) await mkdir(web, { recursive: true })
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 try {
   const page = await browser.newPage({ viewport: { width: 1512, height: 982 }, deviceScaleFactor: 2, reducedMotion: 'reduce', locale: 'zh-CN' })
@@ -49,7 +50,7 @@ try {
       [...document.querySelectorAll('.onL .left .ghost[data-on],.onR .right .ghost[data-on]')].every(g=>g.classList.contains('in')))
     if (errors.length) throw new Error(errors.join('\n'))
   }
-  for (const first of [3, 1, 9, 19, 21, 33]) {
+  for (const first of icon ? [3, 1, 9, 19, 21, 33] : []) {
     await openSpread(first)
     await page.screenshot({ path: join(web, first + '.png'), animations: 'disabled' })
     if (first === 3) {
@@ -64,8 +65,8 @@ try {
     console.log('Web', first, await page.locator('.ghost.in').count())
   }
   await page.setViewportSize({ width: 1280, height: 800 })
-  await openSpread(3)
-  await page.screenshot({ path: join(web, '3-small.png'), animations: 'disabled' })
+  await openSpread(icon ? 3 : 1)
+  if (icon) await page.screenshot({ path: join(web, '3-small.png'), animations: 'disabled' })
   const plan = await page.evaluate(() => JSON.parse(document.getElementById('book-data').textContent))
   const metadata = {
     pages: plan.pages, date: issue.date,
@@ -83,6 +84,7 @@ try {
   #stage > :not(#book), #book::before, #book::after, .stack, .ghost, .page::before, .page::after, body > :not(#stage) {display:none!important}
   #book, .spread, .page {transform:none!important;left:0!important;top:0!important;position:absolute!important}
   .plate img{opacity:0!important}
+  .end .nx,.end .pv{display:none!important}
   #book .page {visibility:hidden!important} #book .page.capture {visibility:visible!important}
   `})
   for (let i=0; i<plan.pages; i++) {
@@ -110,9 +112,11 @@ try {
   }
   await writeFile(join(pages,'issue.json'), JSON.stringify(metadata))
   console.log('Pages', plan.pages)
-  await page.setViewportSize({width:512,height:512})
-  await page.setContent('<style>body{margin:0}svg{width:512px;height:512px}</style>'+await readFile(icon,'utf8'))
-  await page.screenshot({path:join(output,'Icon.png'),omitBackground:true})
+  if (icon) {
+    await page.setViewportSize({width:512,height:512})
+    await page.setContent('<style>body{margin:0}svg{width:512px;height:512px}</style>'+await readFile(icon,'utf8'))
+    await page.screenshot({path:join(output,'Icon.png'),omitBackground:true})
+  }
 } finally {
   await browser.close()
 }

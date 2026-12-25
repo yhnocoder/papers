@@ -1,7 +1,8 @@
 import AppKit
 
 final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTipOwner {
-    let issue: Magazine
+    private let editions: [Magazine]
+    var issue: Magazine { path.issue }
     let meter = FrameMeter()
     private let studio = Studio()
     private lazy var turns = TurnPlayer(reader: self)
@@ -10,9 +11,10 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     private var displayed: Frame?
     private var staged: (frame: Frame, image: CGImage)?
     private var path: ReadingPath
+    private var opening: ReadingPath?
     private var page: Int { path.spread }
     private var overview: Overview?
-    private var overviewOffset: CGFloat = 0
+    private var overviewOffsets = [String: CGFloat]()
     private var revealingPage = false
     private var pageJump: PageJump?
     private var footerArea: NSTrackingArea?
@@ -29,8 +31,8 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     override var acceptsFirstResponder: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
-    init(_ issue: Magazine) {
-        self.issue = issue
+    init(_ issue: Magazine, editions: [Magazine] = []) {
+        self.editions = editions.isEmpty ? [issue] : editions
         path = ReadingPath(issue, at: 3)
         super.init(frame: .zero)
         wantsLayer = true
@@ -82,7 +84,8 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
 
     private func refresh(preparing: Bool = false) {
         guard let window, !bounds.isEmpty else { return }
-        let frame = Frame(size: bounds.size, scale: window.backingScaleFactor, page: page, presentation: presentation)
+        let target = opening ?? path
+        let frame = Frame(size: bounds.size, scale: window.backingScaleFactor, page: target.spread, presentation: presentation)
         enlarged?.fit(frame)
         overview?.fit(frame.geometry)
         pageJump?.fit(bounds, anchor: nav.jumpRect)
@@ -97,12 +100,12 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         work?.cancel()
         requested = frame
         let resizing = inLiveResize
-        work = Task { [weak self, studio, issue] in
+        work = Task { [weak self, studio, issue = target.issue] in
             do {
                 if preparing { try await Task.sleep(for: .milliseconds(125)) }
                 else if resizing { try await Task.sleep(for: .milliseconds(85)) }
                 let result = try await studio.render(frame, issue: issue)
-                guard let self, !Task.isCancelled, frame.page == page else { return }
+                guard let self, !Task.isCancelled, frame == requested else { return }
                 if preparing && turns.active && !turns.settling && !turns.inspecting {
                     staged = (frame, result)
                 } else {
@@ -112,6 +115,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
             } catch {
                 if !Task.isCancelled, let self {
                     revealingPage = false
+                    opening = nil
                     requested = nil
                     NSApp.presentError(error)
                 }
@@ -121,6 +125,15 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     private func present(_ image: CGImage, frame: Frame) {
+        if let next = opening {
+            turns.changeIssue()
+            path = next
+            opening = nil
+            let title = "Papers · \(issue.date)"
+            readerWindow?.setIssueTitle(title)
+            setAccessibilityLabel(title)
+            updateFooter()
+        }
         staged = nil
         scene = image
         displayed = frame
@@ -133,7 +146,8 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
 
     private var nav: Navigation {
         Navigation(issue: issue, page: page, size: bounds.size, previous: path.previous,
-                   hovered: hovered, showingContents: overview != nil)
+                   previousDate: path.previousDate, hovered: hovered, showingContents: overview != nil,
+                   browsingEditions: overview?.indexOpen == true)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -152,14 +166,15 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
 
     private func openImage(_ plate: Magazine.Plate, side: Int) {
         loading?.cancel()
+        let file = issue.resource(plate.file)
         loading = Task { [weak self] in
             defer { if !Task.isCancelled { self?.loading = nil } }
             do {
                 let (original, paper) = try await Task.detached(priority: .userInitiated) {
-                    (try image("Pages/\(plate.file)"), try image("paper.webp"))
+                    (try image(file), try image("paper.webp"))
                 }.value
                 guard !Task.isCancelled, let self, let window, !turns.active else { return }
-                let viewer = FigureViewer(plate: plate, side: side, original: original, paper: paper)
+                let viewer = FigureViewer(plate: plate, side: side, original: original, originalURL: asset(file), paper: paper)
                 viewer.onDismiss = { [weak self] in self?.clearImage() }
                 enlarged = viewer
                 addSubview(viewer)
@@ -194,9 +209,10 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         case #selector(toggleOverview(_:)):
             item.state = overview == nil ? .off : .on
             return canNavigate && pageJump == nil
-        case #selector(promptForPage(_:)): return canNavigate
+        case #selector(promptForPage(_:)): return canNavigate && overview?.indexOpen != true
         case #selector(goBack(_:)):
-            item.title = path.previous.map { "返回第 \(issue.rangeLabel($0)) 页" } ?? "返回上次阅读位置"
+            item.title = path.previousDate.map { "返回 \($0)" } ??
+                path.previous.map { "返回第 \(issue.rangeLabel($0)) 页" } ?? "返回上次阅读位置"
             return canNavigate && pageJump == nil && path.previous != nil
         default: return true
         }
@@ -230,7 +246,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     private var canNavigate: Bool {
-        enlarged == nil && !turns.inspecting && overview?.closing != true && !revealingPage
+        enlarged == nil && !turns.inspecting && overview?.closing != true && !revealingPage && opening == nil
     }
 
     private func updateFooter() {
@@ -259,7 +275,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint,
               userData data: UnsafeMutableRawPointer?) -> String {
         switch nav.controls().first(where: { $0.0.contains(point) })?.1 {
-        case .contents: return "版面总览 (G)"
+        case .contents: return overview?.indexOpen == true ? "回到正在读的文章 (Esc)" : "版面总览 (G)"
         case .fullscreen: return "切换全屏 (F)"
         case .jump: return "前往页码 (⌘G)"
         case .back: return "返回上次阅读位置 (⌫)"
@@ -279,9 +295,11 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         guard canNavigate, pageJump == nil else { return }
         if overview != nil { hideOverview(); return }
         prepareNavigation()
-        let sheet = Overview(issue: issue, focus: path.focus, geometry: geometry, offset: overviewOffset)
-        sheet.onSelect = { [weak self] n in self?.navigate(.jump(n)) }
+        let sheet = Overview(issue: issue, focus: path.focus, geometry: geometry,
+                             offset: overviewOffsets[issue.date] ?? 0, editions: editions, positions: path.positions)
+        sheet.onSelect = { [weak self] target, n in self?.navigate(.open(target, n)) }
         sheet.onDropped = { [weak self] in self?.showDropped() }
+        sheet.onIndexChange = { [weak self] in self?.updateFooter() }
         overview = sheet
         addSubview(sheet)
         window?.makeFirstResponder(self)
@@ -292,7 +310,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     private func hideOverview() {
         revealingPage = false
         guard let sheet = overview, !sheet.closing else { return }
-        overviewOffset = sheet.offset
+        overviewOffsets[sheet.originalDate] = sheet.originalOffset
         sheet.dismiss { [weak self, weak sheet] in
             guard let self, let sheet, self.overview === sheet else { return }
             sheet.removeFromSuperview()
@@ -302,7 +320,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     @objc func promptForPage(_ sender: Any?) {
-        guard canNavigate else { return }
+        guard canNavigate, overview?.indexOpen != true else { return }
         if let pageJump { pageJump.focus(); return }
         prepareNavigation()
         overview?.hidePeek()
@@ -338,8 +356,20 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     private func navigate(_ move: ReadingPath.Move) {
         guard canNavigate, pageJump == nil else { return }
         let from = page
-        path.move(move)
+        var next = path
+        next.move(move)
         clearImage()
+        if next.issue.date != issue.date {
+            if turns.active { turns.stop() }
+            work?.cancel()
+            staged = nil
+            requested = nil
+            opening = next
+            revealingPage = overview != nil
+            refresh()
+            return
+        }
+        path = next
         updateFooter()
         if requested?.page != page {
             work?.cancel()
@@ -369,11 +399,12 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     private func showDropped() {
+        let selected = overview?.issue ?? issue
         let menu = NSMenu()
-        for (i, paper) in issue.dropped.enumerated() {
+        for paper in selected.dropped {
             let item = menu.addItem(withTitle: paper.title, action: #selector(openPaper(_:)), keyEquivalent: "")
             item.target = self
-            item.tag = i
+            item.representedObject = paper.id
         }
         let point = overview.map { CGPoint(x: $0.frame.maxX - 380, y: $0.frame.minY + 60) }
             ?? CGPoint(x: bounds.midX - 170, y: bounds.height - 28)
@@ -381,7 +412,9 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     @objc private func openPaper(_ sender: NSMenuItem) {
-        if let url = URL(string: "https://arxiv.org/abs/\(issue.dropped[sender.tag].id)") { NSWorkspace.shared.open(url) }
+        if let id = sender.representedObject as? String, let url = URL(string: "https://arxiv.org/abs/\(id)") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     override func keyDown(with event: NSEvent) {
@@ -417,6 +450,15 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     override func cancelOperation(_ sender: Any?) {
+        if opening != nil {
+            work?.cancel()
+            opening = nil
+            revealingPage = false
+            requested = displayed
+            refresh()
+            if overview != nil { hideOverview() }
+            return
+        }
         if pageJump != nil { dismissJump() }
         else if let enlarged { enlarged.dismiss() }
         else if loading != nil { clearImage() }
@@ -428,7 +470,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
 
     override func resetCursorRects() {
         removeAllToolTips()
-        guard enlarged == nil, pageJump == nil else { return }
+        guard enlarged == nil, pageJump == nil, opening == nil else { return }
         let geo = geometry
         for (frame, destination) in nav.controls() {
             addCursorRect(frame, cursor: .pointingHand)
@@ -447,7 +489,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard enlarged == nil, pageJump == nil else { return }
+        guard enlarged == nil, pageJump == nil, opening == nil else { return }
         let p = convert(event.locationInWindow, from: nil)
         for (box, action) in nav.controls() where box.contains(p) {
             switch action {

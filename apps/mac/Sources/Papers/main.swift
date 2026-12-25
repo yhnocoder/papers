@@ -26,7 +26,7 @@ final class Application: NSObject, NSApplicationDelegate {
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: .darkAqua)
             window.backgroundColor = NSColor(srgbRed: 0.22, green: 0.18, blue: 0.10, alpha: 1)
-            let reader = Reader(issue)
+            let reader = Reader(issue, editions: try issue.library())
             window.contentView = reader
             window.delegate = reader
             let menu = NSMenu()
@@ -96,7 +96,7 @@ func drawOverviewReference(_ issue: Magazine, frame: Frame, in ctx: CGContext) t
     ctx.translateBy(x: rect.minX, y: rect.minY)
     layout.drawSheet(in: ctx)
     func draw(_ item: OverviewLayout.Item, active: Bool) throws {
-        let picture = try item.figure.map { try image("Pages/" + $0, limit: item.rule == 0 ? 1440 : 320) }
+        let picture = try item.figure.map { try image($0, limit: item.imageLimit) }
         ctx.saveGState()
         ctx.translateBy(x: item.frame.minX, y: item.frame.minY)
         item.draw(in: ctx, image: picture, current: active, hover: false)

@@ -15,6 +15,11 @@ final class TurnRenderer {
     private var textures = [Int: MTLTexture]()
     private var recent = [Int]()
 
+    func clearPages() {
+        textures.removeAll()
+        recent.removeAll()
+    }
+
     func trim(around page: Int) {
         let spread = (page-1)/2
         for key in recent where abs((key-1)/2 - spread) > 3 {

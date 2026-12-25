@@ -2,41 +2,63 @@ import AppKit
 
 struct ReadingPath {
     enum Move {
-        case turn(Int), jump(Int), back
+        case turn(Int), jump(Int), open(Magazine, Int), back
     }
 
-    let issue: Magazine
+    struct Position {
+        let issue: Magazine
+        let focus: Int
+        var spread: Int { issue.spread(focus) }
+    }
+
+    private(set) var issue: Magazine
     private(set) var focus: Int
-    private var history = [Int]()
+    private var history = [Position]()
+    private(set) var positions: [String: Int]
 
     init(_ issue: Magazine, at page: Int) {
         self.issue = issue
         focus = min(max(page, 1), issue.pages)
+        positions = [issue.date: focus]
     }
 
     var spread: Int { issue.spread(focus) }
-    var previous: Int? { history.last { issue.spread($0) != spread }.map(issue.spread) }
+    private var last: Position? {
+        history.last { $0.issue.date != issue.date || $0.spread != spread }
+    }
+    var previous: Int? { last?.spread }
+    var previousDate: String? {
+        guard let last, last.issue.date != issue.date else { return nil }
+        return last.issue.date
+    }
+
+    private mutating func jump(to target: Magazine, page: Int) {
+        guard (1...target.pages).contains(page) else { return }
+        if issue.date != target.date || spread != target.spread(page) {
+            history.append(Position(issue: issue, focus: focus))
+            if history.count > 30 { history.removeFirst() }
+        }
+        issue = target
+        focus = page
+    }
 
     mutating func move(_ move: Move) {
         switch move {
         case .turn(let page):
             guard issue.spread(page) != spread else { return }
             focus = issue.spread(page)
-        case .jump(let page):
-            guard (1...issue.pages).contains(page) else { return }
-            if issue.spread(page) != spread {
-                history.append(focus)
-                if history.count > 30 { history.removeFirst() }
-            }
-            focus = page
+        case .jump(let page): jump(to: issue, page: page)
+        case .open(let target, let page): jump(to: target, page: page)
         case .back:
             while let target = history.popLast() {
-                if issue.spread(target) != spread {
-                    focus = target
+                if target.issue.date != issue.date || target.spread != spread {
+                    issue = target.issue
+                    focus = target.focus
                     break
                 }
             }
         }
+        positions[issue.date] = focus
     }
 }
 
@@ -64,12 +86,26 @@ struct Navigation {
     let page: Int
     let size: CGSize
     var previous: Int?
+    var previousDate: String?
     var hovered: Destination?
     var showingContents = false
+    var browsingEditions = false
 
-    var jumpRect: CGRect { controls().first { $0.1 == .jump }!.0 }
+    var jumpRect: CGRect { controls().first { $0.1 == .jump }?.0 ?? .zero }
 
     func controls(in ctx: CGContext? = nil) -> [(CGRect, Destination)] {
+        if browsingEditions {
+            let title = "回到 \(issue.date.suffix(5))  ·  第 \(issue.rangeLabel(page)) 页    ⎋"
+            let ink = NSColor(srgbRed: 244/255, green: 240/255, blue: 230/255,
+                              alpha: hovered == .contents ? 1 : 0.82)
+            let text = NSAttributedString(string: title, attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: ink, .kern: 0.4
+            ])
+            let box = CGRect(x: size.width/2 - text.size().width/2, y: size.height - 28,
+                             width: ceil(text.size().width), height: 16)
+            if ctx != nil { text.draw(in: box) }
+            return [(box.insetBy(dx: -9, dy: -5), .contents)]
+        }
         let sections = issue.sections.sorted { $0.value < $1.value }
         let active = sections.last { $0.value <= page + 1 }?.key
         let count = "\(issue.rangeLabel(page)) / \(issue.pages)"
@@ -80,7 +116,10 @@ struct Navigation {
         let numberWidth = CGFloat(3 * String(issue.pages).count + 4) * 6.8
         let width = 29 + labels.dropFirst(2).dropLast().reduce(CGFloat.zero) { $0 + CGFloat($1.0.count) * 6.65 }
                   + numberWidth + CGFloat(labels.count - 1) * 16 + 6
-        if let previous { labels.append(("← 返回 \(issue.rangeLabel(previous))", .back)) }
+        if let previous {
+            let target = previousDate.map { String($0.suffix(5)) } ?? issue.rangeLabel(previous)
+            labels.append(("← 返回 \(target)", .back))
+        }
         var x = (size.width - width) / 2
         let y = size.height - 20
         var hits = [(CGRect, Destination)]()

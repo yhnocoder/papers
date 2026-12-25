@@ -5,7 +5,7 @@ final class ReaderWindow: NSWindow {
         let frame: NSRect
         let displayFrame: NSRect
         let style: StyleMask
-        let title: String
+        var title: String
         let options: NSApplication.PresentationOptions
 
         func windowFrame(on display: NSScreen?) -> NSRect {
@@ -19,6 +19,11 @@ final class ReaderWindow: NSWindow {
 
     private var restore: Restore?
     var isImmersive: Bool { restore != nil }
+
+    func setIssueTitle(_ text: String) {
+        title = text
+        restore?.title = text
+    }
 
     override var canBecomeKey: Bool { isImmersive || super.canBecomeKey }
     override var canBecomeMain: Bool { isImmersive || super.canBecomeMain }
