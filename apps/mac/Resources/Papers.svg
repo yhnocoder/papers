@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="case" x2="0.35" y2="1">
+      <stop stop-color="#ef784a"/>
+      <stop offset=".52" stop-color="#c73d20"/>
+      <stop offset="1" stop-color="#8b2417"/>
+    </linearGradient>
+    <linearGradient id="page" x2=".8" y2="1">
+      <stop stop-color="#fffef9"/>
+      <stop offset=".62" stop-color="#faf3e3"/>
+      <stop offset="1" stop-color="#dfcbae"/>
+    </linearGradient>
+    <linearGradient id="silk" x2="1" y2="0">
+      <stop stop-color="#982719"/>
+      <stop offset=".14" stop-color="#cd4126"/>
+      <stop offset=".7" stop-color="#e9542e"/>
+      <stop offset="1" stop-color="#bf321b"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".05" y2="1">
+      <stop stop-color="#ffffff" stop-opacity=".67"/>
+      <stop offset=".4" stop-color="#ffffff" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#3f0b01" stop-opacity=".32"/>
+    </linearGradient>
+    <filter id="shadow" x="-40%" y="-40%" width="180%" height="200%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <filter id="fine" x="-40%" y="-40%" width="180%" height="200%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <path id="shape" d="M383 98H641C744 98 803 112 854 162S926 282 926 383V641C926 742 911 806 859 858S742 926 641 926H383C274 926 213 911 163 861S98 747 98 641V383C98 276 113 212 165 161S280 98 383 98Z"/>
+    <rect id="paper" x="288" y="228" width="448" height="570" rx="30"/>
+    <g id="leaf">
+      <use href="#paper" transform="translate(0,17)" fill="#330c03" opacity=".36" filter="url(#shadow)"/>
+      <use href="#paper" transform="translate(0,6)" fill="#bb9d78"/>
+      <use href="#paper" fill="url(#page)" stroke="#fff9ed" stroke-width="3"/>
+    </g>
+  </defs>
+  <use href="#shape" transform="translate(0 12)" opacity=".23" filter="url(#shadow)"/>
+  <use href="#shape" fill="url(#case)" stroke="url(#edge)" stroke-width="10"/>
+  <use href="#leaf" transform="rotate(-12 500 607)"/>
+  <use href="#leaf" transform="rotate(9 500 607)"/>
+  <g transform="translate(0 -19)">
+    <use href="#leaf"/>
+    <path d="M351 313H669 M351 710H669" stroke="#968268" stroke-width="6"/>
+    <path d="M351 654V642C385 640 389 632 389 606V414C389 388 385 380 351 378V366H484C559 366 606 390 606 444C606 493 563 530 487 530H456V606C456 632 461 640 502 642V654ZM456 511H479C522 511 538 485 538 446C538 405 521 384 480 384H456Z" fill="#312c25"/>
+    <path d="M626 228H699V464L663 436L626 464Z" filter="url(#fine)" opacity=".25" transform="translate(0 6)"/>
+    <path d="M623 226H696V458L660 430L623 458Z" fill="url(#silk)"/>
+    <path d="M626 228H693" stroke="#ff9167" stroke-width="4"/>
+    <path d="M543 597H668 M543 620H668 M543 643H668" stroke="#ac997e" stroke-width="7"/>
+  </g>
+</svg>
