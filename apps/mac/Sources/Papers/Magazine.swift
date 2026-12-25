@@ -6,6 +6,8 @@ struct Magazine: Decodable, Sendable {
     struct Article: Decodable {
         let title: String
         let page: Int
+        let summary: String
+        let figure: String?
     }
     struct Paper: Decodable {
         let id: String
@@ -26,6 +28,9 @@ struct Magazine: Decodable, Sendable {
     let pages: Int
     let sections: [String: Int]
     let articles: [Article]
+    let featuredCount: Int
+    let relatedCount: Int
+    let relatedLast: Int?
     let plates: [Int: [Plate]]
     let links: [Int: [Link]]
     let dropped: [Paper]

@@ -5,16 +5,42 @@ nonisolated final class PaperStack: Sendable {
     private let left: [Sheet]
     private let right: [Sheet]
 
-    init() {
+    private static let edges: [[Int8]] = {
         guard let url = Bundle.main.url(forResource: "Edges", withExtension: "bin"),
               let samples = try? Data(contentsOf: url), samples.count == 4 * 1774 else {
             preconditionFailure("Missing or invalid Edges.bin")
         }
-        let edges = stride(from: 0, to: samples.count, by: 1774).map { start in
+        return stride(from: 0, to: samples.count, by: 1774).map { start in
             samples[start..<(start + 1774)].map { Int8(bitPattern: $0) }
         }
-        left = Self.sheets(seed: 23, edges: edges)
-        right = Self.sheets(seed: 7, edges: edges)
+    }()
+
+    init() {
+        left = Self.sheets(seed: 23, edges: Self.edges)
+        right = Self.sheets(seed: 7, edges: Self.edges)
+    }
+
+    static func outline(_ bounds: CGRect) -> CGPath {
+        let paper = bounds.insetBy(dx: 3, dy: 3)
+        let path = CGMutablePath()
+        path.move(to: paper.origin)
+        for (side, strip) in edges.enumerated() {
+            let length = side.isMultiple(of: 2) ? paper.width : paper.height
+            for i in 0..<Int(length) {
+                let q = (i * 4 + side * 997) % (2 * strip.count)
+                let raw = CGFloat(strip[q < strip.count ? q : 2 * strip.count - 1 - q])
+                let v = (raw > 2 ? 2 + (raw - 2) * 0.35 : raw) / 4
+                let at = CGFloat(i)
+                switch side {
+                case 0: path.addLine(to: CGPoint(x: paper.minX + at, y: paper.minY - v))
+                case 1: path.addLine(to: CGPoint(x: paper.maxX + v, y: paper.minY + at))
+                case 2: path.addLine(to: CGPoint(x: paper.maxX - at, y: paper.maxY + v))
+                default: path.addLine(to: CGPoint(x: paper.minX - v, y: paper.maxY - at))
+                }
+            }
+        }
+        path.closeSubpath()
+        return path
     }
 
     func draw(in context: CGContext, progress: CGFloat) {

@@ -25,6 +25,7 @@ footer{justify-content:space-between;margin-top:12px;color:#d4c9b8;font-size:13p
 <select aria-label="版面" id="spread">
 <option value="1">01–02　目录与导读</option>
 <option value="3" selected>03–04　图文与公式</option>
+<option value="Overview">版面总览</option>
 <option value="9">09–10　自蒸馏</option>
 <option value="19">19–20　跨文章接排</option>
 <option value="21">21–22　插图与接排</option>
@@ -66,6 +67,10 @@ menu.onchange=()=>{
   const name=menu.value+'.png'
   document.querySelector('#web').src=document.querySelector('#left').href='Web/'+name
   document.querySelector('#native').src=document.querySelector('#right').href='Mac/'+name
+}
+if (location.hash === '#overview') {
+  menu.value = 'Overview'
+  menu.onchange()
 }
 split(50)
 </script>

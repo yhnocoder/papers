@@ -52,6 +52,15 @@ try {
   for (const first of [3, 1, 9, 19, 21, 33]) {
     await openSpread(first)
     await page.screenshot({ path: join(web, first + '.png'), animations: 'disabled' })
+    if (first === 3) {
+      await page.keyboard.press('g')
+      await page.waitForSelector('#plan.open')
+      await page.evaluate(async () => {
+        await document.fonts.ready
+        await Promise.all([...document.querySelectorAll('#plan img[src]')].map(img => img.decode()))
+      })
+      await page.screenshot({ path: join(web, 'Overview.png'), animations: 'disabled' })
+    }
     console.log('Web', first, await page.locator('.ghost.in').count())
   }
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -60,8 +69,11 @@ try {
   const plan = await page.evaluate(() => JSON.parse(document.getElementById('book-data').textContent))
   const metadata = {
     pages: plan.pages, date: issue.date,
-    sections: { Briefing: 1, Featured: plan.stories[0]?.page, Interested: plan.interested, Related: plan.related },
-    articles: [...plan.stories, ...plan.notes].map(({page, title}) => ({page, title})),
+    sections: { Briefing: 1, Featured: plan.stories[0]?.page, Interested: plan.interested ?? undefined, Related: plan.related ?? undefined },
+    featuredCount: plan.stories.length, relatedCount: plan.counts.related, relatedLast: plan.last,
+    articles: [...plan.stories, ...plan.notes].map(({page, title, summary, figure}) => ({
+      page, title, summary, figure: figure ? basename(new URL(figure, origin).pathname) : null
+    })),
     plates: {}, links: {}, dropped: issue.papers.filter(p=>p.tier==='out').map(p=>({title:p.basic.title,id:p.basic.id}))
   }
   for (const [name, image] of images) await writeFile(join(pages, name), image)

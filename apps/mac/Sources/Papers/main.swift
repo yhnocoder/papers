@@ -34,6 +34,15 @@ final class Application: NSObject, NSApplicationDelegate {
             menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = app
             app.addItem(withTitle: "隐藏 Papers", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
             app.addItem(withTitle: "退出 Papers", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            let reading = NSMenu(title: "阅读")
+            menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = reading
+            let overview = reading.addItem(withTitle: "版面总览", action: #selector(Reader.toggleOverview(_:)), keyEquivalent: "g")
+            overview.keyEquivalentModifierMask = []
+            overview.target = reader
+            reading.addItem(withTitle: "前往页码…", action: #selector(Reader.promptForPage(_:)), keyEquivalent: "g").target = reader
+            let back = reading.addItem(withTitle: "返回上次阅读位置", action: #selector(Reader.goBack(_:)), keyEquivalent: "\u{8}")
+            back.keyEquivalentModifierMask = []
+            back.target = reader
             let picture = NSMenu(title: "图片")
             menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = picture
             picture.addItem(withTitle: "复制原图", action: #selector(Reader.copyFigure(_:)), keyEquivalent: "c")
@@ -69,6 +78,37 @@ final class Application: NSObject, NSApplicationDelegate {
 }
 
 @MainActor
+func drawOverviewReference(_ issue: Magazine, frame: Frame, in ctx: CGContext) throws {
+    let rect = OverviewLayout.frame(for: frame.geometry)
+    let layout = OverviewLayout(issue: issue, size: rect.size)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+    ctx.saveGState()
+    defer {
+        ctx.restoreGState()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+    ctx.setShadow(offset: CGSize(width: 0, height: -8 * frame.scale), blur: 28 * frame.scale,
+                  color: CGColor(gray: 0, alpha: 0.55))
+    ctx.setFillColor(NSColor.paperInk.cgColor)
+    ctx.fill(rect.insetBy(dx: 4, dy: 4))
+    ctx.setShadow(offset: .zero, blur: 0, color: nil)
+    ctx.translateBy(x: rect.minX, y: rect.minY)
+    layout.drawSheet(in: ctx)
+    func draw(_ item: OverviewLayout.Item, active: Bool) throws {
+        let picture = try item.figure.map { try image("Pages/" + $0, limit: item.rule == 0 ? 1440 : 320) }
+        ctx.saveGState()
+        ctx.translateBy(x: item.frame.minX, y: item.frame.minY)
+        item.draw(in: ctx, image: picture, current: active, hover: false)
+        ctx.restoreGState()
+    }
+    for item in layout.header { try draw(item, active: item.destination == .section("Featured")) }
+    ctx.clip(to: layout.scrollFrame)
+    ctx.translateBy(x: 0, y: layout.headerHeight)
+    for item in layout.items { try draw(item, active: item.destination == .page(frame.page)) }
+}
+
+@MainActor
 func exportSpreads(to folder: URL) throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let issue = try Magazine.load()
@@ -77,7 +117,9 @@ func exportSpreads(to folder: URL) throws {
         let scene = try press.draw(frame)
         let context = CGContext.canvas(frame.size, scale: frame.scale)
         context.paint(scene, at: CGRect(origin: .zero, size: frame.size))
-        _ = Navigation(issue: issue, page: frame.page, size: frame.size).controls(in: context)
+        let overview = name == "Overview"
+        _ = Navigation(issue: issue, page: frame.page, size: frame.size, showingContents: overview).controls(in: context)
+        if overview { try drawOverviewReference(issue, frame: frame, in: context) }
         let path = folder.appending(path: name + ".png")
         guard let output = CGImageDestinationCreateWithURL(path as CFURL, UTType.png.identifier as CFString, 1, nil),
               let image = context.makeImage() else { throw CocoaError(.fileWriteUnknown) }
@@ -97,6 +139,7 @@ func exportSpreads(to folder: URL) throws {
                 let frame = Frame(size: size, scale: 2, page: page, presentation: .reference)
                 if small || [1,3,9,19,21,33].contains(page) {
                     try export(frame, named: "\(page)\(small ? "-small" : "")")
+                    if page == 3 && !small { try export(frame, named: "Overview") }
                 } else {
                     _ = try press.draw(frame)
                 }

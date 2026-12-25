@@ -71,7 +71,7 @@ final class ReaderWindow: NSWindow {
             setFrame(display.frame, display: true)
         }
         makeKeyAndOrderFront(nil)
-        makeFirstResponder(contentView)
+        (contentView as? Reader)?.restoreFocus()
         contentView?.needsLayout = true
     }
 

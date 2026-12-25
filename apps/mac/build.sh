@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 out=../../dist
 ref="$out/Reference"
-if [[ ! -f "$ref/Icon.png" || -n "${PAPERS_FIGURES:-}" ]] || ! grep -qs '"caption":' "$ref/Pages/issue.json"; then
+if [[ ! -f "$ref/Icon.png" || ! -f "$ref/Web/Overview.png" || -n "${PAPERS_FIGURES:-}" ]] || ! grep -qs '"relatedCount":' "$ref/Pages/issue.json"; then
   if [[ ! -d ../web/node_modules || ! -d ../../packages/press/node_modules ]]; then
     echo 'From repo root: npm ci --prefix apps/web && (cd packages/press && npx playwright-core install chromium)' >&2
     exit 1
@@ -12,6 +12,11 @@ if [[ ! -f "$ref/Icon.png" || -n "${PAPERS_FIGURES:-}" ]] || ! grep -qs '"captio
   cp ../../packages/press/test/fixtures/edition-2026-12-10.json .build/issue/edition.json
   node ../web/site/build.ts --edition .build/issue --out .build/site
   node Tools/capture.mjs .build/site .build/issue/edition.json "${PAPERS_FIGURES:-Fixtures/2026-12-10}" "$ref" Resources/Papers.svg
+fi
+font=../web/node_modules/@fontsource-variable/newsreader
+if [[ -d "$font" ]]; then
+  cp "$font/files/newsreader-latin-standard-normal.woff2" "$ref/Newsreader.woff2"
+  cp "$font/LICENSE" "$ref/Newsreader.LICENSE"
 fi
 app="$out/Papers.app"
 resources="$app/Contents/Resources"
@@ -25,12 +30,18 @@ if [[ ! -f "$resources/Papers.icns" || "$ref/Icon.png" -nt "$resources/Papers.ic
   iconutil -c icns "$icon" -o "$resources/Papers.icns"
 fi
 cp Info.plist "$app/Contents/"
+cp "$ref"/Newsreader.{woff2,LICENSE} "$resources/"
 cp ../web/site/{paper,oil,crease}.webp Resources/{Edges.bin,Desk.metal,Turn.metal} "$resources/"
 ditto "$ref/Pages" "$resources/Pages"
 swiftc -O -swift-version 6 -module-cache-path .build/modules -module-name Papers Sources/Papers/*.swift -o .build/Papers
 cp .build/Papers "$app/Contents/MacOS/Papers.new"
 mv "$app/Contents/MacOS/Papers.new" "$app/Contents/MacOS/Papers"
 codesign --force --sign - "$app"
+if [[ "${1:-}" == "--check-navigation" ]]; then
+  cp "$ref/Newsreader.woff2" .build/
+  swiftc -swift-version 6 -module-cache-path .build/modules Sources/Papers/{Magazine,Navigation,Stack,OverviewLayout}.swift Tests/NavigationChecks.swift -o .build/NavigationChecks
+  .build/NavigationChecks "$resources/Pages/issue.json"
+fi
 if [[ "${1:-}" == "--compare" ]]; then
   "$app/Contents/MacOS/Papers" --export "$ref/Mac"
   cp Tools/compare.html "$ref/index.html"
