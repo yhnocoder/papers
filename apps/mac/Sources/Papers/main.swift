@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 @MainActor
 final class Application: NSObject, NSApplicationDelegate {
     private var window: ReaderWindow?
+    private let progress = ReadingProgress(file: URL.applicationSupportDirectory
+        .appending(path: "net.yhnocoder.papers/ReadingProgress.json"))
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         window?.fitDisplay()
@@ -12,6 +14,7 @@ final class Application: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
             let issue = try Magazine.load()
+            let reader = Reader(issue, editions: try issue.library(), progress: progress)
             let screen = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1512, height: 982)
             let size = CGSize(width: min(1600, screen.width - 32), height: min(1030, screen.height - 32))
             let frame = CGRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2,
@@ -21,12 +24,11 @@ final class Application: NSObject, NSApplicationDelegate {
                 backing: .buffered, defer: false)
             self.window = window
             window.minSize = CGSize(width: 760, height: 520)
-            window.title = "Papers · \(issue.date)"
+            window.title = "Papers · \(reader.issue.date)"
             window.configureTitlebar()
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: .darkAqua)
             window.backgroundColor = NSColor(srgbRed: 0.22, green: 0.18, blue: 0.10, alpha: 1)
-            let reader = Reader(issue, editions: try issue.library())
             window.contentView = reader
             window.delegate = reader
             let menu = NSMenu()
@@ -74,6 +76,7 @@ final class Application: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationWillTerminate(_ notification: Notification) { progress.flush() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 

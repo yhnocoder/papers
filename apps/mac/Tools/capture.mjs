@@ -70,6 +70,7 @@ try {
   const plan = await page.evaluate(() => JSON.parse(document.getElementById('book-data').textContent))
   const metadata = {
     pages: plan.pages, date: issue.date,
+    paperPages: Object.fromEntries(Object.entries(plan.refs).filter(([id, page]) => page > 0 && !id.startsWith('@'))),
     sections: { Briefing: 1, Featured: plan.stories[0]?.page, Interested: plan.interested ?? undefined, Related: plan.related ?? undefined },
     featuredCount: plan.stories.length, relatedCount: plan.counts.related, relatedLast: plan.last,
     articles: [...plan.stories, ...plan.notes].map(({page, title, summary, figure}) => ({

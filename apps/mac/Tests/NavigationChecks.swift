@@ -8,8 +8,10 @@ enum NavigationChecks {
         precondition(issue.date == "2026-12-10" && issue.pages == 34)
         checkNumbers(issue)
         checkHistory(issue)
-        let next = String(decoding: data, as: UTF8.self).replacingOccurrences(of: issue.date, with: "2026-12-11")
-        checkSwitching(issue, try JSONDecoder().decode(Magazine.self, from: Data(next.utf8)))
+        let changed = String(decoding: data, as: UTF8.self).replacingOccurrences(of: issue.date, with: "2026-12-11")
+        let next = try JSONDecoder().decode(Magazine.self, from: Data(changed.utf8))
+        checkSwitching(issue, next)
+        try checkProgress(issue, next, data)
         for (width, height) in [(760,520), (890,630), (990,750), (1280,800), (1512,982), (1728,1117), (2560,1440)] {
             let size = CGSize(width: width, height: height)
             checkFooter(issue, size)
@@ -19,7 +21,57 @@ enum NavigationChecks {
                 checkOverview(issue, geometry, indexOpen: true)
             }
         }
-        print("Verified page entry, history, issue switching, footer and overview for \(issue.date)")
+        print("Verified page entry, history, issue switching, reading progress, footer and overview for \(issue.date)")
+    }
+
+    @MainActor static func checkProgress(_ issue: Magazine, _ next: Magazine, _ data: Data) throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "progress.json")
+        let progress = ReadingProgress(file: file)
+        let editions = [next, issue]
+        var path = progress.restore(primary: issue, editions: editions)
+        precondition(path.issue.date == issue.date && path.focus == 3 && path.positions[next.date] == nil)
+        path.move(.jump(19))
+        progress.remember(path)
+        path.move(.jump(20))
+        progress.remember(path)
+        path.move(.open(next, 11))
+        progress.remember(path)
+        progress.flush()
+        let saved = ReadingProgress(file: file)
+        let restored = saved.restore(primary: issue, editions: editions)
+        precondition(restored.issue.date == next.date && restored.focus == 11 && restored.previous == nil)
+        precondition(restored.positions[issue.date] == 20)
+        precondition(saved.restore(primary: issue, editions: [issue]).focus == 20)
+
+        var metadata = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        metadata["date"] = next.date
+        func edition() throws -> Magazine {
+            try JSONDecoder().decode(Magazine.self, from: JSONSerialization.data(withJSONObject: metadata))
+        }
+        var starts = metadata.removeValue(forKey: "paperPages") as! [String: Int]
+        let legacy = try edition()
+        precondition(saved.restore(primary: issue, editions: [issue, legacy]).focus == 11)
+
+        var articles = metadata["articles"] as! [[String: Any]]
+        precondition(starts["2612.17319"] == 9 && articles[1]["page"] as? Int == 9)
+        starts["2612.17319"] = 10
+        articles[1]["page"] = 10
+        metadata["paperPages"] = starts
+        metadata["articles"] = articles
+        let reflow = try edition()
+        precondition(saved.restore(primary: issue, editions: [issue, reflow]).focus == 12)
+        for page in [13, 14, 34] {
+            path.move(.jump(page))
+            progress.remember(path)
+            progress.flush()
+            let reopened = ReadingProgress(file: file).restore(primary: issue, editions: [issue, reflow])
+            precondition(reopened.focus == page)
+        }
+        try Data(contentsOf: file).prefix(4).write(to: file)
+        let recovered = ReadingProgress(file: file).restore(primary: issue, editions: editions)
+        precondition(recovered.issue.date == issue.date && recovered.focus == 3)
     }
 
     static func checkSwitching(_ issue: Magazine, _ next: Magazine) {

@@ -26,6 +26,7 @@ struct Magazine: Decodable, Sendable {
 
     let date: String
     let pages: Int
+    let paperPages: [String: Int]?
     let sections: [String: Int]
     let articles: [Article]
     let featuredCount: Int

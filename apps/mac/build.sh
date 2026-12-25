@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 out=../../dist
 ref="$out/Reference"
 capture=false
-if [[ ! -f "$ref/Icon.png" || ! -f "$ref/Web/Overview.png" || Tools/capture.mjs -nt "$ref/Pages/issue.json" || -n "${PAPERS_FIGURES:-}" ]] || ! grep -qs '"relatedCount":' "$ref/Pages/issue.json"; then
+if [[ ! -f "$ref/Icon.png" || ! -f "$ref/Web/Overview.png" || Tools/capture.mjs -nt "$ref/Pages/issue.json" || -n "${PAPERS_FIGURES:-}" ]] || ! grep -qs '"paperPages":' "$ref/Pages/issue.json"; then
   capture=true
 fi
 if [[ "$capture" == true || -n "$edition" ]]; then
@@ -57,7 +57,7 @@ mv "$app/Contents/MacOS/Papers.new" "$app/Contents/MacOS/Papers"
 codesign --force --sign - "$app"
 if [[ "${1:-}" == "--check-navigation" ]]; then
   cp "$ref/Newsreader.woff2" .build/
-  swiftc -swift-version 6 -module-cache-path .build/modules Sources/Papers/{Magazine,Navigation,Stack,OverviewLayout}.swift Tests/NavigationChecks.swift -o .build/NavigationChecks
+  swiftc -swift-version 6 -module-cache-path .build/modules Sources/Papers/{Magazine,Navigation,ReadingProgress,Stack,OverviewLayout}.swift Tests/NavigationChecks.swift -o .build/NavigationChecks
   .build/NavigationChecks "$resources/Pages/issue.json"
 fi
 if [[ "${1:-}" == "--compare" ]]; then

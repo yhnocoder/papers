@@ -16,10 +16,11 @@ struct ReadingPath {
     private var history = [Position]()
     private(set) var positions: [String: Int]
 
-    init(_ issue: Magazine, at page: Int) {
+    init(_ issue: Magazine, at page: Int, positions: [String: Int] = [:]) {
         self.issue = issue
         focus = min(max(page, 1), issue.pages)
-        positions = [issue.date: focus]
+        self.positions = positions
+        self.positions[issue.date] = focus
     }
 
     var spread: Int { issue.spread(focus) }

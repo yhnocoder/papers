@@ -2,6 +2,7 @@ import AppKit
 
 final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTipOwner {
     private let editions: [Magazine]
+    private let progress: ReadingProgress
     var issue: Magazine { path.issue }
     let meter = FrameMeter()
     private let studio = Studio()
@@ -31,9 +32,10 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     override var acceptsFirstResponder: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
-    init(_ issue: Magazine, editions: [Magazine] = []) {
-        self.editions = editions.isEmpty ? [issue] : editions
-        path = ReadingPath(issue, at: 3)
+    init(_ primary: Magazine, editions: [Magazine], progress: ReadingProgress) {
+        self.editions = editions
+        self.progress = progress
+        path = progress.restore(primary: primary, editions: editions)
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
@@ -138,10 +140,16 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         scene = image
         displayed = frame
         if turns.settling { turns.stop() }
+        rememberPosition()
         if revealingPage && frame.page == page { hideOverview() }
         if !inLiveResize { turns.warm(page) }
         needsDisplay = true
         window?.invalidateCursorRects(for: self)
+    }
+
+    private func rememberPosition() {
+        guard opening == nil, !turns.active, displayed?.page == page else { return }
+        progress.remember(path)
     }
 
     private var nav: Navigation {
@@ -370,6 +378,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
             return
         }
         path = next
+        if from == page { rememberPosition() }
         updateFooter()
         if requested?.page != page {
             work?.cancel()
@@ -393,7 +402,10 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     func land(_ target: Int) {
         clearImage()
         if target != page { path.move(.turn(target)) }
-        if displayed?.page == target { turns.stop() }
+        if displayed?.page == target {
+            turns.stop()
+            rememberPosition()
+        }
         refresh()
         needsDisplay = true
     }
