@@ -42,6 +42,12 @@ final class Application: NSObject, NSApplicationDelegate {
                                           keyEquivalent: "f")
             fullScreen.keyEquivalentModifierMask = [.command, .control]
             fullScreen.target = window
+            let debug = view.addItem(withTitle: "翻页调试盘", action: #selector(Reader.toggleTurnPanel(_:)), keyEquivalent: "t")
+            debug.keyEquivalentModifierMask = [.command, .option]
+            debug.target = reader
+            let meter = view.addItem(withTitle: "显示帧率仪表盘", action: #selector(Reader.toggleMeter(_:)), keyEquivalent: "p")
+            meter.keyEquivalentModifierMask = [.command, .option]
+            meter.target = reader
             NSApp.mainMenu = menu
             window.makeKeyAndOrderFront(nil)
             window.makeFirstResponder(reader)

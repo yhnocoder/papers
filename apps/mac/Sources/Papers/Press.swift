@@ -11,12 +11,13 @@ struct Frame: Equatable {
 }
 
 final class Press {
-    private let desk: Desk
-    private let canopy: Canopy
+    private let oil: CGImage
+    private lazy var desk = Desk(oil: oil)
+    private lazy var canopy = Canopy(oil: oil)
     private var sunlight: CGImage?
     private let paper: CGImage
     private let crease: CGImage
-    private let stack = PaperStack()
+    private lazy var stack = PaperStack()
     private let pages: any PageContent
     private let count: Int
     private var background: CGImage?
@@ -26,9 +27,7 @@ final class Press {
     init(pages: any PageContent, count: Int) throws {
         self.pages = pages
         self.count = count
-        let oil = try image("oil.webp")
-        desk = Desk(oil: oil)
-        canopy = Canopy(oil: oil)
+        oil = try image("oil.webp")
         paper = try image("paper.webp")
         crease = try image("crease.webp")
     }
@@ -57,6 +56,7 @@ final class Press {
         stack.draw(in: ctx, progress: CGFloat(frame.page - 1) / CGFloat(max(1, count - 2)))
         try Task.checkCancellation()
         try face(frame.page, left: true, in: ctx)
+        try Task.checkCancellation()
         ctx.translateBy(x: 728, y: 0)
         try face(frame.page + 1, left: false, in: ctx)
         return ctx.makeImage()!
@@ -83,7 +83,7 @@ final class Press {
         return ghost
     }
 
-    private func face(_ page: Int, left: Bool, in ctx: CGContext) throws {
+    func face(_ page: Int, left: Bool, in ctx: CGContext) throws {
         guard page <= count else { return }
         ctx.saveGState()
         defer { ctx.restoreGState() }

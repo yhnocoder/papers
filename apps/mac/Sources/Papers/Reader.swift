@@ -2,10 +2,13 @@ import AppKit
 
 final class Reader: NSView, NSWindowDelegate {
     let issue: Magazine
+    let meter = FrameMeter()
     private let studio = Studio()
+    private lazy var turns = TurnPlayer(reader: self)
     private var work: Task<Void, Never>?
     private var requested: Frame?
     private var displayed: Frame?
+    private var staged: (frame: Frame, image: CGImage)?
     private var page = 3
     private var scene: CGImage?
     private var enlarged: CGImage?
@@ -20,16 +23,21 @@ final class Reader: NSView, NSWindowDelegate {
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
+        addSubview(meter)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Papers · \(issue.date)")
     }
 
     required init?(coder: NSCoder) { nil }
 
-    override func viewDidMoveToWindow() { refresh() }
+    override func viewDidMoveToWindow() {
+        refresh()
+        if window != nil && scene == nil { turns.warm(page) }
+    }
     override func viewDidChangeBackingProperties() { refresh() }
     override func layout() {
         super.layout()
+        positionMeter()
         refresh()
     }
 
@@ -56,32 +64,51 @@ final class Reader: NSView, NSWindowDelegate {
         return .window(buttonBottom: bottom)
     }
 
-    private var geometry: SpreadGeometry {
+    var geometry: SpreadGeometry {
         SpreadGeometry(bounds.size, presentation: presentation)
     }
 
-    private func refresh() {
+    private func refresh(preparing: Bool = false) {
         guard let window, !bounds.isEmpty else { return }
+        turns.resized()
+        if !preparing && turns.active && !turns.inspecting && !turns.settling { return }
         let frame = Frame(size: bounds.size, scale: window.backingScaleFactor, page: page, presentation: presentation)
+        if !preparing, let staged, staged.frame == frame {
+            present(staged.image, frame: frame)
+            return
+        }
         guard frame != requested else { return }
+        staged = nil
         work?.cancel()
         requested = frame
         let resizing = inLiveResize
         work = Task { [weak self, studio, issue] in
             do {
-                if resizing { try await Task.sleep(for: .milliseconds(85)) }
+                if preparing { try await Task.sleep(for: .milliseconds(125)) }
+                else if resizing { try await Task.sleep(for: .milliseconds(85)) }
                 let result = try await studio.render(frame, issue: issue)
                 guard let self, !Task.isCancelled else { return }
-                scene = result
-                displayed = frame
-                needsDisplay = true
-                window.invalidateCursorRects(for: self)
+                if preparing && turns.active && !turns.settling && !turns.inspecting {
+                    staged = (frame, result)
+                } else {
+                    present(result, frame: frame)
+                }
             } catch is CancellationError {
             } catch {
                 if !Task.isCancelled { NSApp.presentError(error) }
             }
         }
+        if !preparing { needsDisplay = true }
+    }
+
+    private func present(_ image: CGImage, frame: Frame) {
+        staged = nil
+        scene = image
+        displayed = frame
+        if turns.settling { turns.stop() }
+        if !inLiveResize { turns.warm(page) }
         needsDisplay = true
+        window?.invalidateCursorRects(for: self)
     }
 
     private var nav: Navigation {
@@ -120,9 +147,45 @@ final class Reader: NSView, NSWindowDelegate {
         }
     }
 
+    private func positionMeter() {
+        var top: CGFloat = 12
+        if case .immersive(let inset) = presentation { top += inset }
+        meter.setFrameOrigin(CGPoint(x: bounds.width - meter.frame.width - 12, y: top))
+    }
+
+    @objc func toggleMeter(_ sender: NSMenuItem) {
+        positionMeter()
+        meter.isHidden.toggle()
+        sender.state = meter.isHidden ? .off : .on
+    }
+
+    @objc func toggleTurnPanel(_ sender: Any?) {
+        if turns.panel == nil { turns.panel = TurnPanel(player: turns) }
+        if let panel = turns.panel, panel.isVisible { panel.close() }
+        else { turns.panel?.open(at: page) }
+    }
+
     private func go(_ target: Int) {
-        page = issue.spread(target)
+        let next = issue.spread(target)
+        guard next != page else { return }
+        let from = page
         enlarged = nil
+        page = next
+        if scene != nil && !inLiveResize {
+            work?.cancel()
+            requested = displayed
+            staged = nil
+            if turns.turn(from: from, to: page) {
+                refresh(preparing: true)
+                return
+            }
+        }
+        land(page)
+    }
+
+    func land(_ target: Int) {
+        page = target
+        if displayed?.page == target { turns.stop() }
         refresh()
         needsDisplay = true
     }
@@ -175,6 +238,7 @@ final class Reader: NSView, NSWindowDelegate {
 
     override func cancelOperation(_ sender: Any?) {
         if enlarged != nil { closeImage() }
+        else if turns.inspecting { turns.panel?.close() }
         else if presentation.isFullScreen { window?.toggleFullScreen(sender) }
         else { super.cancelOperation(sender) }
     }
@@ -213,6 +277,10 @@ final class Reader: NSView, NSWindowDelegate {
             return
         }
         let pos = geometry.position(p)
+        if turns.active {
+            if pos.y >= 0 && pos.y < 920 && abs(pos.x - 728) >= 690 { go(page + (pos.x >= 728 ? 2 : -2)) }
+            return
+        }
         if pos.y < 0 || pos.y >= 920 { dragWindow(event); return }
         let side = pos.x >= 728 ? 1 : 0
         let n = (displayed?.page ?? page) + side

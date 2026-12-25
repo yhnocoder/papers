@@ -25,7 +25,7 @@ if [[ ! -f "$resources/Papers.icns" || "$ref/Icon.png" -nt "$resources/Papers.ic
   iconutil -c icns "$icon" -o "$resources/Papers.icns"
 fi
 cp Info.plist "$app/Contents/"
-cp ../web/site/{paper,oil,crease}.webp Resources/{Edges.bin,Desk.metal} "$resources/"
+cp ../web/site/{paper,oil,crease}.webp Resources/{Edges.bin,Desk.metal,Turn.metal} "$resources/"
 ditto "$ref/Pages" "$resources/Pages"
 swiftc -O -swift-version 6 -module-cache-path .build/modules -module-name Papers Sources/Papers/*.swift -o .build/Papers
 cp .build/Papers "$app/Contents/MacOS/Papers.new"
