@@ -21,7 +21,7 @@ _assets/KaTeX_Size2-Regular.d04c54219f9e.woff2
 _assets/KaTeX_Size3-Regular.73d591271b16.woff2
 _assets/KaTeX_Size4-Regular.a4af7d414440.woff2
 _assets/KaTeX_Typewriter-Regular.71d517d67827.woff2
-_assets/book.4d33091645d2.js
+_assets/book.1d305b68c56e.js
 _assets/book.f5a911550374.css
 _assets/crease.ca1ceb1a7328.webp
 _assets/newsreader-latin-ext-standard-italic.bb24f6648f75.woff2

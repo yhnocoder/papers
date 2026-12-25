@@ -9,6 +9,7 @@ const SLOTS = 4;
 const SHRUNK = { w: PW / 2, h: PH / 2 };
 const RETRIES = 90;
 const LINGER_MS = 1500;
+const FIGURE_WAIT_MS = 1000;
 
 function norm(v: readonly number[]): [number, number, number] {
   const l = Math.hypot(...v);
@@ -340,6 +341,11 @@ export function createFlip(element: HTMLCanvasElement): Flip | null {
   const taken: Taken = { n: 0, ms: [], w: 0, h: 0 };
   const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
   const dims = () => [Math.round(PW * devicePixelRatio), Math.round(PH * devicePixelRatio)] as const;
+  function expose(entry: Copy, el: HTMLElement): void {
+    seated.set(el, entry);
+    queue.add(entry);
+    canvas.requestPaint();
+  }
   function seat(entry: Copy): void {
     const el = entry.make();
     el.setAttribute("drawable", "");
@@ -350,9 +356,15 @@ export function createFlip(element: HTMLCanvasElement): Flip | null {
     canvas.append(el);
     entry.el = el;
     entry.tries = 0;
-    seated.set(el, entry);
-    queue.add(entry);
-    canvas.requestPaint();
+    const figures = [...el.querySelectorAll("img")].map((img) => img.decode().catch(() => {}));
+    if (!figures.length) {
+      expose(entry, el);
+      return;
+    }
+    const late = new Promise((done) => setTimeout(done, FIGURE_WAIT_MS));
+    void Promise.race([Promise.all(figures), late]).then(() => {
+      if (entry.el === el && el.isConnected) expose(entry, el);
+    });
   }
   function unseat(entry: Copy): void {
     queue.delete(entry);

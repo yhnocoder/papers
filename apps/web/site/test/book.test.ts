@@ -212,6 +212,12 @@ test("a frozen line break leaves a link or highlight that opens the next line wh
   assert.deepEqual(stranded, []);
 });
 
+test("a page never shows before its figures are decoded, which would flash an empty plate", async () => {
+  const figures = [...(await book()).html.matchAll(/<div class="plate"><img [^>]*>/g)].map(([tag]) => tag);
+  assert.ok(figures.length > 5);
+  assert.deepEqual(figures.filter((tag) => !tag.includes('decoding="sync"')), []);
+});
+
 test("the book's stylesheet refers only to files the build ships, so the paper grain is not left at a path nothing serves", async () => {
   const built = await book();
   const sheet = /<link rel="stylesheet" href="([^"]+)">/.exec(built.html)![1]!;

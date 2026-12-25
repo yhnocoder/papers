@@ -816,6 +816,7 @@ function openZoom(img: HTMLImageElement): void {
   const big = document.createElement("img");
   big.src = img.src;
   big.alt = img.alt;
+  big.decoding = "sync";
   big.style.setProperty("--ar", String(img.naturalWidth / img.naturalHeight));
   big.style.setProperty("--max", `${ZOOM_MAX * img.naturalWidth}px`);
   const card = el("div", "card");
@@ -887,7 +888,7 @@ const jumps = el("nav", "jumps");
 const sheet = el("div", "sc");
 const papers = el("div", "in");
 const calendar = el("div", "in cal");
-const peek = el("div", "peek", '<div><img alt=""></div>');
+const peek = el("div", "peek", '<div><img decoding="sync" alt=""></div>');
 {
   const header = el("header", "");
   header.append(dateRow, jumps);
@@ -916,7 +917,7 @@ function markPart(): void {
 }
 
 function entry(cls: string, q: Titled): HTMLElement {
-  const figure = q.figure ? `<span class="pl"><img src="${esc(q.figure)}" decoding="async" alt=""></span>` : "";
+  const figure = q.figure ? `<span class="pl"><img src="${esc(q.figure)}" decoding="sync" alt=""></span>` : "";
   const b = el("button", `${cls}${figure ? "" : " no"}`, `${figure}<span class="tx"><b>${q.title}</b><span>${q.summary}</span></span>`);
   const at = spreadOf(q.page);
   b.onclick = () => leap(at);
@@ -1254,6 +1255,11 @@ addEventListener("pagereveal", (e) => {
   slides = false;
 });
 const clock = backdrop(document.getElementById("stage")!, data.backdrop, () => air.size > 0 || !!drag, reduce.matches, entered?.time ?? 0);
+
+async function warmFigures(): Promise<void> {
+  for (const img of [...document.images]) if (img.src) await img.decode().catch(() => {});
+}
+void warmFigures();
 
 if (glf)
   new MutationObserver((records) => {

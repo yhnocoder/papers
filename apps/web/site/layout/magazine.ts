@@ -46,7 +46,7 @@ function figure(f: Figure, n: number): HTMLElement {
   return el(
     "figure",
     "fig",
-    `<div class="plate"><img src="${esc(f.src)}" width="${f.width}" height="${f.height}" style="aspect-ratio:${f.width}/${f.height}" alt="${f.alt}" decoding="async"></div><figcaption><b>图 ${n}</b>${f.caption}</figcaption>`,
+    `<div class="plate"><img src="${esc(f.src)}" width="${f.width}" height="${f.height}" style="aspect-ratio:${f.width}/${f.height}" alt="${f.alt}" decoding="sync"></div><figcaption><b>图 ${n}</b>${f.caption}</figcaption>`,
   );
 }
 
