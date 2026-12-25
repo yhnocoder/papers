@@ -3,13 +3,23 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "wrangler types && tsc && node --test",
+    "check": "wrangler types && tsc && tsc -p site && node --test",
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "build:pages": "node site/build.ts",
+    "postinstall": "npm ci --prefix ../../packages/press"
   },
   "devDependencies": {
+    "@fontsource-variable/newsreader": "5.3.1",
+    "@fontsource-variable/noto-sans-sc": "5.3.2",
+    "@fontsource-variable/noto-serif-sc": "5.3.2",
+    "@papers/press": "file:../../packages/press",
     "@types/node": "26.6.12",
+    "esbuild": "0.28.2",
     "typescript": "7.1.2",
     "wrangler": "4.176.0"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
   }
 }

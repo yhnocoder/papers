@@ -8,10 +8,21 @@
   "observability": {
     "enabled": true
   },
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
+  },
   "secrets": {
     "required": ["GITHUB_TOKEN"]
   },
   "triggers": {
     "crons": ["30 6 * * *", "30 8 * * *"]
-  }
+  },
+  "r2_buckets": [
+    { "binding": "POOL", "bucket_name": "dailypapers-pool" },
+    { "binding": "TRANSLATIONS", "bucket_name": "dailypapers-zh" }
+  ],
+  "d1_databases": [
+    { "binding": "FEEDBACK", "database_name": "papers-feedback", "migrations_dir": "migrations" }
+  ]
 }
