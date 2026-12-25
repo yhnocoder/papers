@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 out=../../dist
 ref="$out/Reference"
-if [[ ! -f "$ref/Pages/issue.json" || ! -f "$ref/Icon.png" || -n "${PAPERS_FIGURES:-}" ]]; then
+if [[ ! -f "$ref/Icon.png" || -n "${PAPERS_FIGURES:-}" ]] || ! grep -qs '"caption":' "$ref/Pages/issue.json"; then
   if [[ ! -d ../web/node_modules || ! -d ../../packages/press/node_modules ]]; then
     echo 'From repo root: npm ci --prefix apps/web && (cd packages/press && npx playwright-core install chromium)' >&2
     exit 1

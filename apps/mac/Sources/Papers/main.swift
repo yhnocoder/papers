@@ -34,6 +34,13 @@ final class Application: NSObject, NSApplicationDelegate {
             menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = app
             app.addItem(withTitle: "隐藏 Papers", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
             app.addItem(withTitle: "退出 Papers", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            let picture = NSMenu(title: "图片")
+            menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = picture
+            picture.addItem(withTitle: "复制原图", action: #selector(Reader.copyFigure(_:)), keyEquivalent: "c")
+            picture.addItem(.separator())
+            picture.addItem(withTitle: "放大", action: #selector(Reader.zoomIn(_:)), keyEquivalent: "+")
+            picture.addItem(withTitle: "缩小", action: #selector(Reader.zoomOut(_:)), keyEquivalent: "-")
+            picture.addItem(withTitle: "适合窗口", action: #selector(Reader.resetZoom(_:)), keyEquivalent: "0")
             let view = NSMenu(title: "窗口")
             menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = view
             view.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")

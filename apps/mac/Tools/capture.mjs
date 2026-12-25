@@ -84,7 +84,8 @@ try {
       }
       return {
         plates: [...sheet.querySelectorAll('.plate img')].map(img => ({
-          file:new URL(img.src).pathname.split('/').pop(), frame:box(img)
+          file:new URL(img.src).pathname.split('/').pop(), frame:box(img),
+          label:img.closest('figure').querySelector('figcaption b').textContent, caption:img.alt
         })),
         links: [...sheet.querySelectorAll('a[data-ref]')].map(a => ({
           frame:box(a), target:JSON.parse(document.getElementById('book-data').textContent).refs[a.dataset.ref]

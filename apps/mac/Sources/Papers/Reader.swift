@@ -1,6 +1,6 @@
 import AppKit
 
-final class Reader: NSView, NSWindowDelegate {
+final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation {
     let issue: Magazine
     let meter = FrameMeter()
     private let studio = Studio()
@@ -11,7 +11,8 @@ final class Reader: NSView, NSWindowDelegate {
     private var staged: (frame: Frame, image: CGImage)?
     private var page = 3
     private var scene: CGImage?
-    private var enlarged: CGImage?
+    private var enlarged: FigureViewer?
+    private var loading: Task<Void, Never>?
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
@@ -70,9 +71,10 @@ final class Reader: NSView, NSWindowDelegate {
 
     private func refresh(preparing: Bool = false) {
         guard let window, !bounds.isEmpty else { return }
+        let frame = Frame(size: bounds.size, scale: window.backingScaleFactor, page: page, presentation: presentation)
+        enlarged?.fit(frame)
         turns.resized()
         if !preparing && turns.active && !turns.inspecting && !turns.settling { return }
-        let frame = Frame(size: bounds.size, scale: window.backingScaleFactor, page: page, presentation: presentation)
         if !preparing, let staged, staged.frame == frame {
             present(staged.image, frame: frame)
             return
@@ -127,24 +129,59 @@ final class Reader: NSView, NSWindowDelegate {
                            width: old.size.width * scale, height: old.size.height * scale)
         ctx.paint(scene, at: frame)
         _ = nav.controls(in: ctx)
-        if let enlarged {
-            ctx.setFillColor(CGColor(gray: 0.05, alpha: 0.62))
-            ctx.fill(bounds)
-            let w = CGFloat(enlarged.width)
-            let h = CGFloat(enlarged.height)
-            var area = bounds
-            if case .immersive(let top) = presentation {
-                area = bounds.divided(atDistance: top, from: .minYEdge).remainder
+    }
+
+    private func openImage(_ plate: Magazine.Plate, side: Int) {
+        loading?.cancel()
+        loading = Task { [weak self] in
+            defer { if !Task.isCancelled { self?.loading = nil } }
+            do {
+                let (original, paper) = try await Task.detached(priority: .userInitiated) {
+                    (try image("Pages/\(plate.file)"), try image("paper.webp"))
+                }.value
+                guard !Task.isCancelled, let self, let window, !turns.active else { return }
+                let viewer = FigureViewer(plate: plate, side: side, original: original, paper: paper)
+                viewer.onDismiss = { [weak self] in self?.clearImage() }
+                enlarged = viewer
+                addSubview(viewer)
+                viewer.fit(Frame(size: bounds.size, scale: window.backingScaleFactor, page: page, presentation: presentation))
+                window.invalidateCursorRects(for: self)
+            } catch {
+                if !Task.isCancelled { NSApp.presentError(error) }
             }
-            let fit = min((area.width - 152) / w, (area.height - 140) / h, 1.5)
-            let imageFrame = CGRect(x: area.midX - w*fit/2, y: area.midY - h*fit/2,
-                                    width: w*fit, height: h*fit)
-            ctx.setFillColor(CGColor(srgbRed: 0.97, green: 0.96, blue: 0.93, alpha: 1))
-            ctx.addPath(CGPath(roundedRect: imageFrame.insetBy(dx: -25, dy: -25), cornerWidth: 6, cornerHeight: 6, transform: nil))
-            ctx.fillPath()
-            ctx.setBlendMode(.multiply)
-            ctx.paint(enlarged, at: imageFrame)
         }
+    }
+
+    private func clearImage() {
+        loading?.cancel()
+        loading = nil
+        enlarged?.removeFromSuperview()
+        enlarged = nil
+        window?.invalidateCursorRects(for: self)
+    }
+
+    @objc func copyFigure(_ sender: Any?) { enlarged?.copyOriginal(to: .general) }
+    @objc func zoomIn(_ sender: Any?) { if let enlarged { enlarged.setZoom(enlarged.zoom * 1.5) } }
+    @objc func zoomOut(_ sender: Any?) { if let enlarged { enlarged.setZoom(enlarged.zoom / 1.5) } }
+    @objc func resetZoom(_ sender: Any?) { enlarged?.setZoom(1) }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(copyFigure(_:)): return enlarged != nil
+        case #selector(zoomIn(_:)): return (enlarged?.zoom ?? 6) < 6
+        case #selector(zoomOut(_:)), #selector(resetZoom(_:)): return (enlarged?.zoom ?? 1) > 1
+        case #selector(toggleTurnPanel(_:)): return enlarged == nil
+        default: return true
+        }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if enlarged != nil, event.modifierFlags.intersection([.command, .control, .option]) == .command,
+           ["=", "+"].contains(event.charactersIgnoringModifiers) {
+            zoomIn(nil)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     private func positionMeter() {
@@ -169,7 +206,7 @@ final class Reader: NSView, NSWindowDelegate {
         let next = issue.spread(target)
         guard next != page else { return }
         let from = page
-        enlarged = nil
+        clearImage()
         page = next
         if scene != nil && !inLiveResize {
             work?.cancel()
@@ -184,6 +221,7 @@ final class Reader: NSView, NSWindowDelegate {
     }
 
     func land(_ target: Int) {
+        if enlarged != nil || loading != nil { clearImage() }
         page = target
         if displayed?.page == target { turns.stop() }
         refresh()
@@ -219,7 +257,10 @@ final class Reader: NSView, NSWindowDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
-        if enlarged != nil { closeImage(); return }
+        if enlarged != nil || loading != nil {
+            if [53, 49, 36, 76].contains(event.keyCode), !event.isARepeat { cancelOperation(nil) }
+            return
+        }
         switch event.keyCode {
         case 53: cancelOperation(nil)
         case 123, 116: go(page - 2)
@@ -237,35 +278,28 @@ final class Reader: NSView, NSWindowDelegate {
     }
 
     override func cancelOperation(_ sender: Any?) {
-        if enlarged != nil { closeImage() }
+        if let enlarged { enlarged.dismiss() }
+        else if loading != nil { clearImage() }
         else if turns.inspecting { turns.panel?.close() }
         else if presentation.isFullScreen { window?.toggleFullScreen(sender) }
         else { super.cancelOperation(sender) }
     }
 
-    private func closeImage() {
-        enlarged = nil
-        needsDisplay = true
-        window?.invalidateCursorRects(for: self)
-    }
-
     override func resetCursorRects() {
-        if enlarged != nil { addCursorRect(bounds, cursor: .pointingHand); return }
+        guard enlarged == nil else { return }
         let geo = geometry
         for (frame, _) in nav.controls() { addCursorRect(frame, cursor: .pointingHand) }
         for offset in 0...1 {
             let n = (displayed?.page ?? page) + offset
             let boxes = (issue.links[n] ?? []).map(\.frame) + (issue.plates[n] ?? []).map(\.frame)
             for b in boxes {
-                addCursorRect(CGRect(x: geo.origin.x + (CGFloat(offset * 728) + b.minX) * geo.zoom,
-                    y: geo.origin.y + b.minY * geo.zoom, width: b.width * geo.zoom, height: b.height * geo.zoom),
-                    cursor: .pointingHand)
+                addCursorRect(geo.rect(b, side: offset), cursor: .pointingHand)
             }
         }
     }
 
     override func mouseDown(with event: NSEvent) {
-        if enlarged != nil { closeImage(); return }
+        guard enlarged == nil else { return }
         let p = convert(event.locationInWindow, from: nil)
         for (box, action) in nav.controls() where box.contains(p) {
             switch action {
@@ -287,9 +321,7 @@ final class Reader: NSView, NSWindowDelegate {
         let point = CGPoint(x: pos.x - CGFloat(728 * side), y: pos.y)
         if let link = issue.links[n]?.first(where: { $0.frame.contains(point) }) { go(link.target); return }
         if let plate = issue.plates[n]?.first(where: { $0.frame.contains(point) }) {
-            enlarged = try? image("Pages/\(plate.file)")
-            needsDisplay = true
-            window?.invalidateCursorRects(for: self)
+            openImage(plate, side: side)
         } else if abs(pos.x - 728) >= 690 {
             go(page + (side == 0 ? -2 : 2))
         } else { dragWindow(event) }

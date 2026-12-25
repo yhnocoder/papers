@@ -14,6 +14,8 @@ struct Magazine: Decodable, Sendable {
     struct Plate: Decodable {
         let file: String
         let frame: CGRect
+        let label: String
+        let caption: String
     }
     struct Link: Decodable {
         let frame: CGRect
@@ -96,6 +98,11 @@ struct SpreadGeometry {
 
     func position(_ point: CGPoint) -> CGPoint {
         CGPoint(x: (point.x - origin.x) / zoom, y: (point.y - origin.y) / zoom)
+    }
+
+    func rect(_ box: CGRect, side: Int) -> CGRect {
+        CGRect(x: origin.x + (CGFloat(side * 728) + box.minX) * zoom,
+               y: origin.y + box.minY * zoom, width: box.width * zoom, height: box.height * zoom)
     }
 }
 
