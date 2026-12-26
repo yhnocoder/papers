@@ -3,6 +3,8 @@ import AppKit
 @MainActor
 final class FeatureTools {
     unowned let reader: Reader
+    private var publishing = [String: Task<Void, Never>]()
+    private var waitingFor = [String: String]()
     private var drafts = [String: FeatureDraft]()
     private var marks = [TitleMark]()
     private var states = [String: FeatureBarState]()
@@ -36,12 +38,14 @@ final class FeatureTools {
         let draft = FeatureDraft(issue, record: reader.archive?[date] ?? FeatureRecord())
         drafts[date] = draft
         var bound = issue.insert?.proofs.compactMap(\.article.id) ?? []
+        var promoted = draft.promoted
         draft.onChange = { [weak self, weak draft] in
             guard let self, let draft else { return }
             reader.archive?[date] = draft.record
-            if bound != draft.record.completed {
+            if bound != draft.record.completed || promoted != draft.promoted {
                 bound = draft.record.completed
-                pending[date] = draft.edition() ?? draft.original
+                promoted = draft.promoted
+                publish(draft)
             }
             if reader.issue.date == date { update() } else { sync() }
         }
@@ -53,6 +57,38 @@ final class FeatureTools {
         }
         draft.resume()
         return draft
+    }
+
+    private func publish(_ draft: FeatureDraft) {
+        let date = draft.original.date
+        publishing.removeValue(forKey: date)?.cancel()
+        pending[date] = nil
+        guard draft.ready, let publication = draft.original.publication else {
+            pending[date] = draft.edition() ?? draft.original
+            waitingFor[date] = nil
+            return
+        }
+        let insert = FeaturedInsert(in: draft.original, proofs: draft.proofs)
+        let removing = draft.promoted
+        publishing[date] = Task { [weak self] in
+            do {
+                let edition = try await Self.reflow(publication, insert, removing)
+                guard let self, !Task.isCancelled else { return }
+                publishing[date] = nil
+                pending[date] = edition
+                sync()
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                publishing[date] = nil
+                waitingFor[date] = nil
+                reader.presentError(error)
+            }
+        }
+    }
+
+    @concurrent private static func reflow(_ publication: any NativePublication, _ insert: FeaturedInsert,
+                                           _ removing: Set<String>) async throws -> Magazine {
+        try publication.publishing(insert, removing: removing)
     }
 
     var hasPicks: Bool { !draft.selected.isEmpty }
@@ -77,7 +113,12 @@ final class FeatureTools {
         if !pending.isEmpty, reader.editingAvailable, !reader.inLiveResize {
             let editions = pending.values
             pending.removeAll()
-            for edition in editions { reader.bindFeatures(edition) }
+            for edition in editions {
+                reader.bindFeatures(edition)
+                if let id = waitingFor.removeValue(forKey: edition.date), reader.issue.date == edition.date {
+                    reader.readFeatures(id)
+                }
+            }
         }
         if reader.issue.date != currentDate {
             dismissDetails()
@@ -265,7 +306,11 @@ final class FeatureTools {
     private func read(_ id: String? = nil) {
         guard reader.editingAvailable, draft.ready else { return }
         let firstNew = draft.record.completed.first { draft.record.unread.contains($0) }
-        reader.readFeatures(id ?? firstNew)
+        let target = id ?? firstNew ?? draft.record.completed.first
+        if publishing[reader.issue.date] != nil || pending[reader.issue.date] != nil {
+            waitingFor[reader.issue.date] = target
+            sync()
+        } else { reader.readFeatures(target) }
     }
 
     func shouldReveal(_ page: Int) -> Bool {
@@ -281,6 +326,7 @@ final class FeatureTools {
 
     func stop() {
         progressTask?.cancel()
+        for task in publishing.values { task.cancel() }
         for draft in drafts.values { draft.suspend() }
         hideSlips()
     }

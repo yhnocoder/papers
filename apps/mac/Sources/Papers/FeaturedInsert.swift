@@ -176,13 +176,39 @@ final class FeaturedInsert: Sendable {
 extension Magazine {
     var original: Magazine { insert?.original ?? self }
 
-    func originalPage(_ page: Int) -> Int { insert?.originalPage(page) ?? page }
+    func originalPage(_ page: Int) -> Int {
+        guard let insert else { return page }
+        if publication == nil || insert.articleID(on: page) != nil { return insert.originalPage(page) }
+        return original.project(page, from: self)
+    }
+
+    func fromOriginal(_ page: Int) -> Int {
+        guard let insert else { return page }
+        if publication == nil { return insert.shifted(page) }
+        return project(page, from: original)
+    }
+
+    private func project(_ page: Int, from old: Magazine) -> Int {
+        if page <= 2 { return page }
+        if page > (old.relatedLast ?? old.pages) { return max(1, pages - (old.pages - page)) }
+        let section = old.sections.filter { $0.value <= page }.max { $0.value < $1.value }
+        let start = section?.value ?? 1
+        let rows = old.paperPages ?? [:]
+        let anchor = rows.filter { $0.value >= start && $0.value <= page }
+            .max { a, b in a.value == b.value ? a.key > b.key : a.value < b.value }
+        if let anchor, let target = paperPages?[anchor.key] {
+            let next = (Array((paperPages ?? [:]).values) + sections.values).filter { $0 > target }.min() ?? (pages + 1)
+            return min(target + page - anchor.value, next - 1)
+        }
+        if let section, let target = sections[section.key] { return min(pages, target + page - start) }
+        return min(page, pages)
+    }
 
     func remap(_ page: Int, from old: Magazine) -> Int {
         if let id = old.insert?.articleID(on: page), let start = insert?.start(of: id) {
             return start + (page - 3) % 2
         }
         let source = old.originalPage(page)
-        return insert?.shifted(source) ?? source
+        return fromOriginal(source)
     }
 }

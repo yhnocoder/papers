@@ -180,8 +180,17 @@ final class FeatureDraft {
         FeatureProof(article: article, note: note, source: picture)
     }
 
+    var promoted: Set<String> {
+        Set(record.completed).subtracting(record.unread)
+    }
+
     func edition() -> Magazine? {
         guard ready else { return nil }
-        return FeaturedInsert(in: original, proofs: proofs).publish()
+        let insert = FeaturedInsert(in: original, proofs: proofs)
+        if let publication = original.publication {
+            do { return try publication.publishing(insert, removing: promoted) }
+            catch { NSLog("Featured layout failed: %@", String(describing: error)); return nil }
+        }
+        return insert.publish()
     }
 }

@@ -55,8 +55,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         do {
-            let issue = try Magazine.load()
-            let reader = Reader(issue, editions: try issue.library(), progress: progress, archive: archive)
+            let primary = try Magazine.load()
+            let editions = try primary.library()
+            let initial = editions.first { $0.date == progress.lastIssue } ?? primary
+            let issue = try initial.typeset()
+            let reader = Reader(issue, editions: [issue], progress: progress, archive: archive)
             let screen = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1512, height: 982)
             let size = CGSize(width: min(1600, screen.width - 32), height: min(1030, screen.height - 32))
             let frame = CGRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2,
@@ -114,6 +117,15 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.makeKeyAndOrderFront(nil)
             window.makeFirstResponder(reader)
             NSApp.activate(ignoringOtherApps: true)
+            Task { [weak reader] in
+                for other in editions where other.date != initial.date {
+                    guard reader != nil else { return }
+                    do {
+                        let book = try await Task.detached(priority: .utility) { try other.typeset() }.value
+                        reader?.addEdition(book)
+                    } catch { NSLog("Could not load %@: %@", other.date, String(describing: error)) }
+                }
+            }
         } catch {
             NSAlert(error: error).runModal()
             NSApp.terminate(nil)
@@ -199,7 +211,93 @@ func exportSpreads(to folder: URL) throws {
     print("Rendered \(issue.pages) pages")
 }
 
-if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--export-proof" {
+@MainActor
+func checkTypesetting(_ directory: URL) throws {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    for baseline in try Magazine.load().library() {
+        let start = Date()
+        let issue = try baseline.typeset()
+        guard issue.publication != nil else { continue }
+        let range = 1...issue.pages
+        precondition(issue.pages.isMultiple(of: 2))
+        let source = try JSONDecoder().decode(EditionSource.self, from: Data(contentsOf: asset(issue.resource("edition.json"))))
+        let ids = source.papers.filter { $0.tier != "out" }.map { $0.basic.id }
+        precondition(Set(ids) == Set(issue.paperPages?.keys.map { $0 } ?? []))
+        precondition(source.papers.filter { $0.tier == "interested" }.count == issue.articles.count - issue.featuredCount)
+        if baseline.pages > 0 {
+            precondition(issue.articles.map(\.id) == baseline.articles.map(\.id))
+            precondition(Set(issue.paperPages?.keys.map { $0 } ?? []) == Set(baseline.paperPages?.keys.map { $0 } ?? []))
+            precondition(issue.plates.values.flatMap { $0.map(\.file) }.sorted() == baseline.plates.values.flatMap { $0.map(\.file) }.sorted())
+        }
+        precondition(issue.links.values.joined().allSatisfy { range.contains($0.target) && SpreadGeometry.page.contains($0.frame) })
+        precondition(issue.articles.allSatisfy { article in
+            guard let id = article.id else { return false }
+            return issue.paperPages?[id] == article.page && range.contains(article.page)
+        })
+        print(issue.date, issue.pages, issue.sections, issue.articles.count, "articles", issue.links.values.joined().count, "links", Date().timeIntervalSince(start))
+        if let candidate = issue.articles.first(where: { $0.note != nil && $0.figure != nil }),
+           let id = candidate.id {
+            let began = Date()
+            var record = FeatureRecord()
+            record.candidates = [id]
+            record.confirm()
+            record.complete(id)
+            let draft = FeatureDraft(issue, record: record)
+            guard let preview = draft.edition() else { throw CocoaError(.fileReadCorruptFile) }
+            precondition(preview.articles.contains { $0.id == id && $0.note != nil })
+            draft.markRead()
+            guard let printed = draft.edition() else { throw CocoaError(.fileReadCorruptFile) }
+            precondition(printed.articles.filter { $0.id == id }.count == 1)
+            precondition(printed.paperPages?[id] == 3 && printed.articles.first?.id == id)
+            precondition(printed.plates[3]?.first?.file == candidate.figure)
+            precondition(printed.links.values.joined().allSatisfy { (1...printed.pages).contains($0.target) })
+            for page in range { precondition((1...printed.pages).contains(printed.remap(page, from: issue))) }
+            for page in 1...printed.pages {
+                precondition(range.contains(issue.remap(page, from: printed)))
+                let ctx = CGContext.canvas(SpreadGeometry.page.size, scale: 0.25)
+                try PrintedPages(printed).draw(page, in: ctx)
+            }
+            precondition(FeatureDraft(issue, record: draft.record).edition()?.articles.map(\.id) == printed.articles.map(\.id))
+            print("Verified Featured promotion and restoration", id, Date().timeIntervalSince(began))
+        }
+        if let records = try? Data(contentsOf: directory.appending(path: "Featured.json")),
+           let record = try JSONDecoder().decode([String: FeatureRecord].self, from: records)[issue.date],
+           let bound = FeatureDraft(issue, record: record).edition() {
+            let boundPages = PrintedPages(bound)
+            for page in 1...bound.pages {
+                try autoreleasepool {
+                    let ctx = CGContext.canvas(SpreadGeometry.page.size, scale: 0.6)
+                    ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+                    ctx.fill(SpreadGeometry.page)
+                    try boundPages.draw(page, in: ctx)
+                    if page == 1, let picture = ctx.makeImage() {
+                        try NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:])?
+                            .write(to: directory.appending(path: "contents-\(issue.date).png"))
+                    }
+                }
+            }
+        }
+        let pages = PrintedPages(issue)
+        for page in range {
+            try autoreleasepool {
+                let context = CGContext.canvas(SpreadGeometry.page.size, scale: 0.8)
+                context.setFillColor(CGColor(srgbRed: 0.965, green: 0.95, blue: 0.91, alpha: 1))
+                context.fill(SpreadGeometry.page)
+                try pages.draw(page, in: context)
+                guard let image = context.makeImage(),
+                      let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                try data.write(to: directory.appending(path: "\(issue.date)-\(page).png"))
+            }
+        }
+    }
+}
+
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--check-typesetting" {
+    _ = NSApplication.shared
+    try checkTypesetting(URL(filePath: CommandLine.arguments[2]))
+} else if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--export-proof" {
     _ = NSApplication.shared
     try ProofComparison(issue: Magazine.load()).export(to: URL(filePath: CommandLine.arguments[2]))
 } else if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--export" {

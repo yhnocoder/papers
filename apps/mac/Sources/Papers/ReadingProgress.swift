@@ -27,7 +27,7 @@ private struct ReadingMark: Codable, Equatable {
             return start + (featuredSide == 1 ? 1 : 0)
         }
         let source = resolveOriginal(in: book.original)
-        return book.insert?.shifted(source) ?? source
+        return book.fromOriginal(source)
     }
 
     private func resolveOriginal(in issue: Magazine) -> Int {
@@ -56,6 +56,10 @@ final class ReadingProgress {
         self.file = file
         state = (try? JSONDecoder().decode(State.self, from: Data(contentsOf: file))) ?? State()
     }
+
+    var lastIssue: String? { state.lastIssue }
+
+    func page(in issue: Magazine) -> Int? { state.marks[issue.date]?.resolve(in: issue) }
 
     func restore(primary: Magazine, editions: [Magazine]) -> ReadingPath {
         var positions = [String: Int]()

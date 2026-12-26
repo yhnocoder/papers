@@ -35,14 +35,16 @@ fragment float shadowFragment(constant float &opacity [[buffer(0)]]) {
 
 fragment float4 turnFragment(Projected in [[stage_in]], bool front [[front_facing]],
                              texture2d<float> recto [[texture(0)]], texture2d<float> verso [[texture(1)]],
-                             texture2d<float> shade [[texture(2)]], constant float4 &params [[buffer(0)]]) {
+                             texture2d<float> shade [[texture(2)]], constant float4 &params [[buffer(0)]],
+                             constant float4 &sampleRect [[buffer(1)]], constant float &leftInset [[buffer(2)]]) {
     constexpr sampler paper(filter::linear, mip_filter::linear, address::clamp_to_edge);
     constexpr sampler light(filter::linear, mip_filter::linear, address::clamp_to_zero);
-    float2 reverse = float2(1.0 - in.uv.x, in.uv.y);
-    float4 base = front ? recto.sample(paper, in.uv) : verso.sample(paper, reverse);
+    float2 direct = in.uv * sampleRect.xy + sampleRect.zw;
+    float2 reverse = float2(1.0 - in.uv.x, in.uv.y) * sampleRect.xy + float2(leftInset, sampleRect.w);
+    float4 base = front ? recto.sample(paper, direct) : verso.sample(paper, reverse);
     if (base.a < 0.02) discard_fragment();
     if (params.w >= 0) {
-        float4 other = front ? verso.sample(paper, reverse, level(2.0)) : recto.sample(paper, in.uv, level(2.0));
+        float4 other = front ? verso.sample(paper, reverse, level(2.0)) : recto.sample(paper, direct, level(2.0));
         base.rgb *= 1.0 - 0.045 * max(0.0, 1.0 - dot(other.rgb, float3(0.2126, 0.7152, 0.0722)) / 0.85);
     }
     if (params.w <= 0) {

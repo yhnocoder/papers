@@ -3,7 +3,7 @@ import CodeUI
 import MarkdownCore
 import MarkdownUI
 
-private struct ProofResources: MarkdownResources {
+private struct ArticleResources: MarkdownResources {
     let math: (any MathTypesetter)?
     let mathPreamble = ""
     func imageSize(_ src: String) -> CGSize? { nil }
@@ -11,29 +11,19 @@ private struct ProofResources: MarkdownResources {
     func highlight(lines: [String], language: String) -> [[CodeRun]]? { nil }
 }
 
-private struct ProofEdition: Decodable {
-    struct Paper: Decodable {
-        struct Basic: Decodable {
-            let id, title, authors: String
-            let version: Int
-        }
-        struct Section: Decodable {
-            struct Note: Decodable {
-                let title, body: String
-            }
-            let note: Note
-        }
-        let basic: Basic
-        let interested, featured: Section?
-    }
-    let papers: [Paper]
-}
-
-final class TypesetPages: PageContent {
+final class TypesetPages: NativePublication, @unchecked Sendable {
+    private let source: EditionSource
+    private var book: Magazine
+    private var labels = [Int: String]()
+    private var matter = [Int: Sheet]()
+    private var destinations = [Destination]()
+    private let fullIssue: Bool
+    private let roman: CTFontDescriptor
     private typealias Text = OverviewLayout.Text
     private struct Figure {
         let at: Int
         let file: String
+        let description: String
         let size: CGSize
         let caption: MarkdownFragment
         var height: CGFloat { size.height + 28 + caption.usedHeight + 14 }
@@ -50,20 +40,52 @@ final class TypesetPages: PageContent {
         var bottom: CGFloat { y + body.usedHeight }
     }
     private let headline: CTFontDescriptor
+    private let indexFont: NSFont
     private let italic: CTFontDescriptor
     private let bylineFont: NSFont
     private let folioFont: NSFont
     private let figureFont: NSFont
     private let web: PrintedPages
-    private let resources: ProofResources
+    private let resources: ArticleResources
     private var pages = [Int: [Portion]]()
+    private struct Prepared {
+        let flow: MarkdownFlow
+        let figures: [Figure]
+        let terms: [Range<Int>]
+        let body: [String]
+    }
+    private var prepared = [String: Prepared]()
     private var theme = MarkdownTheme.sample(dark: false)
     private var captionTheme: MarkdownTheme
     private(set) var spreads = [Int]()
 
-    init(_ issue: Magazine) throws {
+    private init(copying base: TypesetPages, insert: FeaturedInsert, removing: Set<String>) throws {
+        source = base.source
+        book = base.book
+        fullIssue = true
+        headline = base.headline
+        indexFont = base.indexFont
+        roman = base.roman
+        italic = base.italic
+        bylineFont = base.bylineFont
+        folioFont = base.folioFont
+        figureFont = base.figureFont
+        web = base.web
+        resources = base.resources
+        prepared = base.prepared
+        theme = base.theme
+        captionTheme = base.captionTheme
+        try assemble(insert: insert, removing: removing)
+    }
+
+    init(_ issue: Magazine, complete: Bool = false) throws {
+        let url = asset(issue.resource("edition.json"))
+        source = try JSONDecoder().decode(EditionSource.self, from: Data(contentsOf: url))
+        guard source.date == issue.date else { throw CocoaError(.fileReadCorruptFile) }
+        book = issue
+        fullIssue = complete
         web = PrintedPages(issue)
-        resources = ProofResources(math: try MarkdownAssets.engines())
+        resources = ArticleResources(math: try MarkdownAssets.engines())
         let fonts = try FileManager.default.contentsOfDirectory(at: asset("Serif"), includingPropertiesForKeys: nil)
         var weights = [Double: [URL]]()
         for weight in [400, 700, 900] {
@@ -82,9 +104,9 @@ final class TypesetPages: PageContent {
         func cascade(_ primary: CTFontDescriptor, _ others: [CTFontDescriptor]) -> CTFontDescriptor {
             CTFontDescriptorCreateCopyWithAttributes(primary, [kCTFontCascadeListAttribute: others] as CFDictionary)
         }
-        let black = (weights[900] ?? []).flatMap(faces)
-        let latin = try face(faces(asset("Serif/noto-serif-sc-latin-900-normal.woff2")), "Black")
-        headline = cascade(latin, black)
+        let bold = try face(faces(asset("Serif/noto-serif-sc-latin-700-normal.woff2")), "Bold")
+        headline = cascade(bold, (weights[700] ?? []).flatMap(faces))
+        indexFont = CTFontCreateWithFontDescriptor(headline, 13.5, nil)
         italic = try face(faces(asset("NewsreaderItalic.woff2")), "Italic")
         let sans = try FileManager.default.contentsOfDirectory(at: asset("Sans"), includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "woff2" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
@@ -99,6 +121,7 @@ final class TypesetPages: PageContent {
         figureFont = CTFontCreateWithFontDescriptor(try sansDescriptor("Medium"), 12, nil)
         let roman = asset("Newsreader.woff2")
         let reader = try face(faces(roman), "Regular")
+        self.roman = reader
         let family = CTFontCopyFamilyName(CTFontCreateWithFontDescriptor(reader, 14.5, nil)) as String
         MarkdownFonts.register([roman, asset("NewsreaderItalic.woff2")])
         MarkdownFonts.addChunkedFamily("Noto Serif SC", weights: weights)
@@ -125,11 +148,14 @@ final class TypesetPages: PageContent {
         captionTheme.typography.paragraphs.body.firstLineIndentEms = 38 / 13.5
         captionTheme.typography.metrics.lineHeight = 1.65
         captionTheme.palette.colors.ink = MDColor(hex: "#6f685c")
-        let edition = try JSONDecoder().decode(ProofEdition.self, from: Data(contentsOf: asset("edition-2026-12-10.json")))
+        if complete {
+            try assemble(insert: nil, removing: [])
+            return
+        }
         for (first, ids) in [(3, ["2612.16829"]), (19, ["2612.16206", "2612.16393", "2612.16518"])] {
             var page = first
             for id in ids {
-                guard let paper = edition.papers.first(where: { $0.basic.id == id }),
+                guard let paper = source.papers.first(where: { $0.basic.id == id }),
                       let note = (paper.featured ?? paper.interested)?.note else { throw CocoaError(.fileReadCorruptFile) }
                 let category = issue.articles.first { $0.id == id }?.note?.category ?? "模型 · Agent"
                 try compose(paper.basic, note, category: category, featured: first == 3, page: &page)
@@ -138,19 +164,23 @@ final class TypesetPages: PageContent {
         }
     }
 
-    private func compose(_ basic: ProofEdition.Paper.Basic, _ note: ProofEdition.Paper.Section.Note,
-                         category: String, featured: Bool, page: inout Int) throws {
+    private func prepare(_ note: EditionSource.Paper.Section.Note) throws -> Prepared {
         let source = note.body
         var text = [String]()
         var figures = [Figure]()
         for block in MarkdownDocument(source).blocks {
             if block.inlines.count == 1, case .atom(.image(let img)) = block.inlines.first?.kind {
-                let picture = try web.bitmap(img.src)
-                let width = min(604, CGFloat(picture.width))
-                let size = CGSize(width: width, height: width * CGFloat(picture.height) / CGFloat(picture.width))
+                let url = asset(book.resource(img.src))
+                guard img.src == url.lastPathComponent, let file = CGImageSourceCreateWithURL(url as CFURL, nil),
+                      let properties = CGImageSourceCopyPropertiesAtIndex(file, 0, nil) as? [CFString: Any],
+                      let w = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+                      let h = properties[kCGImagePropertyPixelHeight] as? CGFloat, w > 0, h > 0
+                else { throw CocoaError(.fileReadCorruptFile) }
+                let scale = min(1, 604 / w, 480 / h)
+                let size = CGSize(width: w * scale, height: h * scale)
                 let caption = MarkdownFlow(MarkdownDocument(img.alt), typography: captionTheme.typography, resources: resources)
                     .fill(MarkdownRegion(width: 628, height: .infinity))
-                figures.append(Figure(at: text.count, file: img.src, size: size, caption: caption))
+                figures.append(Figure(at: text.count, file: img.src, description: img.alt, size: size, caption: caption))
             } else {
                 text.append((source as NSString).substring(with: NSRange(block.range)))
             }
@@ -169,6 +199,16 @@ final class TypesetPages: PageContent {
             removed += match.range.length - label.length
         }
         let flow = MarkdownFlow(MarkdownDocument(bodyText as String), typography: theme.typography, resources: resources)
+        return Prepared(flow: flow, figures: figures, terms: terms,
+                        body: flow.document.blocks.map { $0.plainText() })
+    }
+
+    private func compose(_ basic: EditionSource.Paper.Basic, _ note: EditionSource.Paper.Section.Note,
+                         category: String, featured: Bool, page: inout Int) throws {
+        try Task.checkCancellation()
+        let article = try prepared[basic.id] ?? prepare(note)
+        prepared[basic.id] = article
+        let (flow, figures, terms) = (article.flow, article.figures, article.terms)
         func columns(_ h: CGFloat) -> MarkdownRegion {
             var region = MarkdownRegion(width: 628, height: h, columns: 2, gap: 31)
             if featured { region.balance = .never }
@@ -220,6 +260,26 @@ final class TypesetPages: PageContent {
             if body.isEmpty && figure != nil { figure = nil; body = trial(nil) }
             if body.isEmpty && tail != nil { page += 1; continue }
             guard !body.isEmpty, body.end != cursor else { throw CocoaError(.fileReadCorruptFile) }
+            if fullIssue {
+                let left: CGFloat = page.isMultiple(of: 2) ? 64 : 36
+                labels[page] = featured ? "Featured" : "Interested"
+                if let title = header.first {
+                    let heading = title.rect.offsetBy(dx: left, dy: 0)
+                    let metadata = Magazine.Note(heading: heading, english: basic.title,
+                        authors: header[2].string.string, category: category,
+                        body: article.body)
+                    let summary = self.source.papers.first { $0.basic.id == basic.id }?.out.summary ?? ""
+                    book.articles.append(Magazine.Article(id: basic.id, title: note.title, page: page,
+                        summary: summary, figure: figures.first?.file, note: featured ? nil : metadata))
+                    book.paperPages?[basic.id] = page
+                }
+                if let figure {
+                    let frame = CGRect(x: left + 314 - figure.size.width / 2, y: y + 10,
+                                       width: figure.size.width, height: figure.size.height)
+                    book.plates[page, default: []].append(Magazine.Plate(file: figure.file, frame: frame,
+                        label: "图 \(nextFigure + 1)", caption: MarkdownDocument(figure.description).blocks.map { $0.plainText() }.joined()))
+                }
+            }
             if figure != nil { nextFigure += 1 }
             pages[page, default: []].append(Portion(header: header, rules: rules, figure: figure, number: nextFigure, top: y,
                                                   body: body, terms: terms.flatMap { body.selectionRects($0).map(\.rect) }))
@@ -232,7 +292,18 @@ final class TypesetPages: PageContent {
     }
 
     func draw(_ page: Int, in ctx: CGContext) throws {
-        guard let portions = pages[page] else {
+        if let insert = book.insert, insert.articleID(on: page) != nil {
+            try insert.draw(page, in: ctx) { _ in throw CocoaError(.fileReadCorruptFile) }
+            for plate in book.plates[page] ?? [] {
+                ctx.saveGState()
+                ctx.setBlendMode(.multiply)
+                ctx.paint(try web.bitmap(plate.file), at: plate.frame)
+                ctx.restoreGState()
+            }
+            return
+        }
+        let portions = pages[page] ?? []
+        if !fullIssue && portions.isEmpty {
             if !spreads.contains((page - 1) / 2 * 2 + 1) { try web.draw(page, in: ctx) }
             return
         }
@@ -242,7 +313,7 @@ final class TypesetPages: PageContent {
         defer { ctx.restoreGState(); NSGraphicsContext.restoreGraphicsState() }
         let left = !page.isMultiple(of: 2)
         ctx.translateBy(x: left ? 36 : 64, y: 0)
-        let section = page < 19 ? "Featured" : "Interested"
+        let section = labels[page] ?? (fullIssue ? "" : page < 19 ? "Featured" : "Interested")
         for (label, alignment) in [(String(page), left ? NSTextAlignment.left : .right), (section, left ? .right : .left)] {
             Text(label, font: folioFont, color: .paperMuted, x: 0, y: 28, width: 628, kern: 0.88, alignment: alignment).draw()
         }
@@ -257,6 +328,14 @@ final class TypesetPages: PageContent {
             ctx.restoreGState()
         }
         line(50)
+        if let sheet = matter[page] {
+            ctx.setFillColor(NSColor.paperLine.cgColor)
+            for rect in sheet.lines { ctx.fill(rect) }
+            for text in sheet.text { text.draw() }
+            for piece in sheet.fragments { draw(piece.fragment, at: piece.x, piece.y, piece.palette) }
+            ctx.setFillColor(NSColor.paperAccent.cgColor)
+            for rect in sheet.underlines { ctx.fill(rect) }
+        }
         for part in portions {
             part.header.forEach { $0.draw() }
             ctx.setFillColor(NSColor.paperLine.cgColor)
@@ -292,5 +371,309 @@ final class TypesetPages: PageContent {
             ctx.strokePath()
             ctx.restoreGState()
         }
+    }
+}
+
+extension Magazine {
+    func typeset() throws -> Magazine {
+        guard FileManager.default.fileExists(atPath: asset(resource("edition.json")).path) else { return self }
+        return try TypesetPages(self, complete: true).published()
+    }
+}
+
+extension TypesetPages {
+    fileprivate func published() -> Magazine {
+        var result = book
+        result.publication = self
+        return result
+    }
+
+    func publishing(_ insert: FeaturedInsert, removing: Set<String>) throws -> Magazine {
+        try TypesetPages(copying: self, insert: insert, removing: removing).published()
+    }
+
+    private struct Sheet {
+        struct Piece {
+            let fragment: MarkdownFragment
+            let palette: MarkdownPalette
+            let x: CGFloat
+            let y: CGFloat
+        }
+        var text = [Text]()
+        var lines = [CGRect]()
+        var fragments = [Piece]()
+        var underlines = [CGRect]()
+    }
+
+    private struct Destination {
+        let page: Int
+        let frame: CGRect
+        let paper: String
+        var number: Bool = false
+    }
+
+    private func link(_ page: Int, _ frame: CGRect, to target: Int) {
+        let x: CGFloat = page.isMultiple(of: 2) ? 64 : 36
+        book.links[page, default: []].append(.init(frame: frame.offsetBy(dx: x, dy: 0), target: target))
+    }
+
+    private func assemble(insert: FeaturedInsert?, removing: Set<String>) throws {
+        let featured = source.papers.filter { $0.tier == "featured" }
+        let notes = source.papers.filter { $0.tier == "interested" && !removing.contains($0.basic.id) }
+        let related = source.papers.filter { $0.tier == "related" }
+        book.insert = insert
+        book.sections = ["Briefing": 1]
+        book.articles = []
+        book.plates = [:]
+        book.links = [:]
+        book.paperPages = [:]
+        book.featuredCount = featured.count + (insert?.proofs.count ?? 0)
+        if let insert {
+            for (i, proof) in insert.proofs.enumerated() {
+                let article = proof.article
+                let page = 3 + 2 * i
+                book.articles.append(.init(id: article.id, title: article.title, page: page, summary: article.summary,
+                                           figure: article.figure, note: nil))
+                if let id = article.id { book.paperPages?[id] = page }
+                if let plate = proof.plate { book.plates[page] = [plate] }
+            }
+        }
+        var page = 2
+        try guide("featured", title: "今日导读", page: &page)
+        if book.featuredCount > 0 { book.sections["Featured"] = 3 }
+        page += insert?.count ?? 0
+        for paper in featured {
+            page += 1
+            try story(paper, featured: true, page: &page)
+        }
+        if !notes.isEmpty {
+            page += 1
+            opener("Interested", list: notes, page: page)
+            page += 1
+            try guide("interested", title: "Interested 导读", page: &page)
+            page += 1
+            try index(notes, page: &page)
+            page += 1
+            for paper in notes { try story(paper, featured: false, page: &page) }
+        }
+        if !related.isEmpty {
+            page += 1
+            opener("Related", list: related, page: page)
+            page += 1
+            try guide("related", title: "Related 导读", page: &page)
+            page += 1
+            try digest(related, page: &page)
+        }
+        book.relatedLast = page
+        contents(1, notes: notes, related: related, summary: false)
+        if page.isMultiple(of: 2) {
+            page += 1
+            contents(page, notes: notes, related: related, summary: true)
+        }
+        book.pages = page + 1
+        matter[book.pages, default: Sheet()].text.append(Text("本期完", font: bylineFont, color: .paperMuted,
+                                                              x: 0, y: 866, kern: 2))
+        for item in destinations {
+            guard let target = book.paperPages?[item.paper] else { continue }
+            link(item.page, item.frame, to: target)
+            if item.number {
+                matter[item.page, default: Sheet()].text.append(Text(String(target), font: folioFont, color: .paperMuted,
+                    x: item.frame.maxX - 28, y: item.frame.minY + 10, width: 28, alignment: .right))
+            } else {
+                matter[item.page, default: Sheet()].underlines.append(CGRect(x: item.frame.minX,
+                    y: item.frame.maxY - 2, width: item.frame.width, height: 0.8))
+            }
+        }
+    }
+
+    private func story(_ paper: EditionSource.Paper, featured: Bool, page: inout Int) throws {
+        guard let note = (paper.featured ?? paper.interested)?.note else { throw CocoaError(.fileReadCorruptFile) }
+        try compose(paper.basic, note, category: paper.basic.categories.joined(separator: " · "), featured: featured, page: &page)
+    }
+
+    private var day: String {
+        let parts = source.date.split(separator: "-").compactMap { Int($0) }
+        return parts.count == 3 ? "\(parts[1]) 月 \(parts[2]) 日" : source.date
+    }
+
+    private func opener(_ title: String, list: [EditionSource.Paper], page: Int) {
+        book.sections[title] = page
+        labels[page] = title
+        var sheet = Sheet()
+        let light = (CTFontManagerCreateFontDescriptorsFromURL(asset("Newsreader.woff2") as CFURL) as? [CTFontDescriptor])?
+            .first { CTFontDescriptorCopyAttribute($0, kCTFontStyleNameAttribute) as? String == "Light" }
+        sheet.text.append(Text(title, font: CTFontCreateWithFontDescriptor(light ?? roman, 112, nil),
+            color: .paperInk, x: -5, y: 286, kern: -3.9))
+        sheet.lines.append(CGRect(x: 0, y: 410, width: 628, height: 2))
+        sheet.text.append(Text(day, font: bylineFont, color: .paperMuted, x: 0, y: 423, kern: 0.9))
+        sheet.text.append(Text("\(list.count) 篇", font: figureFont, color: .paperAccent,
+                               x: 0, y: 423, width: 628, alignment: .right))
+        let counts = Dictionary(grouping: list.flatMap { $0.basic.categories }, by: { $0 }).mapValues(\.count)
+            .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+        for (i, row) in counts.enumerated() {
+            let x = CGFloat(i % 2) * 329.5
+            let y = 894 - CGFloat((counts.count + 1) / 2 - i / 2) * 35
+            sheet.lines.append(CGRect(x: x, y: y, width: 298.5, height: 1))
+            sheet.text.append(Text(row.key, font: bylineFont, color: .paperInk, x: x, y: y + 8))
+            sheet.text.append(Text(String(row.value), font: bylineFont, color: .paperMuted,
+                                   x: x, y: y + 8, width: 298, alignment: .right))
+        }
+        matter[page] = sheet
+    }
+
+    private func startSheet(_ page: Int, section: String, title: String) {
+        labels[page] = section
+        var sheet = Sheet()
+        sheet.text.append(Text(title, font: figureFont, color: .paperMuted, x: 0, y: 63, kern: 1.2))
+        sheet.lines.append(CGRect(x: 313.5, y: 94, width: 1, height: 800))
+        matter[page] = sheet
+    }
+
+    private func guide(_ key: String, title: String, page: inout Int) throws {
+        let section = key.capitalized
+        let raw = source.guides[key] ?? nil
+        guard let raw, !raw.isEmpty else { labels[page] = section; return }
+        let pattern = try NSRegularExpression(pattern: #"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]"#)
+        var refs = [(String, Range<Int>)]()
+        var body = ""
+        let ns = raw as NSString
+        var offset = 0
+        for match in pattern.matches(in: raw, range: NSRange(location: 0, length: ns.length)) {
+            body += ns.substring(with: NSRange(location: offset, length: match.range.location - offset))
+            let id = ns.substring(with: match.range(at: 1))
+            let label = match.range(at: 2).location == NSNotFound ? source.terms[id]?.term ?? id : ns.substring(with: match.range(at: 2))
+            let start = body.utf16.count
+            body += label
+            if id.hasPrefix("@") { refs.append((String(id.dropFirst()), start..<body.utf16.count)) }
+            offset = NSMaxRange(match.range)
+        }
+        body += ns.substring(from: offset)
+        let flow = MarkdownFlow(MarkdownDocument(body), typography: theme.typography, resources: resources)
+        var cursor = MarkdownPosition.start
+        while true {
+            startSheet(page, section: section, title: title)
+            let fragment = flow.fill(MarkdownRegion(width: 628, height: 800, columns: 2, gap: 31), from: cursor)
+            guard !fragment.isEmpty, fragment.end != cursor else { throw CocoaError(.fileReadCorruptFile) }
+            matter[page]?.lines[0].size.height = fragment.usedHeight
+            matter[page]?.fragments.append(.init(fragment: fragment, palette: theme.palette, x: 0, y: 94))
+            for (id, range) in refs {
+                for selection in fragment.selectionRects(range) {
+                    destinations.append(.init(page: page, frame: selection.rect.offsetBy(dx: 0, dy: 94), paper: id))
+                }
+            }
+            if fragment.isFinished { break }
+            page += 1
+            cursor = fragment.end
+        }
+    }
+
+    private func index(_ list: [EditionSource.Paper], page: inout Int) throws {
+        let title = "本版 \(list.count) 篇"
+        startSheet(page, section: "Interested", title: title)
+        var x: CGFloat = 0
+        var y: CGFloat = 94
+        for paper in list {
+            guard let note = paper.interested?.note else { throw CocoaError(.fileReadCorruptFile) }
+            func label() -> Text {
+                Text(note.title, font: indexFont, color: .paperInk, x: x, y: y + 7, width: 269, lineHeight: 20.25)
+            }
+            var row = label()
+            if row.rect.maxY + 8 > 894 {
+                if x > 0 { page += 1; startSheet(page, section: "Interested", title: title); x = 0 }
+                else { x = 329.5 }
+                y = 94
+                row = label()
+            }
+            let rect = CGRect(x: x, y: y, width: 298.5, height: row.rect.height + 15)
+            matter[page]?.text.append(row)
+            matter[page]?.lines.append(CGRect(x: x, y: y, width: rect.width, height: 1))
+            destinations.append(.init(page: page, frame: rect, paper: paper.basic.id, number: true))
+            y = rect.maxY
+        }
+    }
+
+    private func digest(_ list: [EditionSource.Paper], page: inout Int) throws {
+        let title = "Related · \(list.count) 篇"
+        startSheet(page, section: "Related", title: title)
+        var x: CGFloat = 0
+        var y: CGFloat = 94
+        var style = captionTheme.typography
+        style.paragraphs.body.firstLineIndentEms = 0
+        style.metrics.bodySize = 12
+        style.metrics.lineHeight = 1.56
+        for paper in list {
+            let basic = paper.basic
+            let summary = paper.related?.summary ?? paper.out.summary
+            let flow = MarkdownFlow(MarkdownDocument(summary), typography: style, resources: resources)
+            let body = flow.fill(MarkdownRegion(width: 298.5, height: .infinity))
+            let font = CTFontCreateWithFontDescriptor(italic, 13, nil)
+            func heading() -> Text {
+                Text(basic.title, font: font, color: .paperInk, x: x, y: y + 8, width: 298.5, lineHeight: 16.9)
+            }
+            var head = heading()
+            if head.rect.maxY + body.usedHeight + 30 > 894 {
+                if x > 0 { page += 1; startSheet(page, section: "Related", title: title); x = 0 }
+                else { x = 329.5 }
+                y = 94
+                head = heading()
+            }
+            guard head.rect.maxY + body.usedHeight + 30 <= 894 else { throw CocoaError(.fileReadCorruptFile) }
+            book.paperPages?[basic.id] = page
+            matter[page]?.lines.append(CGRect(x: x, y: y, width: 298.5, height: 1))
+            matter[page]?.text.append(head)
+            matter[page]?.fragments.append(.init(fragment: body, palette: theme.palette, x: x, y: head.rect.maxY + 3))
+            y = head.rect.maxY + 6 + body.usedHeight
+            matter[page]?.text.append(Text(basic.categories.joined(separator: " · "), font: folioFont,
+                                           color: .paperMuted, x: x, y: y, width: 178))
+            matter[page]?.text.append(Text("\(basic.id)v\(basic.version)    en", font: folioFont, color: .paperInk,
+                                           x: x, y: y, width: 298.5, alignment: .right))
+            y += 24
+        }
+    }
+
+    private func contents(_ page: Int, notes: [EditionSource.Paper], related: [EditionSource.Paper], summary: Bool) {
+        labels[page] = summary ? "本期" : "arXiv Daily · \(day)"
+        var sheet = Sheet()
+        sheet.text.append(Text(summary ? "本 期" : "目 录", font: figureFont, color: .paperMuted, x: 0, y: 63, kern: 1.2))
+        var y: CGFloat = 94
+        if summary {
+            let total = Text(String(source.papers.count), font: CTFontCreateWithFontDescriptor(roman, 74, nil),
+                             color: .paperInk, x: 0, y: 108)
+            sheet.text.append(total)
+            sheet.text.append(Text("篇新论文", font: bylineFont, color: .paperMuted, x: total.rect.maxX + 12, y: 161))
+            y = 207
+        }
+        func row(_ label: String, _ value: String, _ target: Int?, english: Bool = false) {
+            let font = CTFontCreateWithFontDescriptor(english ? italic : headline, 17, nil)
+            let text = Text(value, font: font, color: .paperInk, x: 90, y: y + 12, width: 500, lineHeight: 24.65)
+            sheet.lines.append(CGRect(x: 0, y: y, width: 628, height: 1))
+            sheet.text.append(Text(label, font: folioFont, color: label == "Featured" ? .paperAccent : .paperMuted,
+                                   x: 0, y: y + 17))
+            sheet.text.append(text)
+            sheet.text.append(Text(target.map(String.init) ?? "↗", font: folioFont, color: .paperMuted,
+                                   x: 590, y: y + 17, width: 38, alignment: .right))
+            if let target { link(page, CGRect(x: 0, y: y, width: 628, height: text.rect.height + 24), to: target) }
+            y += text.rect.height + 24
+        }
+        if summary, let first = book.sections["Featured"] {
+            row("Featured", "\(book.featuredCount) 篇", first)
+        } else {
+            for (i, article) in book.articles.prefix(book.featuredCount).enumerated() {
+                if y > 465 && i + 1 < book.featuredCount {
+                    row("Featured", "另有 \(book.featuredCount - i) 篇精选", article.page)
+                    break
+                }
+                row("Featured", article.title, article.page)
+            }
+        }
+        if let first = notes.first?.interested?.note {
+            row("Interested", (summary ? "" : first.title + " 等 ") + "\(notes.count) 篇", book.sections["Interested"])
+        }
+        if let first = related.first {
+            row("Related", (summary ? "" : first.basic.title + " 等 ") + "\(related.count) 篇", book.sections["Related"], english: !summary)
+        }
+        if !book.dropped.isEmpty { row("Dropped", "\(book.dropped.count) 篇", nil) }
+        sheet.lines.append(CGRect(x: 0, y: y, width: 628, height: 1))
+        matter[page] = sheet
     }
 }

@@ -168,7 +168,14 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         backdrop = result.backdrop
         scene = result.image
         displayed = frame
-        if turns.settling { turns.stop() }
+        needsDisplay = true
+        if turns.settling {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            displayIfNeeded()
+            turns.stop()
+            CATransaction.commit()
+        }
         if frame.page == turns.concealedSpread?.lowerBound {
             turns.uncover()
             if let exposure = result.exposure {
@@ -180,7 +187,6 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         if revealingPage && frame.page == page { hideOverview() }
         if !inLiveResize { turns.warm(page) }
         features.sync()
-        needsDisplay = true
         window?.invalidateCursorRects(for: self)
     }
 
@@ -220,6 +226,15 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     func readFeatures(_ id: String?) {
         guard editingAvailable, let start = issue.sections["Featured"] else { return }
         navigate(.jump(id.flatMap { issue.insert?.start(of: $0) } ?? start))
+    }
+
+    func addEdition(_ book: Magazine) {
+        guard !editions.contains(where: { $0.date == book.date }) else { return }
+        let edition = archive?.restoring([book]).first ?? book
+        editions.append(edition)
+        editions.sort { $0.date > $1.date }
+        if let saved = progress.page(in: edition) { path.remember(saved, for: edition.date) }
+        features.resume([edition])
     }
 
     func bindFeatures(_ edition: Magazine) {

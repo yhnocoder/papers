@@ -43,6 +43,10 @@ struct ReadingPath {
         focus = page
     }
 
+    mutating func remember(_ page: Int, for date: String) {
+        if positions[date] == nil { positions[date] = page }
+    }
+
     mutating func replaceIssue(_ updated: Magazine, replacing previous: Magazine? = nil) {
         history = history.map { entry in
             guard entry.issue.date == updated.date else { return entry }

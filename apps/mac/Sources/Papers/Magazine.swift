@@ -53,6 +53,7 @@ struct Magazine: Decodable, Sendable {
 
     private var directory: String?
     var insert: FeaturedInsert?
+    var publication: (any NativePublication)?
 
     private enum CodingKeys: String, CodingKey {
         case date, pages, paperPages, sections, articles, featuredCount, relatedCount, relatedLast
@@ -60,7 +61,16 @@ struct Magazine: Decodable, Sendable {
     }
 
     static func load(from folder: String = "Pages") throws -> Self {
-        let data = try Data(contentsOf: asset(folder + "/issue.json"))
+        let url = asset(folder + "/issue.json")
+        if folder != "Pages", FileManager.default.fileExists(atPath: asset(folder + "/edition.json").path) {
+            let raw = try Data(contentsOf: asset(folder + "/edition.json"))
+            let source = try JSONDecoder().decode(EditionSource.self, from: raw)
+            return Magazine(date: source.date, pages: 0, sections: [:], articles: [], featuredCount: 0,
+                relatedCount: source.papers.filter { $0.tier == "related" }.count, plates: [:], links: [:], references: nil,
+                dropped: source.papers.filter { $0.tier == "out" }.map { Paper(id: $0.basic.id, title: $0.basic.title) },
+                directory: folder)
+        }
+        let data = try Data(contentsOf: url)
         var issue = try JSONDecoder().decode(Self.self, from: data)
         issue.directory = folder
         return issue
@@ -75,7 +85,9 @@ struct Magazine: Decodable, Sendable {
         var issues = [self]
         for folder in folders ?? [] where folder != date && !folder.hasPrefix(".") {
             let path = "Issues/" + folder
-            guard FileManager.default.fileExists(atPath: asset(path + "/issue.json").path) else { continue }
+            guard ["issue.json", "edition.json"].contains(where: {
+                FileManager.default.fileExists(atPath: asset(path + "/" + $0).path)
+            }) else { continue }
             let other = try Magazine.load(from: path)
             guard other.date == folder else { throw CocoaError(.fileReadCorruptFile) }
             issues.append(other)
@@ -200,6 +212,10 @@ extension CGContext {
     }
 }
 
+protocol NativePublication: PageContent, Sendable {
+    func publishing(_ insert: FeaturedInsert, removing: Set<String>) throws -> Magazine
+}
+
 protocol PageContent {
     func draw(_ page: Int, in context: CGContext) throws
 }
@@ -221,6 +237,10 @@ final class PrintedPages: PageContent {
     }
 
     func draw(_ page: Int, in context: CGContext) throws {
+        if let publication = issue.publication {
+            try publication.draw(page, in: context)
+            return
+        }
         if let insert = issue.insert {
             try insert.draw(page, in: context) { try self.bitmap("\($0).png") }
         } else {

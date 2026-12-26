@@ -63,7 +63,7 @@ struct FeatureProof: Sendable {
         let bottom: CGFloat
 
         init(_ headline: String, note: Magazine.Note) {
-            title = OverviewLayout.Text(headline, font: NSFont(name: "Songti SC Black", size: 27) ?? .boldSystemFont(ofSize: 27),
+            title = OverviewLayout.Text(headline, font: NSFont(name: "Songti SC Bold", size: 27) ?? .boldSystemFont(ofSize: 27),
                                         color: .paperInk, x: 36, y: 65, width: 628, lineHeight: 34, balance: true, kern: 0.27)
             english = OverviewLayout.Text(note.english, font: NSFont(name: "Georgia-Italic", size: 14.5) ?? .systemFont(ofSize: 14.5),
                                           color: .paperMuted, x: 36, y: title.rect.maxY + 6, width: 628, lineHeight: 20.3)

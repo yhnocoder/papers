@@ -94,7 +94,7 @@ final class TurnRenderer {
         }
     }
 
-    func draw(_ sample: TurnSample, settings: TurnSettings, geometry: SpreadGeometry,
+    func draw(_ sample: TurnSample, settings: TurnSettings, geometry: SpreadGeometry, raster: TurnRaster,
               into output: MTLTexture, drawable: CAMetalDrawable? = nil) throws {
         if depthBuffer?.width != output.width || depthBuffer?.height != output.height {
             let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: output.width,
@@ -156,6 +156,10 @@ final class TurnRenderer {
                                 Float(-2 * geometry.zoom / size.height))
         encoder.setVertexBytes(&view, length: 16, index: 1)
         encoder.setFragmentTexture(shadow, index: 2)
+        var sampling = raster.sampling
+        var leftInset = Float(raster.left.x / raster.pixels.width)
+        encoder.setFragmentBytes(&sampling, length: 16, index: 1)
+        encoder.setFragmentBytes(&leftInset, length: 4, index: 2)
         func drawPage(_ mesh: MTLBuffer, _ front: Int, _ back: Int, _ lift: Float) {
             var params = SIMD4<Float>(lift, Float(settings.shadow), Float(settings.transmission), lift > 0 ? 1 : (front == back ? -1 : 0))
             encoder.setFragmentBytes(&params, length: 16, index: 0)

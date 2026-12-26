@@ -12,21 +12,18 @@ capture=false
 if [[ ! -f "$ref/Icon.png" || ! -f "$ref/Web/Overview.png" || Tools/capture.mjs -nt "$ref/Pages/issue.json" || -n "${PAPERS_FIGURES:-}" ]] || ! grep -qs '"references":' "$ref/Pages/issue.json"; then
   capture=true
 fi
-if [[ "$capture" == true || -n "$edition" ]]; then
+if [[ "$capture" == true ]]; then
   if [[ ! -d ../web/node_modules || ! -d ../../packages/press/node_modules ]]; then
     echo 'From repo root: npm ci --prefix apps/web && (cd packages/press && npx playwright-core install chromium)' >&2
     exit 1
   fi
-fi
-if [[ "$capture" == true ]]; then
   mkdir -p .build/issue
   cp ../../packages/press/test/fixtures/edition-2026-12-10.json .build/issue/edition.json
   node ../web/site/build.ts --edition .build/issue --out .build/site
   node Tools/capture.mjs .build/site .build/issue/edition.json "${PAPERS_FIGURES:-Fixtures/2026-12-10}" "$ref" Resources/Papers.svg
 fi
 if [[ -n "$edition" ]]; then
-  node ../web/site/build.ts --edition "$edition" --out .build/extra
-  node Tools/capture.mjs .build/extra "$edition/edition.json" "$edition" "$ref/Issues"
+  node Tools/import-edition.mjs "$edition" "$ref/Issues"
 fi
 font=../web/node_modules/@fontsource-variable/newsreader
 if [[ -d "$font" ]]; then
@@ -64,9 +61,16 @@ cp "$serif"/files/*-{400,700,900}-normal.woff2 "$serif/LICENSE" "$resources/Seri
 cp ../web/site/{paper,oil,crease}.webp Resources/{Edges.bin,Desk.metal,Turn.metal,Ink.metal} "$resources/"
 ditto "$ref/Pages" "$resources/Pages"
 if [[ -d "$ref/Issues" ]]; then
-  ditto "$ref/Issues" "$resources/Issues"
+  for folder in "$ref/Issues"/*; do
+    [[ -d "$folder" ]] || continue
+    if [[ -f "$folder/edition.json" ]]; then
+      node Tools/import-edition.mjs "$folder" "$resources/Issues"
+    else
+      ditto "$folder" "$resources/Issues/$(basename "$folder")"
+    fi
+  done
 fi
-cp ../../packages/press/test/fixtures/edition-2026-12-10.json "$resources/"
+cp ../../packages/press/test/fixtures/edition-2026-12-10.json "$resources/Pages/edition.json"
 swift build -c release --product Papers
 products=$(swift build -c release --show-bin-path)
 ditto "$products/better-swift-markdown_MarkdownUI.bundle" "$resources/better-swift-markdown_MarkdownUI.bundle"
@@ -75,7 +79,7 @@ mv "$app/Contents/MacOS/Papers.new" "$app/Contents/MacOS/Papers"
 codesign --force --sign - "$app"
 if [[ "${1:-}" == "--check-navigation" ]]; then
   cp "$ref/Newsreader.woff2" .build/
-  swiftc -swift-version 6 -module-cache-path .build/modules Sources/Papers/{Magazine,Navigation,ReadingProgress,Stack,OverviewLayout,FeaturedInsert,FeatureProof,FeatureDraft,FeatureArchive,TitleMark}.swift Tests/{NavigationChecks,FeatureChecks}.swift -o .build/NavigationChecks
+  swiftc -swift-version 6 -module-cache-path .build/modules Sources/Papers/{EditionSource,Magazine,Navigation,ReadingProgress,Stack,OverviewLayout,FeaturedInsert,FeatureProof,FeatureDraft,FeatureArchive,TitleMark}.swift Tests/{NavigationChecks,FeatureChecks}.swift -o .build/NavigationChecks
   .build/NavigationChecks "$resources/Pages/issue.json"
 fi
 if [[ "${1:-}" == "--compare" ]]; then

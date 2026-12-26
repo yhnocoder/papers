@@ -4,7 +4,8 @@ import MetalKit
 @MainActor
 final class TurnPlayer: NSObject {
     unowned let reader: Reader
-    private let layer = CAMetalLayer()
+    private var layer = CAMetalLayer()
+    private var raster: TurnRaster?
     private var renderer: TurnRenderer?
     private var link: CADisplayLink?
     private var loading = Set<Int>()
@@ -33,10 +34,30 @@ final class TurnPlayer: NSObject {
     init(reader: Reader) {
         self.reader = reader
         super.init()
+        configureLayer()
+    }
+
+    private func configureLayer() {
         layer.pixelFormat = .bgra8Unorm
         layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         layer.isOpaque = false
         layer.actions = ["position": NSNull(), "bounds": NSNull(), "hidden": NSNull(), "sublayers": NSNull()]
+    }
+
+    private func alignTextures() {
+        let next = TurnRaster(reader.geometry, backing: reader.window?.backingScaleFactor ?? 1)
+        guard next != raster else { return }
+        let replacing = raster != nil
+        raster = next
+        generation += 1
+        loading.removeAll()
+        waiting.removeAll()
+        renderer?.clearPages()
+        if replacing, layer.superlayer == nil {
+            layer = CAMetalLayer()
+            configureLayer()
+            layer.device = renderer?.device
+        }
     }
 
     func warm(_ page: Int) {
@@ -46,6 +67,7 @@ final class TurnPlayer: NSObject {
                 renderer = try TurnRenderer()
                 layer.device = renderer?.device
             }
+            alignTextures()
             renderer?.trim(around: page)
             let pages = [0, 2, -2, 4, -4].flatMap { [page + $0, page + $0 + 1] }
             request(pages.filter { (1...reader.issue.pages).contains($0) })
@@ -83,6 +105,7 @@ final class TurnPlayer: NSObject {
     }
 
     private func request(_ pages: [Int]) {
+        alignTextures()
         guard let renderer else { return }
         var needed = pages
         if let plan, !inspecting {
@@ -101,7 +124,7 @@ final class TurnPlayer: NSObject {
     }
 
     private func fillQueue() {
-        guard let renderer, failure == nil else { return }
+        guard let renderer, let raster, failure == nil else { return }
         while loading.count < 3 && !waiting.isEmpty {
             let page = waiting.removeFirst()
             loading.insert(page)
@@ -109,7 +132,7 @@ final class TurnPlayer: NSObject {
             let concealed = concealedSpread?.contains(page) == true
             Task { [weak self, issue = reader.issue, generation] in
                 do {
-                    let texture = try await renderer.loader.load(page, issue: issue, concealed: concealed, ribbons: ribbons)
+                    let texture = try await renderer.loader.load(page, issue: issue, raster: raster, concealed: concealed, ribbons: ribbons)
                     guard let self, self.generation == generation else { return }
                     loading.remove(page)
                     if keep.contains(page) {
@@ -268,10 +291,10 @@ final class TurnPlayer: NSObject {
             layer.drawableSize = pixels
             CATransaction.commit()
         }
-        guard let drawable = layer.nextDrawable() else { return }
+        guard let raster, let drawable = layer.nextDrawable() else { return }
         reader.meter.track(drawable)
         do {
-            try renderer.draw(sample, settings: plan.settings, geometry: reader.geometry,
+            try renderer.draw(sample, settings: plan.settings, geometry: reader.geometry, raster: raster,
                               into: drawable.texture, drawable: drawable)
             if !inspecting && plan.flights.contains(where: { $0.start >= time && $0.start < ms }) {
                 lastLaunch = CACurrentMediaTime()
