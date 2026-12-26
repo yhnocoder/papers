@@ -1,5 +1,10 @@
 import AppKit
 
+private final class SelectionOverlay: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTipOwner {
     private var editions: [Magazine]
     private let progress: ReadingProgress
@@ -26,6 +31,10 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     private var hovered: Navigation.Destination? {
         didSet { if oldValue != hovered { footer.hover(hovered) } }
     }
+    private var selection: ReadingSelection?
+    private let overlay = SelectionOverlay(frame: .zero)
+    private let highlight = CAShapeLayer()
+    private var press: (origin: CGPoint, link: Int?, dragged: Bool)?
     private var scene: CGImage?
     private var backdrop: CGImage?
     private var enlarged: FigureViewer?
@@ -46,6 +55,11 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
+        overlay.wantsLayer = true
+        overlay.autoresizingMask = [.width, .height]
+        addSubview(overlay)
+        overlay.layer?.addSublayer(highlight)
+        highlight.fillColor = CGColor(srgbRed: 0.94, green: 0.61, blue: 0.16, alpha: 0.30)
         addSubview(footer)
         addSubview(meter)
         setAccessibilityRole(.group)
@@ -68,6 +82,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     override func layout() {
         super.layout()
         positionMeter()
+        if highlight.path != nil { paintSelection() }
         features.sync()
         refresh()
     }
@@ -157,6 +172,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     private func present(_ result: PrintedSpread, frame: Frame) {
         if let next = opening {
             turns.changeIssue()
+            clearSelection(discard: true)
             path = next
             opening = nil
             let title = "Papers · \(issue.date)"
@@ -244,6 +260,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         path.replaceIssue(edition, replacing: previous)
         overviewOffsets.removeValue(forKey: edition.date)
         guard issue.date == edition.date else { return }
+        clearSelection(discard: true)
         work?.cancel()
         staged = nil
         requested = nil
@@ -314,14 +331,35 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         window?.invalidateCursorRects(for: self)
     }
 
-    @objc func copyFigure(_ sender: Any?) { enlarged?.copyOriginal(to: .general) }
+    override func selectAll(_ sender: Any?) {
+        guard let selection = readingText() else { return }
+        let point = window.map { geometry.position(convert($0.mouseLocationOutsideOfEventStream, from: nil)) }
+        guard let id = selection.current(at: point, right: path.focus > page) else { return }
+        selection.selectArticle(id)
+        paintSelection()
+    }
+
+    @objc private func copyArticle(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let selection = readingText(),
+              selection.areas.contains(where: { $0.id == id }) else { return }
+        selection.copy(to: .general, article: id)
+    }
+
+    @objc func copy(_ sender: Any?) {
+        if let enlarged { enlarged.copyOriginal(to: .general) }
+        else if interactiveSpread != nil { selection?.copy(to: .general) }
+    }
     @objc func zoomIn(_ sender: Any?) { if let enlarged { enlarged.setZoom(enlarged.zoom * 1.5) } }
     @objc func zoomOut(_ sender: Any?) { if let enlarged { enlarged.setZoom(enlarged.zoom / 1.5) } }
     @objc func resetZoom(_ sender: Any?) { enlarged?.setZoom(1) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(copyFigure(_:)): return enlarged != nil
+        case #selector(selectAll(_:)): return readingText()?.areas.isEmpty == false
+        case #selector(copyArticle(_:)): return interactiveSpread != nil
+        case #selector(copy(_:)):
+            item.title = enlarged == nil ? "复制" : "复制原图"
+            return enlarged != nil || (interactiveSpread != nil && highlight.path != nil)
         case #selector(zoomIn(_:)): return (enlarged?.zoom ?? 6) < 6
         case #selector(zoomOut(_:)), #selector(resetZoom(_:)): return (enlarged?.zoom ?? 1) > 1
         case #selector(toggleTurnPanel(_:)): return enlarged == nil && overview == nil && pageJump == nil
@@ -362,6 +400,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     @objc func toggleTurnPanel(_ sender: Any?) {
+        clearSelection()
         stopInk()
         features.dismissDetails()
         if turns.panel == nil { turns.panel = TurnPanel(player: turns) }
@@ -492,6 +531,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         var next = path
         next.move(move)
         if next.spread != page || next.issue.date != issue.date {
+            clearSelection(discard: true)
             stopInk()
             turns.uncover()
         }
@@ -534,7 +574,10 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
 
     func land(_ target: Int) {
         clearImage()
-        if target != page { path.move(.turn(target)) }
+        if target != page {
+            clearSelection(discard: true)
+            path.move(.turn(target))
+        }
         if displayed?.page == target {
             turns.stop()
             rememberPosition()
@@ -610,6 +653,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         else if loading != nil { clearImage() }
         else if overview != nil { hideOverview() }
         else if turns.inspecting { turns.panel?.close() }
+        else if highlight.path != nil { clearSelection() }
         else if features.expanded { features.escape() }
         else if presentation.isFullScreen { window?.toggleFullScreen(sender) }
         else { super.cancelOperation(sender) }
@@ -626,6 +670,11 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
             }
         }
         guard overview == nil else { return }
+        if let selection = readingText() {
+            for run in selection.runs {
+                for box in run.frames { addCursorRect(geo.rect(box, side: 0), cursor: .iBeam) }
+            }
+        }
         for offset in 0...1 {
             let n = (displayed?.page ?? page) + offset
             let boxes = (issue.links[n] ?? []).map(\.frame) + (issue.plates[n] ?? []).map(\.frame)
@@ -655,16 +704,95 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         guard !turns.active else { return }
         let pos = geometry.position(p)
         if pos.y < 0 || pos.y >= 920 {
+            clearSelection()
             if !dismissed { dragWindow(event) }
             return
         }
         let side = pos.x >= 728 ? 1 : 0
         let n = (displayed?.page ?? page) + side
         let point = CGPoint(x: pos.x - CGFloat(728 * side), y: pos.y)
-        if let link = issue.links[n]?.first(where: { $0.frame.contains(point) }) { navigate(.jump(link.target)); return }
         if let plate = issue.plates[n]?.first(where: { $0.frame.contains(point) }) {
+            clearSelection()
             openImage(plate, side: side)
-        } else if !dismissed { dragWindow(event) }
+            return
+        }
+        let link = issue.links[n]?.first(where: { $0.frame.contains(point) })?.target
+        let shift = event.modifierFlags.contains(.shift)
+        if let selection = readingText(), selection.begin(pos, clicks: event.clickCount, extending: shift) {
+            restoreFocus()
+            press = (p, shift || event.clickCount > 1 ? nil : link, false)
+            paintSelection()
+        } else {
+            clearSelection()
+            if let link { press = (p, link, false) }
+            else if !dismissed { dragWindow(event) }
+        }
+    }
+
+    private func readingText() -> ReadingSelection? {
+        guard let spread = interactiveSpread, let publication = issue.publication as? TypesetPages else { return nil }
+        if selection == nil { selection = publication.readingSelection(on: spread) }
+        return selection
+    }
+
+    private func clearSelection(discard: Bool = false) {
+        press = nil
+        selection?.clear()
+        if discard { selection = nil }
+        paintSelection()
+    }
+
+    private func paintSelection() {
+        let geo = geometry
+        let path = CGMutablePath()
+        for rect in selection?.rects ?? [] where rect.width > 0 {
+            let box = geo.rect(rect, side: 0)
+            path.addRoundedRect(in: box, cornerWidth: 1.5, cornerHeight: 1.5)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        highlight.frame = overlay.bounds
+        highlight.path = path.isEmpty ? nil : path
+        CATransaction.commit()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let press, interactiveSpread != nil else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        guard press.dragged || hypot(p.x - press.origin.x, p.y - press.origin.y) >= 3 else { return }
+        self.press?.dragged = true
+        selection?.extend(geometry.position(p))
+        paintSelection()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let press else { return }
+        self.press = nil
+        let p = convert(event.locationInWindow, from: nil)
+        if let link = press.link, !press.dragged, hypot(p.x - press.origin.x, p.y - press.origin.y) < 3 {
+            navigate(.jump(link))
+        }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let p = convert(event.locationInWindow, from: nil)
+        guard let selection = readingText() else { return nil }
+        let position = geometry.position(p)
+        let article = selection.article(at: position)
+        let inside = selection.rects.contains { $0.insetBy(dx: -4, dy: -2).contains(position) }
+        let menu = NSMenu()
+        if inside || selection.begin(position, clicks: 2, extending: false) {
+            if !inside { paintSelection() }
+            if highlight.path != nil {
+                menu.addItem(withTitle: "复制", action: #selector(copy(_:)), keyEquivalent: "c").target = self
+            }
+        }
+        if let article {
+            let item = menu.addItem(withTitle: "复制全文", action: #selector(copyArticle(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = article
+        }
+        return menu.items.isEmpty ? nil : menu
     }
 
     private func dragWindow(_ event: NSEvent) {

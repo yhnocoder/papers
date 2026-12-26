@@ -29,11 +29,13 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
         var height: CGFloat { size.height + 28 + caption.usedHeight + 14 }
     }
     private struct Portion {
+        let id: String
         let header: [Text]
         let rules: [CGFloat]
         let figure: Figure?
         let number: Int
         let top: CGFloat
+        let flow: MarkdownFlow
         let body: MarkdownFragment
         let terms: [CGRect]
         var y: CGFloat { top + (figure?.height ?? 0) }
@@ -281,8 +283,8 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
                 }
             }
             if figure != nil { nextFigure += 1 }
-            pages[page, default: []].append(Portion(header: header, rules: rules, figure: figure, number: nextFigure, top: y,
-                                                  body: body, terms: terms.flatMap { body.selectionRects($0).map(\.rect) }))
+            pages[page, default: []].append(Portion(id: basic.id, header: header, rules: rules, figure: figure, number: nextFigure, top: y,
+                                                  flow: flow, body: body, terms: terms.flatMap { body.selectionRects($0).map(\.rect) }))
             if body.isFinished { break }
             cursor = body.end
             block = body.lines.last?.block ?? block
@@ -394,6 +396,7 @@ extension TypesetPages {
 
     private struct Sheet {
         struct Piece {
+            let flow: MarkdownFlow
             let fragment: MarkdownFragment
             let palette: MarkdownPalette
             let x: CGFloat
@@ -402,6 +405,7 @@ extension TypesetPages {
         var text = [Text]()
         var lines = [CGRect]()
         var fragments = [Piece]()
+        var articles = [ArticleArea]()
         var underlines = [CGRect]()
     }
 
@@ -555,7 +559,7 @@ extension TypesetPages {
             let fragment = flow.fill(MarkdownRegion(width: 628, height: 800, columns: 2, gap: 31), from: cursor)
             guard !fragment.isEmpty, fragment.end != cursor else { throw CocoaError(.fileReadCorruptFile) }
             matter[page]?.lines[0].size.height = fragment.usedHeight
-            matter[page]?.fragments.append(.init(fragment: fragment, palette: theme.palette, x: 0, y: 94))
+            matter[page]?.fragments.append(.init(flow: flow, fragment: fragment, palette: theme.palette, x: 0, y: 94))
             for (id, range) in refs {
                 for selection in fragment.selectionRects(range) {
                     destinations.append(.init(page: page, frame: selection.rect.offsetBy(dx: 0, dy: 94), paper: id))
@@ -621,13 +625,15 @@ extension TypesetPages {
             book.paperPages?[basic.id] = page
             matter[page]?.lines.append(CGRect(x: x, y: y, width: 298.5, height: 1))
             matter[page]?.text.append(head)
-            matter[page]?.fragments.append(.init(fragment: body, palette: theme.palette, x: x, y: head.rect.maxY + 3))
+            matter[page]?.fragments.append(.init(flow: flow, fragment: body, palette: theme.palette, x: x, y: head.rect.maxY + 3))
             y = head.rect.maxY + 6 + body.usedHeight
             matter[page]?.text.append(Text(basic.categories.joined(separator: " · "), font: folioFont,
                                            color: .paperMuted, x: x, y: y, width: 178))
             matter[page]?.text.append(Text("\(basic.id)v\(basic.version)    en", font: folioFont, color: .paperInk,
                                            x: x, y: y, width: 298.5, alignment: .right))
             y += 24
+            let top = head.rect.minY - 8
+            matter[page]?.articles.append(ArticleArea(id: basic.id, frame: CGRect(x: x, y: top, width: 298.5, height: y - top)))
         }
     }
 
@@ -675,5 +681,91 @@ extension TypesetPages {
         if !book.dropped.isEmpty { row("Dropped", "\(book.dropped.count) 篇", nil) }
         sheet.lines.append(CGRect(x: 0, y: y, width: 628, height: 1))
         matter[page] = sheet
+    }
+}
+
+extension TypesetPages {
+    func readingSelection(on spread: Int) -> ReadingSelection {
+        var areas = [ArticleArea]()
+        for page in spread...spread + 1 {
+            let side = CGFloat(page - spread) * 728
+            let x = side + (page.isMultiple(of: 2) ? 64 : 36)
+            if let id = book.insert?.articleID(on: page) {
+                areas.append(ArticleArea(id: id, frame: CGRect(x: x, y: 65, width: 628, height: 829)))
+            }
+            for part in pages[page] ?? [] {
+                let top = part.header.first?.rect.minY ?? part.top
+                areas.append(ArticleArea(id: part.id, frame: CGRect(x: x, y: top, width: 628, height: part.bottom - top)))
+            }
+            for area in matter[page]?.articles ?? [] {
+                areas.append(ArticleArea(id: area.id, frame: area.frame.offsetBy(dx: x, dy: 0)))
+            }
+        }
+        return ReadingSelection(readingRuns(on: spread), areas: areas, fullText: articleText)
+    }
+
+    private func articleText(_ id: String) -> String {
+        guard let paper = source.papers.first(where: { $0.basic.id == id }) else { return "" }
+        let basic = paper.basic
+        var paragraphs = [String]()
+        if let proof = book.insert?.proofs.first(where: { $0.article.id == id }) {
+            paragraphs = [proof.article.title, basic.title, basic.authors]
+            if let plate = proof.plate { paragraphs.append(plate.caption) }
+            paragraphs.append(proof.selectable.text.replacingOccurrences(of: "\n", with: "\n\n"))
+        } else if let article = prepared[id], let note = (paper.featured ?? paper.interested)?.note {
+            paragraphs = [note.title, basic.title, basic.authors]
+            let doc = article.flow.document
+            var cursor = 0
+            for figure in article.figures {
+                let end = figure.at < doc.blocks.count ? doc.blocks[figure.at].range.lowerBound : doc.source.utf16.count
+                if end > cursor { paragraphs.append(ReadingRun.plain(doc, cursor..<end)) }
+                paragraphs.append(ReadingRun.plain(MarkdownDocument(figure.description)))
+                cursor = end
+            }
+            if cursor < doc.source.utf16.count { paragraphs.append(ReadingRun.plain(doc, cursor..<doc.source.utf16.count)) }
+        } else {
+            paragraphs = [basic.title, basic.authors, ReadingRun.plain(MarkdownDocument(paper.related?.summary ?? paper.out.summary))]
+        }
+        return paragraphs.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    func readingRuns(on spread: Int) -> [ReadingRun] {
+        var runs = [ReadingRun]()
+        for page in spread...spread + 1 {
+            let side = page - spread
+            if let insert = book.insert, insert.articleID(on: page) != nil {
+                if side == 0 {
+                    let proof = insert.proofs[(page - 3) / 2].selectable
+                    runs += proof.labels.compactMap { ReadingRun($0, x: 0) }
+                    if let body = ReadingRun(proof) { runs.append(body) }
+                }
+                continue
+            }
+            let x: CGFloat = side == 0 ? 36 : 728 + 64
+            if let sheet = matter[page] {
+                var items = sheet.text.compactMap { ReadingRun($0, x: x) }
+                items += sheet.fragments.compactMap {
+                    ReadingRun($0.fragment, document: $0.flow.document, x: x + $0.x, y: $0.y, flow: $0.flow)
+                }
+                func order(_ run: ReadingRun) -> (Int, CGFloat, CGFloat) {
+                    let box = run.frames[0]
+                    return (!sheet.fragments.isEmpty && box.minX > x + 320 ? 1 : 0, box.minY.rounded(), box.minX)
+                }
+                runs += items.sorted { order($0) < order($1) }
+            }
+            for part in pages[page] ?? [] {
+                runs += part.header.sorted { ($0.rect.minY, $0.rect.minX) < ($1.rect.minY, $1.rect.minX) }
+                    .compactMap { ReadingRun($0, x: x) }
+                if let fig = part.figure,
+                   let caption = ReadingRun(fig.caption, document: MarkdownDocument(fig.description),
+                                            x: x, y: part.top + fig.size.height + 28) {
+                    runs.append(caption)
+                }
+                if let body = ReadingRun(part.body, document: part.flow.document, x: x, y: part.y, flow: part.flow) {
+                    runs.append(body)
+                }
+            }
+        }
+        return runs
     }
 }

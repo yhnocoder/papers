@@ -91,10 +91,12 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let back = reading.addItem(withTitle: "返回上次阅读位置", action: #selector(Reader.goBack(_:)), keyEquivalent: "\u{8}")
             back.keyEquivalentModifierMask = []
             back.target = reader
+            let edit = NSMenu(title: "编辑")
+            menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = edit
+            edit.addItem(withTitle: "复制", action: #selector(Reader.copy(_:)), keyEquivalent: "c")
+            edit.addItem(withTitle: "全选", action: #selector(Reader.selectAll(_:)), keyEquivalent: "a")
             let picture = NSMenu(title: "图片")
             menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = picture
-            picture.addItem(withTitle: "复制原图", action: #selector(Reader.copyFigure(_:)), keyEquivalent: "c")
-            picture.addItem(.separator())
             picture.addItem(withTitle: "放大", action: #selector(Reader.zoomIn(_:)), keyEquivalent: "+")
             picture.addItem(withTitle: "缩小", action: #selector(Reader.zoomOut(_:)), keyEquivalent: "-")
             picture.addItem(withTitle: "适合窗口", action: #selector(Reader.resetZoom(_:)), keyEquivalent: "0")
@@ -218,6 +220,7 @@ func checkTypesetting(_ directory: URL) throws {
         let start = Date()
         let issue = try baseline.typeset()
         guard issue.publication != nil else { continue }
+        try checkSelection(issue)
         let range = 1...issue.pages
         precondition(issue.pages.isMultiple(of: 2))
         let source = try JSONDecoder().decode(EditionSource.self, from: Data(contentsOf: asset(issue.resource("edition.json"))))
@@ -247,6 +250,7 @@ func checkTypesetting(_ directory: URL) throws {
             precondition(preview.articles.contains { $0.id == id && $0.note != nil })
             draft.markRead()
             guard let printed = draft.edition() else { throw CocoaError(.fileReadCorruptFile) }
+            try checkSelection(printed, sample: true)
             precondition(printed.articles.filter { $0.id == id }.count == 1)
             precondition(printed.paperPages?[id] == 3 && printed.articles.first?.id == id)
             precondition(printed.plates[3]?.first?.file == candidate.figure)
