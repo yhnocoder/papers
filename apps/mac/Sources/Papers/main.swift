@@ -86,6 +86,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let overview = reading.addItem(withTitle: "版面总览", action: #selector(Reader.toggleOverview(_:)), keyEquivalent: "g")
             overview.keyEquivalentModifierMask = []
             overview.target = reader
+            reading.addItem(withTitle: "搜索全部刊期…", action: #selector(Reader.findInLibrary(_:)), keyEquivalent: "f").target = reader
             reading.addItem(withTitle: "前往页码…", action: #selector(Reader.promptForPage(_:)), keyEquivalent: "g").target = reader
             reading.addItem(withTitle: "选稿条", action: #selector(Reader.toggleFeatureTray(_:)), keyEquivalent: "").target = reader
             let back = reading.addItem(withTitle: "返回上次阅读位置", action: #selector(Reader.goBack(_:)), keyEquivalent: "\u{8}")
@@ -224,6 +225,7 @@ func checkTypesetting(_ directory: URL) throws {
         let range = 1...issue.pages
         precondition(issue.pages.isMultiple(of: 2))
         let source = try JSONDecoder().decode(EditionSource.self, from: Data(contentsOf: asset(issue.resource("edition.json"))))
+        try checkReadingTools(issue, source: source)
         let ids = source.papers.filter { $0.tier != "out" }.map { $0.basic.id }
         precondition(Set(ids) == Set(issue.paperPages?.keys.map { $0 } ?? []))
         precondition(source.papers.filter { $0.tier == "interested" }.count == issue.articles.count - issue.featuredCount)
@@ -251,6 +253,7 @@ func checkTypesetting(_ directory: URL) throws {
             draft.markRead()
             guard let printed = draft.edition() else { throw CocoaError(.fileReadCorruptFile) }
             try checkSelection(printed, sample: true)
+            try checkReadingTools(printed, source: source)
             precondition(printed.articles.filter { $0.id == id }.count == 1)
             precondition(printed.paperPages?[id] == 3 && printed.articles.first?.id == id)
             precondition(printed.plates[3]?.first?.file == candidate.figure)

@@ -23,7 +23,11 @@ struct EditionSource: Decodable {
         let basic: Basic
         let interested, featured: Section?
     }
-    struct Term: Decodable { let term: String }
+    struct Term: Decodable, Sendable, Equatable {
+        let term: String
+        let en: String?
+        let def: String
+    }
     let date: String
     let terms: [String: Term]
     let guides: [String: String?]

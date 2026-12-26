@@ -9,6 +9,7 @@ struct FeatureProof: Sendable {
     let selectable: Selectable
 
     struct Selectable: @unchecked Sendable {
+        let links: [OverviewLayout.Text]
         let labels: [OverviewLayout.Text]
         let frames: [[CTFrame]]
         let text: String
@@ -25,7 +26,7 @@ struct FeatureProof: Sendable {
     init(article: Magazine.Article, note: Magazine.Note, source: Magazine.Plate?) {
         self.article = article
         let fonts = MagazineFonts()
-        let header = Header(article.title, note: note)
+        let header = Header(article.title, note: note, id: article.id)
         let artTop = header.bottom + 16
         var picture: Magazine.Plate?
         var description: OverviewLayout.Text?
@@ -43,7 +44,7 @@ struct FeatureProof: Sendable {
         }
         plate = picture
         let body = Self.columns(note.body.joined(separator: "\n"), top: top, fonts: fonts)
-        selectable = Selectable(labels: [header.title, header.english, header.authors, header.category, description].compactMap { $0 },
+        selectable = Selectable(links: header.links, labels: [header.title, header.english, header.authors, header.category] + header.links + [description].compactMap { $0 },
                                 frames: body.map(\.frames), text: note.body.joined(separator: "\n"))
         bands = Bands(english: header.english.rect.minY, byline: header.line, illustration: artTop,
                       columns: top, continuationBottom: body[1].divider.maxY)
@@ -68,19 +69,30 @@ struct FeatureProof: Sendable {
         let english: OverviewLayout.Text
         let authors: OverviewLayout.Text
         let category: OverviewLayout.Text
+        let links: [OverviewLayout.Text]
         let line: CGFloat
         let bottom: CGFloat
 
-        init(_ headline: String, note: Magazine.Note) {
+        init(_ headline: String, note: Magazine.Note, id: String?) {
             title = OverviewLayout.Text(headline, font: NSFont(name: "Songti SC Bold", size: 27) ?? .boldSystemFont(ofSize: 27),
                                         color: .paperInk, x: 36, y: 65, width: 628, lineHeight: 34, balance: true, kern: 0.27)
             english = OverviewLayout.Text(note.english, font: NSFont(name: "Georgia-Italic", size: 14.5) ?? .systemFont(ofSize: 14.5),
                                           color: .paperMuted, x: 36, y: title.rect.maxY + 6, width: 628, lineHeight: 20.3)
             line = english.rect.maxY + 10
             let sans = NSFont.systemFont(ofSize: 12)
+            var edge: CGFloat = 664
+            var items = [OverviewLayout.Text]()
+            if let id, let version = note.version {
+                for label in ["en", "\(id)v\(version)"] {
+                    edge -= ceil((label as NSString).size(withAttributes: [.font: sans]).width + 1)
+                    items.insert(OverviewLayout.Text(label, font: sans, color: .paperInk, x: edge, y: line + 6, lineHeight: 19), at: 0)
+                    edge -= 14
+                }
+            }
+            links = items
             category = OverviewLayout.Text(note.category, font: sans, color: .paperMuted,
-                                           x: 36, y: line + 6, width: 628, lineHeight: 19, kern: 0.9, alignment: .right)
-            let width = 610 - (note.category as NSString).size(withAttributes: [.font: sans, .kern: 0.9]).width
+                                           x: 36, y: line + 6, width: edge - 36, lineHeight: 19, kern: 0.9, alignment: .right)
+            let width = edge - 54 - (note.category as NSString).size(withAttributes: [.font: sans, .kern: 0.9]).width
             authors = OverviewLayout.Text(note.authors, font: sans, color: .paperMuted,
                                           x: 36, y: line + 6, width: width, lineHeight: 19)
             bottom = max(authors.rect.maxY, category.rect.maxY) + 6
@@ -91,6 +103,7 @@ struct FeatureProof: Sendable {
             english.draw()
             authors.draw()
             category.draw()
+            links.forEach { $0.draw() }
             ctx.setFillColor(NSColor.paperLine.cgColor)
             for y in [line, bottom] { ctx.fill(CGRect(x: 36, y: y, width: 628, height: 1)) }
         }

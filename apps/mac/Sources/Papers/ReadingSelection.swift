@@ -108,11 +108,17 @@ struct ReadingRun {
     static func plain(_ document: MarkdownDocument, _ range: Range<Int>? = nil) -> String {
         let span = range ?? 0..<document.source.utf16.count
         let result = NSMutableString(string: (document.source as NSString).substring(with: NSRange(span)))
+        for cut in hidden(in: document, span: span) {
+            result.deleteCharacters(in: NSRange(location: cut.lowerBound - span.lowerBound, length: cut.count))
+        }
+        return (result as String).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func hidden(in document: MarkdownDocument, span: Range<Int>) -> [Range<Int>] {
+        var cuts = [Range<Int>]()
         func remove(_ range: Range<Int>) {
             let cut = range.clamped(to: span)
-            if !cut.isEmpty {
-                result.deleteCharacters(in: NSRange(location: cut.lowerBound - span.lowerBound, length: cut.count))
-            }
+            if !cut.isEmpty { cuts.append(cut) }
         }
         for block in document.blocks.reversed() where block.range.overlaps(span) {
             let runs = MarkdownEditing.runs(of: block, in: document)
@@ -124,7 +130,7 @@ struct ReadingRun {
             }
             if case .heading = block.kind, let first = runs.first { remove(block.range.lowerBound..<first.first) }
         }
-        return (result as String).trimmingCharacters(in: .whitespacesAndNewlines)
+        return cuts
     }
 }
 
@@ -166,6 +172,14 @@ final class ReadingSelection {
         if let anchor, let id = article(for: runs[anchor.index]) { return id }
         if let point, let id = article(at: point) { return id }
         return whole ?? areas.first { ($0.frame.midX >= 728) == right }?.id ?? areas.first?.id
+    }
+
+    func selectMatch(_ match: SearchMatch) {
+        guard runs.indices.contains(match.run), runs[match.run].visible.overlaps(match.range) else { return }
+        clear()
+        clicks = 1
+        anchor = Hit(index: match.run, span: match.range.lowerBound..<match.range.lowerBound)
+        head = Hit(index: match.run, span: match.range.upperBound..<match.range.upperBound)
     }
 
     func selectArticle(_ id: String) {

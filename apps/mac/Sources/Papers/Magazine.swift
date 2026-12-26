@@ -9,6 +9,7 @@ struct Magazine: Decodable, Sendable {
         let authors: String
         let category: String
         let body: [String]
+        var version: Int?
     }
     struct Article: Decodable {
         let id: String?

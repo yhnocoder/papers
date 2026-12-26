@@ -26,6 +26,10 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     private var overviewOffsets = [String: CGFloat]()
     private var revealingPage = false
     private var pageJump: PageJump?
+    private let searchIndex = SearchIndex()
+    private var search: LibrarySearch?
+    private var lastQuery = ""
+    private var pendingMatch: SearchMatch?
     let footer = ReaderFooter()
     private var footerArea: NSTrackingArea?
     private var hovered: Navigation.Destination? {
@@ -34,7 +38,10 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     private var selection: ReadingSelection?
     private let overlay = SelectionOverlay(frame: .zero)
     private let highlight = CAShapeLayer()
-    private var press: (origin: CGPoint, link: Int?, dragged: Bool)?
+    private var press: (origin: CGPoint, link: Int?, action: TypesetPages.Target.Action?, dragged: Bool)?
+    private var termCard: TermCard?
+    private var termAnchor: CGRect?
+    private var termTask: Task<Void, Never>?
     private var scene: CGImage?
     private var backdrop: CGImage?
     private var enlarged: FigureViewer?
@@ -88,13 +95,14 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     func windowWillClose(_ notification: Notification) {
+        hideTerm()
         work?.cancel()
         stopInk()
         turns.stop()
         features.stop()
     }
 
-    func windowDidResignKey(_ notification: Notification) { features.track(nil) }
+    func windowDidResignKey(_ notification: Notification) { hideTerm(); features.track(nil) }
 
     func windowDidEnterFullScreen(_ notification: Notification) { refresh() }
     func windowDidExitFullScreen(_ notification: Notification) { refresh() }
@@ -128,10 +136,12 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         let target = opening ?? path
         let frame = Frame(size: bounds.size, scale: window.backingScaleFactor, page: target.spread,
                           presentation: presentation)
+        if frame != displayed { hideTerm() }
         if frame != displayed, turns.concealedSpread == nil, displayed != nil { stopInk() }
         enlarged?.fit(frame)
         overview?.fit(frame.geometry)
         pageJump?.fit(bounds, anchor: nav.jumpRect)
+        search?.fit(bounds)
         turns.resized()
         if !preparing && turns.active && !turns.inspecting && !turns.settling { return }
         if !preparing, let staged, staged.frame == frame {
@@ -200,6 +210,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         }
         rememberPosition()
         features.didPresent(frame.page)
+        revealMatch()
         if revealingPage && frame.page == page { hideOverview() }
         if !inLiveResize { turns.warm(page) }
         features.sync()
@@ -251,12 +262,15 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         editions.sort { $0.date > $1.date }
         if let saved = progress.page(in: edition) { path.remember(saved, for: edition.date) }
         features.resume([edition])
+        search?.update(searchBooks)
     }
 
     func bindFeatures(_ edition: Magazine) {
         guard let index = editions.firstIndex(where: { $0.date == edition.date }) else { return }
         let previous = editions[index]
         editions[index] = edition
+        search?.update(searchBooks)
+        if pendingMatch?.date == edition.date { pendingMatch = nil }
         path.replaceIssue(edition, replacing: previous)
         overviewOffsets.removeValue(forKey: edition.date)
         guard issue.date == edition.date else { return }
@@ -355,6 +369,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(findInLibrary(_:)): return search != nil || (canNavigate && overview == nil && pageJump == nil)
         case #selector(selectAll(_:)): return readingText()?.areas.isEmpty == false
         case #selector(copyArticle(_:)): return interactiveSpread != nil
         case #selector(copy(_:)):
@@ -362,7 +377,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
             return enlarged != nil || (interactiveSpread != nil && highlight.path != nil)
         case #selector(zoomIn(_:)): return (enlarged?.zoom ?? 6) < 6
         case #selector(zoomOut(_:)), #selector(resetZoom(_:)): return (enlarged?.zoom ?? 1) > 1
-        case #selector(toggleTurnPanel(_:)): return enlarged == nil && overview == nil && pageJump == nil
+        case #selector(toggleTurnPanel(_:)): return enlarged == nil && overview == nil && pageJump == nil && search == nil
         case #selector(toggleOverview(_:)):
             item.state = overview == nil ? .off : .on
             return canNavigate && pageJump == nil
@@ -379,6 +394,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let search, search.handleEditing(event) { return true }
         if enlarged != nil, event.modifierFlags.intersection([.command, .control, .option]) == .command,
            ["=", "+"].contains(event.charactersIgnoringModifiers) {
             zoomIn(nil)
@@ -409,7 +425,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     private var canNavigate: Bool {
-        enlarged == nil && !turns.inspecting && overview?.closing != true && !revealingPage && opening == nil
+        search == nil && enlarged == nil && !turns.inspecting && overview?.closing != true && !revealingPage && opening == nil
     }
 
     private func updateFooter() {
@@ -429,6 +445,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
 
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
     override func mouseExited(with event: NSEvent) {
+        hideTerm()
         features.track(nil)
         hovered = nil
     }
@@ -436,7 +453,42 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     override func mouseMoved(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         features.track(p)
+        trackTerm(p)
         hovered = footer.frame.contains(p) ? nav.controls().first { $0.0.contains(p) }?.1 : nil
+    }
+
+    private func target(at position: CGPoint) -> TypesetPages.Target? {
+        guard let spread = interactiveSpread, let publication = issue.publication as? TypesetPages else { return nil }
+        let side = position.x >= 728 ? 1 : 0
+        let point = CGPoint(x: position.x - CGFloat(side * 728), y: position.y)
+        return publication.targets[spread + side]?.first { $0.frame.contains(point) }
+    }
+
+    private func hideTerm() {
+        termTask?.cancel()
+        termTask = nil
+        termAnchor = nil
+        termCard?.removeFromSuperview()
+        termCard = nil
+    }
+
+    private func trackTerm(_ p: CGPoint, immediate: Bool = false) {
+        let position = geometry.position(p)
+        guard press == nil, let target = target(at: position), case .term(let entry) = target.action else {
+            hideTerm()
+            return
+        }
+        let anchor = geometry.rect(target.frame, side: position.x >= 728 ? 1 : 0)
+        if anchor == termAnchor && !immediate { return }
+        hideTerm()
+        termAnchor = anchor
+        termTask = Task { [weak self] in
+            if !immediate { try? await Task.sleep(for: .milliseconds(280)) }
+            guard !Task.isCancelled, let self, interactiveSpread != nil, window?.isKeyWindow == true else { return }
+            let card = TermCard(entry, anchor: anchor, bounds: bounds)
+            termCard = card
+            addSubview(card)
+        }
     }
 
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint,
@@ -451,6 +503,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     private func prepareNavigation() {
+        hideTerm()
         stopInk()
         turns.uncover()
         features.dismissDetails()
@@ -489,6 +542,44 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         }
     }
 
+    private var searchBooks: [Magazine] {
+        [issue] + editions.filter { $0.date != issue.date }
+    }
+
+    @objc func findInLibrary(_ sender: Any?) {
+        if let search { search.focus(); return }
+        guard canNavigate, pageJump == nil, overview == nil else { return }
+        prepareNavigation()
+        let sheet = LibrarySearch(index: searchIndex, editions: searchBooks, query: lastQuery)
+        sheet.onFinish = { [weak self] match in self?.finishSearch(match) }
+        search = sheet
+        sheet.fit(bounds)
+        addSubview(sheet)
+        sheet.show()
+        updateFooter()
+    }
+
+    private func finishSearch(_ match: SearchMatch?) {
+        guard let sheet = search else { return }
+        lastQuery = sheet.query
+        search = nil
+        window?.makeFirstResponder(self)
+        sheet.close()
+        updateFooter()
+        guard let match, let book = editions.first(where: { $0.date == match.date }) else { return }
+        navigate(.open(book, match.page))
+        pendingMatch = match
+        revealMatch()
+    }
+
+    private func revealMatch() {
+        guard let match = pendingMatch, match.date == issue.date, interactiveSpread == issue.spread(match.page),
+              let selection = readingText() else { return }
+        pendingMatch = nil
+        selection.selectMatch(match)
+        paintSelection()
+    }
+
     @objc func promptForPage(_ sender: Any?) {
         guard canNavigate, overview?.indexOpen != true else { return }
         if let pageJump { pageJump.focus(); return }
@@ -515,7 +606,8 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     func restoreFocus() {
-        if let pageJump { pageJump.focus() }
+        if let search { search.focus() }
+        else if let pageJump { pageJump.focus() }
         else { window?.makeFirstResponder(self) }
     }
 
@@ -525,6 +617,8 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
 
     private func navigate(_ move: ReadingPath.Move) {
         guard canNavigate, pageJump == nil else { return }
+        pendingMatch = nil
+        hideTerm()
         features.dismissDetails()
         let from = page
         defer { features.sync() }
@@ -608,7 +702,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { cancelOperation(nil); return }
-        if pageJump != nil { return }
+        if pageJump != nil || search != nil { return }
         if enlarged != nil || loading != nil {
             if [49, 36, 76].contains(event.keyCode), !event.isARepeat { cancelOperation(nil) }
             return
@@ -639,7 +733,9 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     override func cancelOperation(_ sender: Any?) {
+        if search != nil { finishSearch(nil); return }
         if opening != nil {
+            pendingMatch = nil
             work?.cancel()
             opening = nil
             revealingPage = false
@@ -648,7 +744,8 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
             if overview != nil { hideOverview() }
             return
         }
-        if pageJump != nil { dismissJump() }
+        if termCard != nil { hideTerm() }
+        else if pageJump != nil { dismissJump() }
         else if let enlarged { enlarged.dismiss() }
         else if loading != nil { clearImage() }
         else if overview != nil { hideOverview() }
@@ -661,7 +758,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
 
     override func resetCursorRects() {
         removeAllToolTips()
-        guard enlarged == nil, pageJump == nil, opening == nil else { return }
+        guard enlarged == nil, pageJump == nil, opening == nil, search == nil else { return }
         let geo = geometry
         for (frame, destination) in nav.controls() {
             addCursorRect(frame, cursor: .pointingHand)
@@ -677,6 +774,11 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         }
         for offset in 0...1 {
             let n = (displayed?.page ?? page) + offset
+            if let publication = issue.publication as? TypesetPages {
+                for target in publication.targets[n] ?? [] {
+                    addCursorRect(geo.rect(target.frame, side: offset), cursor: .pointingHand)
+                }
+            }
             let boxes = (issue.links[n] ?? []).map(\.frame) + (issue.plates[n] ?? []).map(\.frame)
             for b in boxes {
                 addCursorRect(geo.rect(b, side: offset), cursor: .pointingHand)
@@ -685,8 +787,9 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard enlarged == nil, pageJump == nil, opening == nil else { return }
+        guard enlarged == nil, pageJump == nil, opening == nil, search == nil else { return }
         let p = convert(event.locationInWindow, from: nil)
+        hideTerm()
         let dismissed = features.dismissDetails()
         for (box, action) in nav.controls() where box.contains(p) {
             switch action {
@@ -718,13 +821,14 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         }
         let link = issue.links[n]?.first(where: { $0.frame.contains(point) })?.target
         let shift = event.modifierFlags.contains(.shift)
+        let action = target(at: pos)?.action
         if let selection = readingText(), selection.begin(pos, clicks: event.clickCount, extending: shift) {
             restoreFocus()
-            press = (p, shift || event.clickCount > 1 ? nil : link, false)
+            press = (p, shift || event.clickCount > 1 ? nil : link, shift || event.clickCount > 1 ? nil : action, false)
             paintSelection()
         } else {
             clearSelection()
-            if let link { press = (p, link, false) }
+            if link != nil || action != nil { press = (p, link, action, false) }
             else if !dismissed { dragWindow(event) }
         }
     }
@@ -738,7 +842,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     private func clearSelection(discard: Bool = false) {
         press = nil
         selection?.clear()
-        if discard { selection = nil }
+        if discard { hideTerm(); selection = nil }
         paintSelection()
     }
 
@@ -769,12 +873,18 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         guard let press else { return }
         self.press = nil
         let p = convert(event.locationInWindow, from: nil)
-        if let link = press.link, !press.dragged, hypot(p.x - press.origin.x, p.y - press.origin.y) < 3 {
-            navigate(.jump(link))
+        guard !press.dragged, hypot(p.x - press.origin.x, p.y - press.origin.y) < 3 else { return }
+        if let link = press.link { navigate(.jump(link)) }
+        else if let action = press.action, target(at: geometry.position(p))?.action == action {
+            switch action {
+            case .paper(let url): NSWorkspace.shared.open(url)
+            case .term: trackTerm(p, immediate: true)
+            }
         }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
+        hideTerm()
         let p = convert(event.locationInWindow, from: nil)
         guard let selection = readingText() else { return nil }
         let position = geometry.position(p)

@@ -37,7 +37,6 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
         let top: CGFloat
         let flow: MarkdownFlow
         let body: MarkdownFragment
-        let terms: [CGRect]
         var y: CGFloat { top + (figure?.height ?? 0) }
         var bottom: CGFloat { y + body.usedHeight }
     }
@@ -53,9 +52,19 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
     private struct Prepared {
         let flow: MarkdownFlow
         let figures: [Figure]
-        let terms: [Range<Int>]
+        let terms: [Reference]
         let body: [String]
     }
+    struct Target {
+        let frame: CGRect
+        let action: Action
+        enum Action: Equatable {
+            case term(EditionSource.Term)
+            case paper(URL)
+        }
+    }
+    private(set) var targets = [Int: [Target]]()
+    private typealias Reference = (id: String, range: Range<Int>)
     private var prepared = [String: Prepared]()
     private var theme = MarkdownTheme.sample(dark: false)
     private var captionTheme: MarkdownTheme
@@ -187,20 +196,8 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
                 text.append((source as NSString).substring(with: NSRange(block.range)))
             }
         }
-        let raw = text.joined(separator: "\n\n")
-        let token = try NSRegularExpression(pattern: #"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]"#)
-        let bodyText = NSMutableString(string: raw)
-        var terms = [Range<Int>]()
-        var removed = 0
-        for match in token.matches(in: raw, range: NSRange(location: 0, length: raw.utf16.count)) {
-            let label = match.range(at: match.range(at: 2).location == NSNotFound ? 1 : 2)
-            let start = match.range.location - removed
-            terms.append(start..<(start + label.length))
-            bodyText.replaceCharacters(in: NSRange(location: start, length: match.range.length),
-                                       with: (raw as NSString).substring(with: label))
-            removed += match.range.length - label.length
-        }
-        let flow = MarkdownFlow(MarkdownDocument(bodyText as String), typography: theme.typography, resources: resources)
+        let (body, terms) = try references(in: text.joined(separator: "\n\n"))
+        let flow = MarkdownFlow(MarkdownDocument(body), typography: theme.typography, resources: resources)
         return Prepared(flow: flow, figures: figures, terms: terms,
                         body: flow.document.blocks.map { $0.plainText() })
     }
@@ -267,9 +264,10 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
                 labels[page] = featured ? "Featured" : "Interested"
                 if let title = header.first {
                     let heading = title.rect.offsetBy(dx: left, dy: 0)
-                    let metadata = Magazine.Note(heading: heading, english: basic.title,
+                    var metadata = Magazine.Note(heading: heading, english: basic.title,
                         authors: header[2].string.string, category: category,
                         body: article.body)
+                    metadata.version = basic.version
                     let summary = self.source.papers.first { $0.basic.id == basic.id }?.out.summary ?? ""
                     book.articles.append(Magazine.Article(id: basic.id, title: note.title, page: page,
                         summary: summary, figure: figures.first?.file, note: featured ? nil : metadata))
@@ -283,8 +281,10 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
                 }
             }
             if figure != nil { nextFigure += 1 }
+            if !header.isEmpty { registerLinks(basic, page, pdf: header[3].rect, abstract: header[4].rect) }
+            register(terms, page, body, y: y + (figure?.height ?? 0))
             pages[page, default: []].append(Portion(id: basic.id, header: header, rules: rules, figure: figure, number: nextFigure, top: y,
-                                                  flow: flow, body: body, terms: terms.flatMap { body.selectionRects($0).map(\.rect) }))
+                                                  flow: flow, body: body))
             if body.isFinished { break }
             cursor = body.end
             block = body.lines.last?.block ?? block
@@ -296,6 +296,7 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
     func draw(_ page: Int, in ctx: CGContext) throws {
         if let insert = book.insert, insert.articleID(on: page) != nil {
             try insert.draw(page, in: ctx) { _ in throw CocoaError(.fileReadCorruptFile) }
+            drawTerms(page, in: ctx)
             for plate in book.plates[page] ?? [] {
                 ctx.saveGState()
                 ctx.setBlendMode(.multiply)
@@ -362,17 +363,23 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
             ctx.setFillColor(NSColor.paperLine.cgColor)
             ctx.fill(CGRect(x: 313.5, y: part.y, width: 1, height: part.body.usedHeight))
             draw(part.body, at: 0, part.y, theme.palette)
-            ctx.saveGState()
-            ctx.setStrokeColor(NSColor.paperMuted.cgColor)
-            ctx.setLineDash(phase: 0, lengths: [1, 2])
-            for rect in part.terms {
-                let y = part.y + rect.maxY - 2
-                ctx.move(to: CGPoint(x: rect.minX, y: y))
-                ctx.addLine(to: CGPoint(x: rect.maxX, y: y))
-            }
-            ctx.strokePath()
-            ctx.restoreGState()
         }
+        ctx.translateBy(x: left ? -36 : -64, y: 0)
+        drawTerms(page, in: ctx)
+    }
+
+    private func drawTerms(_ page: Int, in ctx: CGContext) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.setStrokeColor(NSColor.paperMuted.cgColor)
+        ctx.setLineDash(phase: 0, lengths: [1, 2])
+        for target in targets[page] ?? [] {
+            guard case .term = target.action else { continue }
+            let rect = target.frame
+            ctx.move(to: CGPoint(x: rect.minX, y: rect.maxY - 2))
+            ctx.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - 2))
+        }
+        ctx.strokePath()
     }
 }
 
@@ -439,6 +446,26 @@ extension TypesetPages {
                 book.articles.append(.init(id: article.id, title: article.title, page: page, summary: article.summary,
                                            figure: article.figure, note: nil))
                 if let id = article.id { book.paperPages?[id] = page }
+                if let paper = source.papers.first(where: { $0.basic.id == article.id }), proof.selectable.links.count == 2 {
+                    registerLinks(paper.basic, page, pdf: proof.selectable.links[1].rect, abstract: proof.selectable.links[0].rect, absolute: true)
+                }
+                if let id = article.id, let original = prepared[id], let run = ReadingRun(proof.selectable) {
+                    let text = proof.selectable.text as NSString
+                    let sourceText = original.flow.document.source as NSString
+                    var cursor = 0
+                    for ref in original.terms {
+                        guard let term = source.terms[ref.id] else { continue }
+                        let label = sourceText.substring(with: NSRange(ref.range))
+                        let match = text.range(of: label, range: NSRange(location: cursor, length: text.length - cursor))
+                        guard match.location != NSNotFound else { continue }
+                        cursor = NSMaxRange(match)
+                        for box in run.rects(match.location..<cursor) {
+                            let side = box.midX >= 728 ? 1 : 0
+                            let frame = box.offsetBy(dx: -CGFloat(side * 728), dy: 0)
+                            targets[page + side, default: []].append(Target(frame: frame, action: .term(term)))
+                        }
+                    }
+                }
                 if let plate = proof.plate { book.plates[page] = [plate] }
             }
         }
@@ -533,12 +560,9 @@ extension TypesetPages {
         matter[page] = sheet
     }
 
-    private func guide(_ key: String, title: String, page: inout Int) throws {
-        let section = key.capitalized
-        let raw = source.guides[key] ?? nil
-        guard let raw, !raw.isEmpty else { labels[page] = section; return }
+    private func references(in raw: String) throws -> (String, [Reference]) {
         let pattern = try NSRegularExpression(pattern: #"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]"#)
-        var refs = [(String, Range<Int>)]()
+        var refs = [Reference]()
         var body = ""
         let ns = raw as NSString
         var offset = 0
@@ -548,10 +572,36 @@ extension TypesetPages {
             let label = match.range(at: 2).location == NSNotFound ? source.terms[id]?.term ?? id : ns.substring(with: match.range(at: 2))
             let start = body.utf16.count
             body += label
-            if id.hasPrefix("@") { refs.append((String(id.dropFirst()), start..<body.utf16.count)) }
+            refs.append((id, start..<body.utf16.count))
             offset = NSMaxRange(match.range)
         }
         body += ns.substring(from: offset)
+        return (body, refs)
+    }
+
+    private func register(_ refs: [Reference], _ page: Int, _ fragment: MarkdownFragment, y: CGFloat) {
+        for ref in refs {
+            guard let term = source.terms[ref.id] else { continue }
+            for box in fragment.selectionRects(ref.range) {
+                let frame = box.rect.offsetBy(dx: page.isMultiple(of: 2) ? 64 : 36, dy: y)
+                targets[page, default: []].append(Target(frame: frame, action: .term(term)))
+            }
+        }
+    }
+
+    private func registerLinks(_ basic: EditionSource.Paper.Basic, _ page: Int, pdf: CGRect, abstract: CGRect, absolute: Bool = false) {
+        let x: CGFloat = absolute ? 0 : page.isMultiple(of: 2) ? 64 : 36
+        for (path, box) in [("abs", abstract), ("pdf", pdf)] {
+            let url = URL(string: "https://arxiv.org")!.appending(path: path).appending(component: "\(basic.id)v\(basic.version)")
+            targets[page, default: []].append(Target(frame: box.offsetBy(dx: x, dy: 0), action: .paper(url)))
+        }
+    }
+
+    private func guide(_ key: String, title: String, page: inout Int) throws {
+        let section = key.capitalized
+        let raw = source.guides[key] ?? nil
+        guard let raw, !raw.isEmpty else { labels[page] = section; return }
+        let (body, refs) = try references(in: raw)
         let flow = MarkdownFlow(MarkdownDocument(body), typography: theme.typography, resources: resources)
         var cursor = MarkdownPosition.start
         while true {
@@ -560,9 +610,10 @@ extension TypesetPages {
             guard !fragment.isEmpty, fragment.end != cursor else { throw CocoaError(.fileReadCorruptFile) }
             matter[page]?.lines[0].size.height = fragment.usedHeight
             matter[page]?.fragments.append(.init(flow: flow, fragment: fragment, palette: theme.palette, x: 0, y: 94))
-            for (id, range) in refs {
+            register(refs, page, fragment, y: 94)
+            for (id, range) in refs where id.hasPrefix("@") {
                 for selection in fragment.selectionRects(range) {
-                    destinations.append(.init(page: page, frame: selection.rect.offsetBy(dx: 0, dy: 94), paper: id))
+                    destinations.append(.init(page: page, frame: selection.rect.offsetBy(dx: 0, dy: 94), paper: String(id.dropFirst())))
                 }
             }
             if fragment.isFinished { break }
@@ -629,8 +680,14 @@ extension TypesetPages {
             y = head.rect.maxY + 6 + body.usedHeight
             matter[page]?.text.append(Text(basic.categories.joined(separator: " · "), font: folioFont,
                                            color: .paperMuted, x: x, y: y, width: 178))
-            matter[page]?.text.append(Text("\(basic.id)v\(basic.version)    en", font: folioFont, color: .paperInk,
-                                           x: x, y: y, width: 298.5, alignment: .right))
+            func rightAligned(_ label: String, end: CGFloat) -> Text {
+                let width = ceil((label as NSString).size(withAttributes: [.font: folioFont]).width + 1)
+                return Text(label, font: folioFont, color: .paperInk, x: end - width, y: y)
+            }
+            let en = rightAligned("en", end: x + 298.5)
+            let id = rightAligned("\(basic.id)v\(basic.version)", end: en.rect.minX - 12)
+            matter[page]?.text += [id, en]
+            registerLinks(basic, page, pdf: en.rect, abstract: id.rect)
             y += 24
             let top = head.rect.minY - 8
             matter[page]?.articles.append(ArticleArea(id: basic.id, frame: CGRect(x: x, y: top, width: 298.5, height: y - top)))
@@ -685,6 +742,10 @@ extension TypesetPages {
 }
 
 extension TypesetPages {
+    func searchTitle(_ id: String) -> String? {
+        book.articles.first { $0.id == id }?.title ?? source.papers.first { $0.basic.id == id }?.basic.title
+    }
+
     func readingSelection(on spread: Int) -> ReadingSelection {
         var areas = [ArticleArea]()
         for page in spread...spread + 1 {
