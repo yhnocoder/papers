@@ -3,11 +3,20 @@ import Foundation
 import ImageIO
 
 struct Magazine: Decodable, Sendable {
+    struct Note: Decodable {
+        let heading: CGRect
+        let english: String
+        let authors: String
+        let category: String
+        let body: [String]
+    }
     struct Article: Decodable {
+        let id: String?
         let title: String
-        let page: Int
+        var page: Int
         let summary: String
         let figure: String?
+        let note: Note?
     }
     struct Paper: Decodable {
         let id: String
@@ -23,20 +32,32 @@ struct Magazine: Decodable, Sendable {
         let frame: CGRect
         let target: Int
     }
+    struct Reference: Decodable {
+        let frame: CGRect
+        let target: Int
+        let section: String?
+    }
 
     let date: String
-    let pages: Int
-    let paperPages: [String: Int]?
-    let sections: [String: Int]
-    let articles: [Article]
-    let featuredCount: Int
+    var pages: Int
+    var paperPages: [String: Int]?
+    var sections: [String: Int]
+    var articles: [Article]
+    var featuredCount: Int
     let relatedCount: Int
-    let relatedLast: Int?
-    let plates: [Int: [Plate]]
-    let links: [Int: [Link]]
+    var relatedLast: Int?
+    var plates: [Int: [Plate]]
+    var links: [Int: [Link]]
+    let references: [Int: [Reference]]?
     let dropped: [Paper]
 
     private var directory: String?
+    var insert: FeaturedInsert?
+
+    private enum CodingKeys: String, CodingKey {
+        case date, pages, paperPages, sections, articles, featuredCount, relatedCount, relatedLast
+        case plates, links, references, dropped
+    }
 
     static func load(from folder: String = "Pages") throws -> Self {
         let data = try Data(contentsOf: asset(folder + "/issue.json"))
@@ -130,6 +151,8 @@ enum Presentation: Equatable {
 
 struct SpreadGeometry {
     static let page = CGRect(x: 0, y: 0, width: 728, height: 920)
+    static let footerHeight: CGFloat = 36
+    static let stackDepth: CGFloat = 9
     let size: CGSize
     let zoom: CGFloat
     let origin: CGPoint
@@ -137,7 +160,10 @@ struct SpreadGeometry {
     init(_ size: CGSize, presentation: Presentation) {
         self.size = size
         let top = presentation.topMargin
-        let height = size.height - top - 43
+        let available = size.height - top
+        let fit = min((size.width - 34) / 1456, (available - Self.footerHeight) / (920 + Self.stackDepth))
+        let footer = presentation == .reference ? 43 : max(43, Self.footerHeight + Self.stackDepth * fit)
+        let height = available - footer
         zoom = max(0.01, min((size.width - 34) / 1456, height / 920))
         origin = CGPoint(x: size.width / 2 - zoom * 728, y: top + (height - zoom * 920) / 2)
     }
@@ -195,7 +221,11 @@ final class PrintedPages: PageContent {
     }
 
     func draw(_ page: Int, in context: CGContext) throws {
-        context.paint(try bitmap("\(page).png"), at: SpreadGeometry.page)
+        if let insert = issue.insert {
+            try insert.draw(page, in: context) { try self.bitmap("\($0).png") }
+        } else {
+            context.paint(try bitmap("\(page).png"), at: SpreadGeometry.page)
+        }
         context.saveGState()
         defer { context.restoreGState() }
         context.setBlendMode(.multiply)

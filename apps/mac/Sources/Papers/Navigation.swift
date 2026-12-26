@@ -43,6 +43,22 @@ struct ReadingPath {
         focus = page
     }
 
+    mutating func replaceIssue(_ updated: Magazine, replacing previous: Magazine? = nil) {
+        history = history.map { entry in
+            guard entry.issue.date == updated.date else { return entry }
+            return Position(issue: updated, focus: updated.remap(entry.focus, from: entry.issue))
+        }
+        guard updated.date == issue.date else {
+            if let previous, let focus = positions[updated.date] {
+                positions[updated.date] = updated.remap(focus, from: previous)
+            }
+            return
+        }
+        focus = updated.remap(focus, from: issue)
+        positions[updated.date] = focus
+        issue = updated
+    }
+
     mutating func move(_ move: Move) {
         switch move {
         case .turn(let page):
@@ -80,7 +96,7 @@ extension Magazine {
 @MainActor
 struct Navigation {
     enum Destination: Equatable {
-        case contents, fullscreen, page(Int), dropped, jump, back
+        case contents, fullscreen, page(Int), turn(Int), dropped, jump, back
     }
 
     let issue: Magazine
@@ -91,8 +107,46 @@ struct Navigation {
     var hovered: Destination?
     var showingContents = false
     var browsingEditions = false
+    var trailingSpace: CGFloat = 0
+    var selecting = false
 
     var jumpRect: CGRect { controls().first { $0.1 == .jump }?.0 ?? .zero }
+    private var centerY: CGFloat { size.height - SpreadGeometry.footerHeight / 2 }
+    private var numberWidth: CGFloat { CGFloat(3 * String(issue.pages).count + 4) * 6.8 }
+    var selectionInset: CGFloat { 15 + 2 * 26 + numberWidth + 6 }
+
+    private func pageControls(_ count: String, in ctx: CGContext?) -> [(CGRect, Destination)] {
+        let y = centerY
+        let box = CGRect(x: 41, y: y - 13, width: numberWidth, height: 26)
+        var hits: [(CGRect, Destination)] = [(box, .jump)]
+        let ink = NSColor(srgbRed: 244/255, green: 240/255, blue: 230/255, alpha: 1)
+        if ctx != nil {
+            let number = NSAttributedString(string: count, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+                .foregroundColor: ink.withAlphaComponent(hovered == .jump ? 1 : 0.84)
+            ])
+            let extent = number.size()
+            number.draw(at: CGPoint(x: box.midX - extent.width / 2, y: y - extent.height / 2))
+        }
+        for step in [-1, 1] {
+            let target = page + 2 * step
+            guard (1...issue.pages).contains(target) else { continue }
+            let destination = Destination.turn(target)
+            let button = CGRect(x: step == -1 ? 15 : box.maxX, y: box.minY, width: 26, height: 26)
+            hits.append((button, destination))
+            guard let ctx else { continue }
+            let dx = CGFloat(step) * 2.5
+            ctx.saveGState()
+            ctx.setStrokeColor(ink.withAlphaComponent(hovered == destination ? 1 : 0.78).cgColor)
+            ctx.setLineWidth(1.25)
+            ctx.setLineJoin(.round)
+            ctx.addLines(between: [CGPoint(x: button.midX - dx, y: y - 5), CGPoint(x: button.midX + dx, y: y),
+                                   CGPoint(x: button.midX - dx, y: y + 5)])
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+        return hits
+    }
 
     func controls(in ctx: CGContext? = nil) -> [(CGRect, Destination)] {
         if browsingEditions {
@@ -102,19 +156,19 @@ struct Navigation {
             let text = NSAttributedString(string: title, attributes: [
                 .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: ink, .kern: 0.4
             ])
-            let box = CGRect(x: size.width/2 - text.size().width/2, y: size.height - 28,
+            let box = CGRect(x: size.width/2 - text.size().width/2, y: centerY - 8,
                              width: ceil(text.size().width), height: 16)
             if ctx != nil { text.draw(in: box) }
             return [(box.insetBy(dx: -9, dy: -5), .contents)]
         }
+        let count = "\(issue.rangeLabel(page)) / \(issue.pages)"
+        if selecting && !showingContents { return pageControls(count, in: ctx) }
         let sections = issue.sections.sorted { $0.value < $1.value }
         let active = sections.last { $0.value <= page + 1 }?.key
-        let count = "\(issue.rangeLabel(page)) / \(issue.pages)"
         var labels: [(String, Destination)] = [("", .contents), ("", .fullscreen)]
         labels += sections.map { ($0.key, .page($0.value)) }
         if !issue.dropped.isEmpty { labels.append(("Dropped ↗", .dropped)) }
         labels.append((count, .jump))
-        let numberWidth = CGFloat(3 * String(issue.pages).count + 4) * 6.8
         let width = 29 + labels.dropFirst(2).dropLast().reduce(CGFloat.zero) { $0 + CGFloat($1.0.count) * 6.65 }
                   + numberWidth + CGFloat(labels.count - 1) * 16 + 6
         if let previous {
@@ -122,7 +176,15 @@ struct Navigation {
             labels.append(("← 返回 \(target)", .back))
         }
         var x = (size.width - width) / 2
-        let y = size.height - 20
+        var gap: CGFloat = 16
+        if trailingSpace > 0 {
+            let full = width + (previous == nil ? 0 : 104)
+            let available = size.width - trailingSpace - 24
+            let adjustment = max(0, full - available)
+            gap -= adjustment / CGFloat(labels.count - 1)
+            x = min(x, available - full + adjustment + 12)
+        }
+        let y = centerY
         var hits = [(CGRect, Destination)]()
         for (label, destination) in labels {
             let w: CGFloat
@@ -133,8 +195,9 @@ struct Navigation {
             case .back: w = 88
             default: w = CGFloat(label.count) * 6.65
             }
-            defer { x += w + 16 }
-            hits.append((CGRect(x: x - 6, y: y - 12, width: w + 12, height: 24), destination))
+            defer { x += w + gap }
+            let padding = min(6, (gap - 1) / 2)
+            hits.append((CGRect(x: x - padding, y: y - 12, width: w + 2 * padding, height: 24), destination))
             guard let ctx else { continue }
             let highlight = hovered == destination
             let selected = label == active || destination == .back || (destination == .contents && showingContents)

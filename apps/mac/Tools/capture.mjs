@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join, resolve, basename } from 'node:path'
+import { blocks, plain } from '../../../packages/press/src/markup.ts'
 
 const [site, editionPath, figures, output, icon] = process.argv.slice(2)
 if (!output) throw new Error('capture.mjs <built site> <edition.json> <figures> <output> [icon.svg]')
 const { chromium } = createRequire(resolve(import.meta.dirname, '../../../packages/press/package.json'))('playwright-core')
 const issue = JSON.parse(await readFile(editionPath))
+const papers = new Map(issue.papers.map(p => [p.basic.id, p]))
 const images = new Map()
 for (const paper of issue.papers) {
   const note = (paper.featured ?? paper.interested)?.note
@@ -73,10 +75,10 @@ try {
     paperPages: Object.fromEntries(Object.entries(plan.refs).filter(([id, page]) => page > 0 && !id.startsWith('@'))),
     sections: { Briefing: 1, Featured: plan.stories[0]?.page, Interested: plan.interested ?? undefined, Related: plan.related ?? undefined },
     featuredCount: plan.stories.length, relatedCount: plan.counts.related, relatedLast: plan.last,
-    articles: [...plan.stories, ...plan.notes].map(({page, title, summary, figure}) => ({
-      page, title, summary, figure: figure ? basename(new URL(figure, origin).pathname) : null
+    articles: [...plan.stories, ...plan.notes].map(({id, page, title, summary, figure}) => ({
+      id, page, title, summary, figure: figure ? basename(new URL(figure, origin).pathname) : null
     })),
-    plates: {}, links: {}, dropped: issue.papers.filter(p=>p.tier==='out').map(p=>({title:p.basic.title,id:p.basic.id}))
+    plates: {}, links: {}, references: {}, dropped: issue.papers.filter(p=>p.tier==='out').map(p=>({title:p.basic.title,id:p.basic.id}))
   }
   for (const [name, image] of images) await writeFile(join(pages, name), image)
   await page.setViewportSize({ width: 728, height: 920 })
@@ -89,7 +91,7 @@ try {
   #book .page {visibility:hidden!important} #book .page.capture {visibility:visible!important}
   `})
   for (let i=0; i<plan.pages; i++) {
-    const { plates, links } = await page.evaluate(i => {
+    const { plates, links, heads, references } = await page.evaluate(i => {
       document.querySelector('.capture')?.classList.remove('capture')
       const sheet = document.querySelectorAll('.page')[i]
       sheet.classList.add('capture')
@@ -98,6 +100,15 @@ try {
         return [[x,y],[width,height]]
       }
       return {
+        heads: [...sheet.querySelectorAll('.st-head.sm')].map(head => ({
+          heading: box(head.querySelector('h2')),
+          authors: head.querySelector('.by span').textContent,
+          category: head.querySelector('.dir').textContent
+        })),
+        references: [...sheet.querySelectorAll('.ix i, .toc i')].filter(n => Number(n.textContent) > 0).map(n => ({
+          frame: box(n), target: Number(n.textContent),
+          section: n.closest('li')?.querySelector('small').textContent
+        })),
         plates: [...sheet.querySelectorAll('.plate img')].map(img => ({
           file:new URL(img.src).pathname.split('/').pop(), frame:box(img),
           label:img.closest('figure').querySelector('figcaption b').textContent, caption:img.alt
@@ -107,6 +118,18 @@ try {
         })).filter(l=>l.target>0)
       }
     }, i)
+    const notes = metadata.articles.slice(plan.stories.length).filter(a => a.page === i+1)
+    if (heads.length !== notes.length) throw Error(`Missing article heading on page ${i+1}`)
+    notes.forEach((article, index) => {
+      const paper = papers.get(article.id)
+      const body = blocks(paper.interested.note.body).flatMap(block => {
+        if (block.type === 'figure') return []
+        if (block.type === 'list') return block.items.map(item => '· ' + plain(item))
+        return [plain(block.content)]
+      })
+      article.note = { ...heads[index], english: paper.basic.title, body }
+    })
+    if (references.length) metadata.references[i+1] = references
     metadata.plates[i+1] = plates
     metadata.links[i+1] = links
     await page.screenshot({path:join(pages,(i+1) + '.png'), omitBackground:true, animations:'disabled'})

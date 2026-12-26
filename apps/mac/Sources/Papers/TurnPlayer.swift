@@ -9,6 +9,7 @@ final class TurnPlayer: NSObject {
     private var link: CADisplayLink?
     private var loading = Set<Int>()
     private var generation = 0
+    private(set) var concealedSpread: ClosedRange<Int>?
     private var waiting = [Int]()
     private var keep = Set<Int>()
     private var lastTick = 0.0
@@ -51,13 +52,24 @@ final class TurnPlayer: NSObject {
         } catch { fail(error) }
     }
 
-    func changeIssue() {
+    func changeIssue(concealing spread: Int? = nil) {
         stop()
+        concealedSpread = spread.map { $0...($0 + 1) }
         generation += 1
         loading.removeAll()
         renderer?.clearPages()
         panel?.close()
         panel = nil
+    }
+
+    func uncover() {
+        guard let spread = concealedSpread else { return }
+        concealedSpread = nil
+        invalidate(Set(spread))
+    }
+
+    func invalidate(_ pages: Set<Int>) {
+        for page in pages { renderer?.discard(page) }
     }
 
     private func fail(_ error: Error) {
@@ -93,13 +105,19 @@ final class TurnPlayer: NSObject {
         while loading.count < 3 && !waiting.isEmpty {
             let page = waiting.removeFirst()
             loading.insert(page)
+            let ribbons = reader.ribbons(on: page)
+            let concealed = concealedSpread?.contains(page) == true
             Task { [weak self, issue = reader.issue, generation] in
                 do {
-                    let texture = try await renderer.loader.load(page, issue: issue)
+                    let texture = try await renderer.loader.load(page, issue: issue, concealed: concealed, ribbons: ribbons)
                     guard let self, self.generation == generation else { return }
                     loading.remove(page)
                     if keep.contains(page) {
-                        renderer.install(texture, page: page, keeping: keep)
+                        if concealed == (concealedSpread?.contains(page) == true), reader.ribbons(on: page) == ribbons {
+                            renderer.install(texture, page: page, keeping: keep)
+                        } else {
+                            waiting.insert(page, at: 0)
+                        }
                     }
                     if let pending { show(pending) }
                     fillQueue()

@@ -2,7 +2,7 @@ import AppKit
 
 @main
 enum NavigationChecks {
-    @MainActor static func main() throws {
+    @MainActor static func main() async throws {
         let data = try Data(contentsOf: URL(filePath: CommandLine.arguments[1]))
         let issue = try JSONDecoder().decode(Magazine.self, from: data)
         precondition(issue.date == "2026-12-10" && issue.pages == 34)
@@ -12,11 +12,17 @@ enum NavigationChecks {
         let next = try JSONDecoder().decode(Magazine.self, from: Data(changed.utf8))
         checkSwitching(issue, next)
         try checkProgress(issue, next, data)
+        try checkFeatures(issue, next)
+        try await checkParallelJobs(issue)
         for (width, height) in [(760,520), (890,630), (990,750), (1280,800), (1512,982), (1728,1117), (2560,1440)] {
             let size = CGSize(width: width, height: height)
             checkFooter(issue, size)
             for mode in [Presentation.window(buttonBottom: 28), .immersive(safeTop: 37), .reference] {
                 let geometry = SpreadGeometry(size, presentation: mode)
+                if mode != .reference {
+                    let bottom = geometry.rect(SpreadGeometry.page, side: 1).maxY + geometry.zoom * SpreadGeometry.stackDepth
+                    precondition(bottom <= size.height - SpreadGeometry.footerHeight + 0.01)
+                }
                 checkOverview(issue, geometry, indexOpen: false)
                 checkOverview(issue, geometry, indexOpen: true)
             }
@@ -129,6 +135,12 @@ enum NavigationChecks {
         }
         let browsing = Navigation(issue: issue, page: 19, size: size, browsingEditions: true)
         precondition(browsing.controls().map(\.1) == [.contents] && browsing.jumpRect.isEmpty)
+        let selecting = Navigation(issue: issue, page: 19, size: size, selecting: true)
+        let footer = CGRect(x: 0, y: size.height - SpreadGeometry.footerHeight, width: size.width,
+                            height: SpreadGeometry.footerHeight)
+        for mode in [first, last, browsing, selecting] {
+            precondition(mode.controls().allSatisfy { footer.contains($0.0) })
+        }
     }
 
     @MainActor static func checkOverview(_ issue: Magazine, _ geometry: SpreadGeometry, indexOpen: Bool) {

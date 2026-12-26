@@ -10,11 +10,24 @@ struct Frame: Equatable {
     var geometry: SpreadGeometry { SpreadGeometry(size, presentation: presentation) }
 }
 
+struct PrintedSpread: Sendable {
+    let backdrop: CGImage
+    let image: CGImage
+    var exposure: Exposure?
+
+    struct Exposure: Sendable {
+        static let left = CGRect(x: 30, y: 55, width: 640, height: 848)
+        static let right = left.offsetBy(dx: 2 * (SpreadGeometry.page.width - left.midX), dy: 0)
+        let paper: CGImage
+        let pixels: CGRect
+        let bands: FeatureProof.Bands
+    }
+}
+
 final class Press {
     private let oil: CGImage
     private lazy var desk = Desk(oil: oil)
     private lazy var canopy = Canopy(oil: oil)
-    private var sunlight: CGImage?
     private let paper: CGImage
     private let crease: CGImage
     private lazy var stack = PaperStack()
@@ -38,34 +51,52 @@ final class Press {
         ghosts.removeAll()
     }
 
-    func draw(_ frame: Frame) throws -> CGImage {
-        let geometry = frame.geometry
-        if frame.size != previous?.size || frame.scale != previous?.scale {
-            background = desk.render(size: frame.size, scale: frame.scale)
-            sunlight = nil
-        }
-        if previous?.presentation != frame.presentation { sunlight = nil }
+    private func backdrop(_ frame: Frame) -> CGImage {
+        if let previous, let background, previous.size == frame.size, previous.scale == frame.scale,
+           previous.presentation == frame.presentation { return background }
         previous = frame
-        let ctx = CGContext.canvas(frame.size, scale: frame.scale)
-        ctx.paint(background!, at: CGRect(origin: .zero, size: frame.size))
+        let wood = desk.render(size: frame.size, scale: frame.scale)
         if frame.presentation.isFullScreen {
-            if sunlight == nil {
-                sunlight = canopy.light(background!, scale: frame.scale, fadeToBlack: frame.presentation == .fullScreen)
-            }
-            if let sunlight {
-                ctx.paint(sunlight, at: CGRect(x: 0, y: 0, width: frame.size.width, height: CGFloat(sunlight.height) / frame.scale))
-            }
-            shadeDesk(in: ctx, geometry: geometry)
+            let ctx = CGContext.canvas(frame.size, scale: frame.scale)
+            ctx.paint(wood, at: CGRect(origin: .zero, size: frame.size))
+            let sunlight = canopy.light(wood, scale: frame.scale, fadeToBlack: frame.presentation == .fullScreen)
+            ctx.paint(sunlight, at: CGRect(x: 0, y: 0, width: frame.size.width, height: CGFloat(sunlight.height) / frame.scale))
+            shadeDesk(in: ctx, geometry: SpreadGeometry(frame.size, presentation: frame.presentation))
+            background = ctx.makeImage()
+        } else {
+            background = wood
         }
+        return background!
+    }
+
+    func spread(_ frame: Frame) throws -> PrintedSpread {
+        let background = backdrop(frame)
+        let ctx = CGContext.canvas(frame.size, scale: frame.scale)
+        try book(frame, in: ctx)
+        return PrintedSpread(backdrop: background, image: ctx.makeImage()!)
+    }
+
+    func draw(_ frame: Frame) throws -> CGImage {
+        let ctx = CGContext.canvas(frame.size, scale: frame.scale)
+        ctx.paint(backdrop(frame), at: CGRect(origin: .zero, size: frame.size))
+        try book(frame, in: ctx)
+        return ctx.makeImage()!
+    }
+
+    private func book(_ frame: Frame, in ctx: CGContext) throws {
+        let geometry = frame.geometry
         ctx.translateBy(x: geometry.origin.x, y: geometry.origin.y)
         ctx.scaleBy(x: geometry.zoom, y: geometry.zoom)
         stack.draw(in: ctx, progress: CGFloat(frame.page - 1) / CGFloat(max(1, count - 2)))
+        try faces(frame.page, in: ctx, ink: true)
+    }
+
+    private func faces(_ page: Int, in ctx: CGContext, ink: Bool) throws {
         try Task.checkCancellation()
-        try face(frame.page, left: true, in: ctx)
+        try face(page, left: true, in: ctx, ink: ink)
         try Task.checkCancellation()
-        ctx.translateBy(x: 728, y: 0)
-        try face(frame.page + 1, left: false, in: ctx)
-        return ctx.makeImage()!
+        ctx.translateBy(x: SpreadGeometry.page.width, y: 0)
+        try face(page + 1, left: false, in: ctx, ink: ink)
     }
 
     private func shadeDesk(in ctx: CGContext, geometry: SpreadGeometry) {
@@ -89,7 +120,24 @@ final class Press {
         return ghost
     }
 
-    func face(_ page: Int, left: Bool, in ctx: CGContext) throws {
+    func paper(for frame: Frame, bands: FeatureProof.Bands) throws -> PrintedSpread.Exposure {
+        let geometry = frame.geometry
+        let scale = CGAffineTransform(scaleX: frame.scale, y: frame.scale)
+        let bodies = [PrintedSpread.Exposure.left, PrintedSpread.Exposure.right].map {
+            geometry.rect($0, side: 0).applying(scale).integral
+        }
+        let pixels = bodies[0].union(bodies[1])
+        let ctx = CGContext.canvas(pixels.size, scale: 1)
+        // Keep both pages on one timeline without painting over the binding.
+        ctx.translateBy(x: -pixels.minX, y: -pixels.minY)
+        ctx.clip(to: bodies)
+        ctx.translateBy(x: geometry.origin.x * frame.scale, y: geometry.origin.y * frame.scale)
+        ctx.scaleBy(x: geometry.zoom * frame.scale, y: geometry.zoom * frame.scale)
+        try faces(frame.page, in: ctx, ink: false)
+        return .init(paper: ctx.makeImage()!, pixels: pixels, bands: bands)
+    }
+
+    func face(_ page: Int, left: Bool, in ctx: CGContext, ink: Bool = true) throws {
         guard page <= count else { return }
         ctx.saveGState()
         defer { ctx.restoreGState() }
@@ -118,7 +166,7 @@ final class Press {
             }
         }
         ctx.paint(crease, at: CGRect(x: left ? 692 : -36, y: 0, width: 48, height: 920))
-        try pages.draw(page, in: ctx)
+        if ink { try pages.draw(page, in: ctx) }
         let reverse = page + (left ? -1 : 1)
         if reverse > 0 && reverse <= count {
             ctx.saveGState()
@@ -141,11 +189,18 @@ final class Press {
 actor Studio {
     private var press: Press?
     private var date: String?
-    func render(_ frame: Frame, issue: Magazine) throws -> CGImage {
+    private var insert: FeaturedInsert?
+    func render(_ frame: Frame, issue: Magazine, reveal: Bool) throws -> PrintedSpread {
         try Task.checkCancellation()
         if press == nil { press = try Press(pages: PrintedPages(issue), count: issue.pages) }
-        else if date != issue.date { press?.changeIssue(issue) }
+        else if date != issue.date || insert !== issue.insert { press?.changeIssue(issue) }
         date = issue.date
-        return try press!.draw(frame)
+        insert = issue.insert
+        var spread = try press!.spread(frame)
+        if reveal, frame.page == issue.sections["Featured"], let bands = issue.insert?.proofs.first?.bands {
+            try Task.checkCancellation()
+            spread.exposure = try press!.paper(for: frame, bands: bands)
+        }
+        return spread
     }
 }

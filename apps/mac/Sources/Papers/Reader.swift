@@ -1,8 +1,9 @@
 import AppKit
 
 final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTipOwner {
-    private let editions: [Magazine]
+    private var editions: [Magazine]
     private let progress: ReadingProgress
+    let archive: FeatureArchive?
     var issue: Magazine { path.issue }
     let meter = FrameMeter()
     private let studio = Studio()
@@ -10,7 +11,9 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     private var work: Task<Void, Never>?
     private var requested: Frame?
     private var displayed: Frame?
-    private var staged: (frame: Frame, image: CGImage)?
+    private var staged: (frame: Frame, spread: PrintedSpread)?
+    private var ink: InkReveal?
+    private lazy var features = FeatureTools(reader: self)
     private var path: ReadingPath
     private var opening: ReadingPath?
     private var page: Int { path.spread }
@@ -18,12 +21,13 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     private var overviewOffsets = [String: CGFloat]()
     private var revealingPage = false
     private var pageJump: PageJump?
+    let footer = ReaderFooter()
     private var footerArea: NSTrackingArea?
     private var hovered: Navigation.Destination? {
-        didSet { if oldValue != hovered { setNeedsDisplay(footerRect) } }
+        didSet { if oldValue != hovered { footer.hover(hovered) } }
     }
-    private var footerRect: NSRect { NSRect(x: 0, y: bounds.height - 34, width: bounds.width, height: 34) }
     private var scene: CGImage?
+    private var backdrop: CGImage?
     private var enlarged: FigureViewer?
     private var loading: Task<Void, Never>?
 
@@ -32,16 +36,21 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     override var acceptsFirstResponder: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
-    init(_ primary: Magazine, editions: [Magazine], progress: ReadingProgress) {
-        self.editions = editions
+    init(_ primary: Magazine, editions: [Magazine], progress: ReadingProgress, archive: FeatureArchive? = nil) {
+        let restored = archive?.restoring(editions) ?? editions
+        self.editions = restored
         self.progress = progress
-        path = progress.restore(primary: primary, editions: editions)
+        self.archive = archive
+        let initial = restored.first { $0.date == primary.date } ?? primary
+        path = progress.restore(primary: initial, editions: restored)
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
+        addSubview(footer)
         addSubview(meter)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Papers · \(issue.date)")
+        features.resume(restored)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -51,11 +60,26 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         if window != nil && scene == nil { turns.warm(page) }
     }
     override func viewDidChangeBackingProperties() { refresh() }
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        features.sync()
+        refresh()
+    }
     override func layout() {
         super.layout()
         positionMeter()
+        features.sync()
         refresh()
     }
+
+    func windowWillClose(_ notification: Notification) {
+        work?.cancel()
+        stopInk()
+        turns.stop()
+        features.stop()
+    }
+
+    func windowDidResignKey(_ notification: Notification) { features.track(nil) }
 
     func windowDidEnterFullScreen(_ notification: Notification) { refresh() }
     func windowDidExitFullScreen(_ notification: Notification) { refresh() }
@@ -87,14 +111,16 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     private func refresh(preparing: Bool = false) {
         guard let window, !bounds.isEmpty else { return }
         let target = opening ?? path
-        let frame = Frame(size: bounds.size, scale: window.backingScaleFactor, page: target.spread, presentation: presentation)
+        let frame = Frame(size: bounds.size, scale: window.backingScaleFactor, page: target.spread,
+                          presentation: presentation)
+        if frame != displayed, turns.concealedSpread == nil, displayed != nil { stopInk() }
         enlarged?.fit(frame)
         overview?.fit(frame.geometry)
         pageJump?.fit(bounds, anchor: nav.jumpRect)
         turns.resized()
         if !preparing && turns.active && !turns.inspecting && !turns.settling { return }
         if !preparing, let staged, staged.frame == frame {
-            present(staged.image, frame: frame)
+            present(staged.spread, frame: frame)
             return
         }
         guard frame != requested else { return }
@@ -102,11 +128,11 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         work?.cancel()
         requested = frame
         let resizing = inLiveResize
-        work = Task { [weak self, studio, issue = target.issue] in
+        work = Task { [weak self, studio, issue = target.issue, reveal = turns.concealedSpread?.lowerBound == frame.page] in
             do {
                 if preparing { try await Task.sleep(for: .milliseconds(125)) }
                 else if resizing { try await Task.sleep(for: .milliseconds(85)) }
-                let result = try await studio.render(frame, issue: issue)
+                let result = try await studio.render(frame, issue: issue, reveal: reveal)
                 guard let self, !Task.isCancelled, frame == requested else { return }
                 if preparing && turns.active && !turns.settling && !turns.inspecting {
                     staged = (frame, result)
@@ -117,8 +143,10 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
             } catch {
                 if !Task.isCancelled, let self {
                     revealingPage = false
+                    turns.uncover()
                     opening = nil
                     requested = nil
+                    features.sync()
                     NSApp.presentError(error)
                 }
             }
@@ -126,7 +154,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         if !preparing { needsDisplay = true }
     }
 
-    private func present(_ image: CGImage, frame: Frame) {
+    private func present(_ result: PrintedSpread, frame: Frame) {
         if let next = opening {
             turns.changeIssue()
             path = next
@@ -137,13 +165,76 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
             updateFooter()
         }
         staged = nil
-        scene = image
+        backdrop = result.backdrop
+        scene = result.image
         displayed = frame
         if turns.settling { turns.stop() }
+        if frame.page == turns.concealedSpread?.lowerBound {
+            turns.uncover()
+            if let exposure = result.exposure {
+                ink?.show(result.image, exposure: exposure, in: self, scale: frame.scale)
+            }
+        }
         rememberPosition()
+        features.didPresent(frame.page)
         if revealingPage && frame.page == page { hideOverview() }
         if !inLiveResize { turns.warm(page) }
+        features.sync()
         needsDisplay = true
+        window?.invalidateCursorRects(for: self)
+    }
+
+    private func stopInk() {
+        ink?.stop()
+    }
+
+    func prepareInk() {
+        guard ink == nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        do { ink = InkReveal(renderer: try InkRenderer()) }
+        catch { NSLog("Featured: %@", String(describing: error)) }
+    }
+
+    var showsEditingTools: Bool {
+        canNavigate && pageJump == nil && overview == nil && loading == nil
+    }
+    var editingAvailable: Bool { showsEditingTools && !turns.active }
+    var interactiveSpread: Int? {
+        editingAvailable && displayed?.page == page && !inLiveResize ? page : nil
+    }
+
+    @objc func toggleFeatureTray(_ sender: Any?) { features.toggle() }
+
+    func ribbons(on page: Int) -> [CGPoint] { features.ribbons(on: page) }
+
+    func markedPagesChanged(_ pages: Set<Int>) {
+        turns.invalidate(pages)
+        turns.warm(page)
+    }
+
+    func visitArticle(_ id: String) {
+        if let article = issue.articles.first(where: { $0.id == id && $0.note != nil }) {
+            navigate(.jump(article.page))
+        }
+    }
+
+    func readFeatures(_ id: String?) {
+        guard editingAvailable, let start = issue.sections["Featured"] else { return }
+        navigate(.jump(id.flatMap { issue.insert?.start(of: $0) } ?? start))
+    }
+
+    func bindFeatures(_ edition: Magazine) {
+        guard let index = editions.firstIndex(where: { $0.date == edition.date }) else { return }
+        let previous = editions[index]
+        editions[index] = edition
+        path.replaceIssue(edition, replacing: previous)
+        overviewOffsets.removeValue(forKey: edition.date)
+        guard issue.date == edition.date else { return }
+        work?.cancel()
+        staged = nil
+        requested = nil
+        turns.changeIssue()
+        refresh()
+        footer.fit(nav, showingTools: showsEditingTools)
         window?.invalidateCursorRects(for: self)
     }
 
@@ -152,10 +243,11 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         progress.remember(path)
     }
 
-    private var nav: Navigation {
+    var nav: Navigation {
         Navigation(issue: issue, page: page, size: bounds.size, previous: path.previous,
                    previousDate: path.previousDate, hovered: hovered, showingContents: overview != nil,
-                   browsingEditions: overview?.indexOpen == true)
+                   browsingEditions: overview?.indexOpen == true, trailingSpace: features.trailingSpace,
+                   selecting: features.expanded && !turns.inspecting)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -163,16 +255,17 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         ctx.setFillColor(CGColor(srgbRed: 0.22, green: 0.18, blue: 0.10, alpha: 1))
         ctx.fill(bounds)
         guard let scene, let displayed else { return }
+        if let backdrop { ctx.paint(backdrop, at: bounds) }
         let old = displayed.geometry
         let new = geometry
         let scale = new.zoom / old.zoom
         let frame = CGRect(x: new.origin.x - old.origin.x * scale, y: new.origin.y - old.origin.y * scale,
                            width: old.size.width * scale, height: old.size.height * scale)
         ctx.paint(scene, at: frame)
-        _ = nav.controls(in: ctx)
     }
 
     private func openImage(_ plate: Magazine.Plate, side: Int) {
+        stopInk()
         loading?.cancel()
         let file = issue.resource(plate.file)
         loading = Task { [weak self] in
@@ -186,7 +279,9 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
                 viewer.onDismiss = { [weak self] in self?.clearImage() }
                 enlarged = viewer
                 addSubview(viewer)
-                viewer.fit(Frame(size: bounds.size, scale: window.backingScaleFactor, page: page, presentation: presentation))
+                features.sync()
+                viewer.fit(Frame(size: bounds.size, scale: window.backingScaleFactor, page: page,
+                                 presentation: presentation))
                 window.invalidateCursorRects(for: self)
             } catch {
                 if !Task.isCancelled { NSApp.presentError(error) }
@@ -200,6 +295,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         loading = nil
         enlarged?.removeFromSuperview()
         enlarged = nil
+        features.sync()
         window?.invalidateCursorRects(for: self)
     }
 
@@ -218,6 +314,9 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
             item.state = overview == nil ? .off : .on
             return canNavigate && pageJump == nil
         case #selector(promptForPage(_:)): return canNavigate && overview?.indexOpen != true
+        case #selector(toggleFeatureTray(_:)):
+            item.state = features.expanded ? .on : .off
+            return editingAvailable && features.hasPicks
         case #selector(goBack(_:)):
             item.title = path.previousDate.map { "返回 \($0)" } ??
                 path.previous.map { "返回第 \(issue.rangeLabel($0)) 页" } ?? "返回上次阅读位置"
@@ -248,6 +347,8 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     @objc func toggleTurnPanel(_ sender: Any?) {
+        stopInk()
+        features.dismissDetails()
         if turns.panel == nil { turns.panel = TurnPanel(player: turns) }
         if let panel = turns.panel, panel.isVisible { panel.close() }
         else { turns.panel?.open(at: page) }
@@ -258,26 +359,30 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     private func updateFooter() {
-        setNeedsDisplay(footerRect)
         window?.invalidateCursorRects(for: self)
+        features.sync()
     }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        guard footerArea?.rect != footerRect else { return }
+        guard footerArea?.rect != bounds else { return }
         if let footerArea { removeTrackingArea(footerArea) }
-        let area = NSTrackingArea(rect: footerRect, options: [.activeInKeyWindow, .mouseEnteredAndExited, .mouseMoved],
+        let area = NSTrackingArea(rect: bounds, options: [.activeInKeyWindow, .mouseEnteredAndExited, .mouseMoved],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
         footerArea = area
     }
 
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
-    override func mouseExited(with event: NSEvent) { hovered = nil }
+    override func mouseExited(with event: NSEvent) {
+        features.track(nil)
+        hovered = nil
+    }
 
     override func mouseMoved(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        hovered = nav.controls().first { $0.0.contains(p) }?.1
+        features.track(p)
+        hovered = footer.frame.contains(p) ? nav.controls().first { $0.0.contains(p) }?.1 : nil
     }
 
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint,
@@ -292,6 +397,9 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     }
 
     private func prepareNavigation() {
+        stopInk()
+        turns.uncover()
+        features.dismissDetails()
         clearImage()
         if turns.active {
             turns.stop()
@@ -363,9 +471,15 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
 
     private func navigate(_ move: ReadingPath.Move) {
         guard canNavigate, pageJump == nil else { return }
+        features.dismissDetails()
         let from = page
+        defer { features.sync() }
         var next = path
         next.move(move)
+        if next.spread != page || next.issue.date != issue.date {
+            stopInk()
+            turns.uncover()
+        }
         clearImage()
         if next.issue.date != issue.date {
             if turns.active { turns.stop() }
@@ -378,6 +492,10 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
             return
         }
         path = next
+        if from != page, features.shouldReveal(page), !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            prepareInk()
+            if ink != nil { turns.changeIssue(concealing: page) }
+        }
         if from == page { rememberPosition() }
         updateFooter()
         if requested?.page != page {
@@ -407,6 +525,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
             rememberPosition()
         }
         refresh()
+        features.sync()
         needsDisplay = true
     }
 
@@ -476,6 +595,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         else if loading != nil { clearImage() }
         else if overview != nil { hideOverview() }
         else if turns.inspecting { turns.panel?.close() }
+        else if features.expanded { features.escape() }
         else if presentation.isFullScreen { window?.toggleFullScreen(sender) }
         else { super.cancelOperation(sender) }
     }
@@ -503,33 +623,33 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     override func mouseDown(with event: NSEvent) {
         guard enlarged == nil, pageJump == nil, opening == nil else { return }
         let p = convert(event.locationInWindow, from: nil)
+        let dismissed = features.dismissDetails()
         for (box, action) in nav.controls() where box.contains(p) {
             switch action {
             case .contents: toggleOverview(nil)
             case .fullscreen: window?.toggleFullScreen(nil)
             case .dropped: showDropped()
             case .page(let n): navigate(.jump(n))
+            case .turn(let n): navigate(.turn(n))
             case .jump: promptForPage(nil)
             case .back: goBack(nil)
             }
             return
         }
         if overview != nil { hideOverview(); return }
+        guard !turns.active else { return }
         let pos = geometry.position(p)
-        if turns.active {
-            if pos.y >= 0 && pos.y < 920 && abs(pos.x - 728) >= 690 { navigate(.turn(page + (pos.x >= 728 ? 2 : -2))) }
+        if pos.y < 0 || pos.y >= 920 {
+            if !dismissed { dragWindow(event) }
             return
         }
-        if pos.y < 0 || pos.y >= 920 { dragWindow(event); return }
         let side = pos.x >= 728 ? 1 : 0
         let n = (displayed?.page ?? page) + side
         let point = CGPoint(x: pos.x - CGFloat(728 * side), y: pos.y)
         if let link = issue.links[n]?.first(where: { $0.frame.contains(point) }) { navigate(.jump(link.target)); return }
         if let plate = issue.plates[n]?.first(where: { $0.frame.contains(point) }) {
             openImage(plate, side: side)
-        } else if abs(pos.x - 728) >= 690 {
-            navigate(.turn(page + (side == 0 ? -2 : 2)))
-        } else { dragWindow(event) }
+        } else if !dismissed { dragWindow(event) }
     }
 
     private func dragWindow(_ event: NSEvent) {

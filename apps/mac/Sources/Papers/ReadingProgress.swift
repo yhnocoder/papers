@@ -4,8 +4,15 @@ private struct ReadingMark: Codable, Equatable {
     let page: Int
     let paperID: String?
     let offset: Int
+    let featuredID: String?
+    let featuredSide: Int?
 
-    init(_ issue: Magazine, page: Int) {
+    init(_ book: Magazine, page number: Int) {
+        // Preserve the original anchor as a fallback if this selection is removed.
+        featuredID = book.insert?.articleID(on: number)
+        featuredSide = featuredID == nil ? nil : (number - 3) % 2
+        let issue = book.original
+        let page = book.originalPage(number)
         self.page = page
         let section = issue.sections.values.lazy.filter { $0 <= page }.max() ?? 1
         let papers = page <= (issue.relatedLast ?? issue.pages) ? issue.paperPages : nil
@@ -15,7 +22,15 @@ private struct ReadingMark: Codable, Equatable {
         offset = page - (paper?.value ?? page)
     }
 
-    func resolve(in issue: Magazine) -> Int {
+    func resolve(in book: Magazine) -> Int {
+        if let featuredID, let start = book.insert?.start(of: featuredID) {
+            return start + (featuredSide == 1 ? 1 : 0)
+        }
+        let source = resolveOriginal(in: book.original)
+        return book.insert?.shifted(source) ?? source
+    }
+
+    private func resolveOriginal(in issue: Magazine) -> Int {
         let last = min(issue.pages, issue.relatedLast ?? issue.pages)
         guard let paperID, let papers = issue.paperPages, let start = papers[paperID],
               start > 0, start <= last else { return min(max(page, 1), issue.pages) }

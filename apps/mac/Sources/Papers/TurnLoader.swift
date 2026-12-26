@@ -12,14 +12,26 @@ actor TurnLoader {
 
     init(queue: MTLCommandQueue) { self.queue = queue }
 
-    @concurrent private static func ink(_ page: Int, issue: Magazine, paper: CGImage) async throws -> CGImage {
+    @concurrent private static func ink(_ page: Int, issue: Magazine, paper: CGImage,
+                                       concealed: Bool, ribbons: [CGPoint]) async throws -> CGImage {
         let ctx = CGContext.canvas(SpreadGeometry.page.size, scale: 2)
         ctx.paint(paper, at: SpreadGeometry.page)
+        if concealed {
+            var header = SpreadGeometry.page
+            header.size.height = PrintedSpread.Exposure.left.minY
+            ctx.clip(to: header)
+        }
         try PrintedPages(issue).draw(page, in: ctx)
+        for point in ribbons {
+            ctx.saveGState()
+            ctx.translateBy(x: point.x, y: point.y)
+            TitleMark.ribbon(in: ctx)
+            ctx.restoreGState()
+        }
         return ctx.makeImage()!
     }
 
-    func load(_ page: Int, issue: Magazine) async throws -> sending MTLTexture {
+    func load(_ page: Int, issue: Magazine, concealed: Bool = false, ribbons: [CGPoint] = []) async throws -> sending MTLTexture {
         let left = !page.isMultiple(of: 2)
         if stock[left] == nil {
             let paper = try Press(pages: Blank(), count: 2)
@@ -27,7 +39,7 @@ actor TurnLoader {
             try paper.face(left ? 1 : 2, left: left, in: ctx)
             stock[left] = ctx.makeImage()
         }
-        let image = try await Self.ink(page, issue: issue, paper: stock[left]!)
+        let image = try await Self.ink(page, issue: issue, paper: stock[left]!, concealed: concealed, ribbons: ribbons)
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: image.width,
                                                             height: image.height, mipmapped: true)
         desc.usage = .shaderRead

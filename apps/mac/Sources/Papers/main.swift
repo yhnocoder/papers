@@ -6,6 +6,8 @@ final class Application: NSObject, NSApplicationDelegate {
     private var window: ReaderWindow?
     private let progress = ReadingProgress(file: URL.applicationSupportDirectory
         .appending(path: "net.yhnocoder.papers/ReadingProgress.json"))
+    private let archive = FeatureArchive(file: URL.applicationSupportDirectory
+        .appending(path: "net.yhnocoder.papers/Featured.json"))
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         window?.fitDisplay()
@@ -14,7 +16,7 @@ final class Application: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
             let issue = try Magazine.load()
-            let reader = Reader(issue, editions: try issue.library(), progress: progress)
+            let reader = Reader(issue, editions: try issue.library(), progress: progress, archive: archive)
             let screen = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1512, height: 982)
             let size = CGSize(width: min(1600, screen.width - 32), height: min(1030, screen.height - 32))
             let frame = CGRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2,
@@ -42,6 +44,7 @@ final class Application: NSObject, NSApplicationDelegate {
             overview.keyEquivalentModifierMask = []
             overview.target = reader
             reading.addItem(withTitle: "前往页码…", action: #selector(Reader.promptForPage(_:)), keyEquivalent: "g").target = reader
+            reading.addItem(withTitle: "选稿条", action: #selector(Reader.toggleFeatureTray(_:)), keyEquivalent: "").target = reader
             let back = reading.addItem(withTitle: "返回上次阅读位置", action: #selector(Reader.goBack(_:)), keyEquivalent: "\u{8}")
             back.keyEquivalentModifierMask = []
             back.target = reader
@@ -76,7 +79,10 @@ final class Application: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { progress.flush() }
+    func applicationWillTerminate(_ notification: Notification) {
+        progress.flush()
+        archive.flush()
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 

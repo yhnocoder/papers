@@ -33,11 +33,8 @@ extension CGContext {
     }
 }
 
-@MainActor
-enum Stationery {
-    static let paper = try? image("paper.webp", limit: 836)
-
-    private static let faces: [String: CTFontDescriptor] = {
+struct MagazineFonts {
+    private let faces: [String: CTFontDescriptor] = {
         let url = asset("Newsreader.woff2") as CFURL
         let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url) as? [CTFontDescriptor] ?? []
         var fonts = [String: CTFontDescriptor]()
@@ -49,12 +46,22 @@ enum Stationery {
         return fonts
     }()
 
-    static func serif(_ style: String, size: CGFloat, fallback: String = "Songti SC") -> NSFont {
+    func serif(_ style: String, size: CGFloat, fallback: String = "Songti SC") -> NSFont {
         let font = NSFont(name: fallback, size: size) ?? .systemFont(ofSize: size)
         guard let face = faces[style] else { return font }
         let attributes = [kCTFontCascadeListAttribute: [font.fontDescriptor]] as CFDictionary
         let descriptor = CTFontDescriptorCreateCopyWithAttributes(face, attributes)
         return CTFontCreateWithFontDescriptor(descriptor, size, nil)
+    }
+}
+
+@MainActor
+enum Stationery {
+    static let paper = try? image("paper.webp", limit: 836)
+    private static let fonts = MagazineFonts()
+
+    static func serif(_ style: String, size: CGFloat, fallback: String = "Songti SC") -> NSFont {
+        fonts.serif(style, size: size, fallback: fallback)
     }
 
     static func fill(_ rect: CGRect, in ctx: CGContext) {

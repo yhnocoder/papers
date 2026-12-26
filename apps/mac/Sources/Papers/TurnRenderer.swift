@@ -20,6 +20,11 @@ final class TurnRenderer {
         recent.removeAll()
     }
 
+    func discard(_ page: Int) {
+        textures.removeValue(forKey: page)
+        recent.removeAll { $0 == page }
+    }
+
     func trim(around page: Int) {
         let spread = (page-1)/2
         for key in recent where abs((key-1)/2 - spread) > 3 {
