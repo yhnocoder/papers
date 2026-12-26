@@ -31,7 +31,13 @@ fi
 font=../web/node_modules/@fontsource-variable/newsreader
 if [[ -d "$font" ]]; then
   cp "$font/files/newsreader-latin-standard-normal.woff2" "$ref/Newsreader.woff2"
+  cp "$font/files/newsreader-latin-standard-italic.woff2" "$ref/NewsreaderItalic.woff2"
   cp "$font/LICENSE" "$ref/Newsreader.LICENSE"
+fi
+sans=../web/node_modules/@fontsource-variable/noto-sans-sc
+if [[ -d "$sans" ]]; then
+  mkdir -p "$ref/Sans"
+  cp "$sans"/files/*.woff2 "$sans/LICENSE" "$ref/Sans/"
 fi
 app="$out/Papers.app"
 resources="$app/Contents/Resources"
@@ -45,14 +51,26 @@ if [[ ! -f "$resources/Papers.icns" || "$ref/Icon.png" -nt "$resources/Papers.ic
   iconutil -c icns "$icon" -o "$resources/Papers.icns"
 fi
 cp Info.plist "$app/Contents/"
-cp "$ref"/Newsreader.{woff2,LICENSE} "$resources/"
+cp "$ref"/Newsreader.{woff2,LICENSE} "$ref/NewsreaderItalic.woff2" "$resources/"
+ditto "$ref/Sans" "$resources/Sans"
+serif=.build/fonts/node_modules/@fontsource/noto-serif-sc
+if [[ ! -d "$serif" ]] || ! cmp -s Tools/fonts/package-lock.json .build/fonts/package-lock.json; then
+  mkdir -p .build/fonts
+  cp Tools/fonts/package*.json .build/fonts/
+  npm ci --prefix .build/fonts --ignore-scripts --no-audit --no-fund
+fi
+mkdir -p "$resources/Serif"
+cp "$serif"/files/*-{400,700,900}-normal.woff2 "$serif/LICENSE" "$resources/Serif/"
 cp ../web/site/{paper,oil,crease}.webp Resources/{Edges.bin,Desk.metal,Turn.metal,Ink.metal} "$resources/"
 ditto "$ref/Pages" "$resources/Pages"
 if [[ -d "$ref/Issues" ]]; then
   ditto "$ref/Issues" "$resources/Issues"
 fi
-swiftc -O -swift-version 6 -module-cache-path .build/modules -module-name Papers Sources/Papers/*.swift -o .build/Papers
-cp .build/Papers "$app/Contents/MacOS/Papers.new"
+cp ../../packages/press/test/fixtures/edition-2026-12-10.json "$resources/"
+swift build -c release --product Papers
+products=$(swift build -c release --show-bin-path)
+ditto "$products/better-swift-markdown_MarkdownUI.bundle" "$resources/better-swift-markdown_MarkdownUI.bundle"
+cp "$products/Papers" "$app/Contents/MacOS/Papers.new"
 mv "$app/Contents/MacOS/Papers.new" "$app/Contents/MacOS/Papers"
 codesign --force --sign - "$app"
 if [[ "${1:-}" == "--check-navigation" ]]; then

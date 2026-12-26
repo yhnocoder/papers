@@ -2,8 +2,37 @@ import AppKit
 import UniformTypeIdentifiers
 
 @MainActor
-final class Application: NSObject, NSApplicationDelegate {
+final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: ReaderWindow?
+    private var proof: NSWindow?
+
+    @objc func compareTypesetting(_ sender: Any?) {
+        if let proof { proof.makeKeyAndOrderFront(nil); return }
+        do {
+            let preview = try ProofComparison(issue: Magazine.load())
+            let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
+            let scale = min(1, min((screen.width - 32) / 1520, (screen.height - 94) / 988))
+            let rect = CGRect(x: 0, y: 0, width: 1520 * scale, height: 988 * scale + 42)
+            let window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .resizable, .miniaturizable],
+                                  backing: .buffered, defer: false)
+            window.title = "Papers · 排版对照"
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.delegate = self
+            window.contentView = preview
+            window.minSize = CGSize(width: 660, height: 490)
+            window.center()
+            try preview.show()
+            proof = window
+            window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(preview)
+        } catch { NSAlert(error: error).runModal() }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if notification.object as? NSWindow === proof { proof = nil }
+    }
+
     private let progress = ReadingProgress(file: URL.applicationSupportDirectory
         .appending(path: "net.yhnocoder.papers/ReadingProgress.json"))
     private let archive = FeatureArchive(file: URL.applicationSupportDirectory
@@ -14,6 +43,17 @@ final class Application: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if CommandLine.arguments.contains("--proof") {
+            let menu = NSMenu()
+            let app = NSMenu(title: "Papers")
+            menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = app
+            app.addItem(withTitle: "关闭对照窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+            app.addItem(withTitle: "退出 Papers", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            NSApp.mainMenu = menu
+            compareTypesetting(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
         do {
             let issue = try Magazine.load()
             let reader = Reader(issue, editions: try issue.library(), progress: progress, archive: archive)
@@ -69,6 +109,7 @@ final class Application: NSObject, NSApplicationDelegate {
             let meter = view.addItem(withTitle: "显示帧率仪表盘", action: #selector(Reader.toggleMeter(_:)), keyEquivalent: "p")
             meter.keyEquivalentModifierMask = [.command, .option]
             meter.target = reader
+            view.addItem(withTitle: "排版对照", action: #selector(compareTypesetting(_:)), keyEquivalent: "").target = self
             NSApp.mainMenu = menu
             window.makeKeyAndOrderFront(nil)
             window.makeFirstResponder(reader)
@@ -158,7 +199,10 @@ func exportSpreads(to folder: URL) throws {
     print("Rendered \(issue.pages) pages")
 }
 
-if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--export" {
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--export-proof" {
+    _ = NSApplication.shared
+    try ProofComparison(issue: Magazine.load()).export(to: URL(filePath: CommandLine.arguments[2]))
+} else if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--export" {
     try exportSpreads(to: URL(filePath: CommandLine.arguments[2]))
 } else {
     let app = NSApplication.shared
