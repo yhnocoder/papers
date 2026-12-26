@@ -1,0 +1,21 @@
+{
+  "terms": {
+    "layerwise-kv-loading": {
+      "candidate": {
+        "name": "逐层加载 KV",
+        "english": "Layerwise KV Loading",
+        "definition": "按模型层分别调入历史 KV，让当前层的计算和后续层的数据传输并行进行。"
+      },
+      "context": "首层没有上一层的计算可以掩盖传输时间，因此即便后续各层都能及时加载，启动时仍可能需要等待。"
+    },
+    "belady-policy": {
+      "candidate": {
+        "name": "Belady 策略",
+        "english": "Belady's Algorithm",
+        "aliases": ["Belady", "Belady's MIN", "OPT"],
+        "definition": "缓存需要腾出空间时，淘汰下一次访问最晚的数据。在经典的等大小缓存块模型中，这样能使未命中次数最少。"
+      },
+      "context": "论文用已知的请求轨迹做离线对照，检验只看复用先后能在多大程度上减少 GPU 等待。"
+    }
+  }
+}

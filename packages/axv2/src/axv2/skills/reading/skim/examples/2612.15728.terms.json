@@ -1,0 +1,30 @@
+{
+  "terms": {
+    "high-bandwidth-flash": {
+      "candidate": {
+        "name": "高带宽闪存",
+        "english": "High-Bandwidth Flash",
+        "aliases": ["HBF"],
+        "definition": "把多层 NAND 闪存堆叠在 GPU 附近，通过大量并行通道提供高读取带宽的存储。"
+      },
+      "context": "解码节点按请求权衡写入 HBF 和以后从 SSD 回读的耗时。写入压力小时，整段提示词的 KV 都可能写进 HBF。"
+    },
+    "native-sparse-attention": {
+      "candidate": {
+        "name": "原生稀疏注意力",
+        "english": "Native Sparse Attention",
+        "aliases": ["NSA"],
+        "definition": "模型从训练阶段就学习为每个查询挑选一部分历史信息参与注意力计算。"
+      }
+    },
+    "flash-plane": {
+      "candidate": {
+        "name": "闪存平面",
+        "english": "Flash Plane",
+        "aliases": ["plane"],
+        "definition": "闪存裸片内由一组存储块组成的分区。多个分区可以并行工作。"
+      },
+      "context": "作者还把同一请求的索引键分散到多个 plane 上，避免读取时只有少数 plane 在忙。"
+    }
+  }
+}

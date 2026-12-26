@@ -1,0 +1,45 @@
+[
+  {
+    "id": "context-parallelism",
+    "name": "上下文并行",
+    "english": "Context Parallelism",
+    "definition": "把一条很长的训练序列切开分到多张 GPU 上，各卡通过交换 KV 来完成注意力计算，用来缓解长上下文的显存压力。",
+    "aliases": [
+      "CP"
+    ]
+  },
+  {
+    "id": "expert-parallelism",
+    "name": "专家并行",
+    "english": "Expert Parallelism",
+    "definition": "把 MoE 的专家整个分给不同 GPU，token 按路由结果发到对应的卡上算，再收回来。负载容易不均，通信依赖路由结果。",
+    "aliases": [
+      "EP"
+    ]
+  },
+  {
+    "id": "tensor-parallelism",
+    "name": "张量并行",
+    "english": "Tensor Parallelism",
+    "definition": "把每个专家的权重矩阵切到所有 GPU 上，每张卡都参与每个 token 的计算，最后汇总部分结果。负载天然均衡，但切得太细时矩阵乘效率会下降。",
+    "aliases": [
+      "TP"
+    ]
+  },
+  {
+    "id": "opd",
+    "name": "在线策略蒸馏",
+    "english": "On-Policy Distillation",
+    "definition": "让学生模型自己生成回答，再在这些回答的每个位置上让学生的输出分布向老师模型靠拢。训练样本来自学生自己的分布，和只在老师写好的文本上学的离线蒸馏相比，更贴近推理时的实际情况。",
+    "aliases": [
+      "OPD"
+    ]
+  },
+  {
+    "id": "opsd",
+    "name": "同策略自蒸馏",
+    "english": "On-Policy Self-Distillation",
+    "definition": "让模型当自己的老师：老师是同一个模型，但额外看到一段特权上下文（如标准答案）；学生在自己采样的输出上逐 token 向老师的分布对齐。比 GRPO 省采样，信号也更密。",
+    "aliases": []
+  }
+]

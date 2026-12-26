@@ -1,0 +1,29 @@
+import fcntl
+import os
+from pathlib import Path
+from time import sleep, time
+
+import httpx
+
+
+def cache_root() -> Path:
+    return Path(os.getenv("AXV2_PAPERS_DIR", Path.home() / ".cache/axv2/papers")).expanduser()
+
+
+def download(path: str) -> bytes | None:
+    if os.getenv("AXV2_OFFLINE") == "1":
+        raise FileNotFoundError(f"Offline, no cached copy of {path}")
+    root = cache_root()
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / ".arxiv").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        delay = 1 + os.fstat(lock.fileno()).st_mtime - time()
+        if delay > 0:
+            sleep(min(delay, 1))
+        try:
+            response = httpx.get(f"https://export.arxiv.org/{path}", headers={"User-Agent": "axv2/0.1"}, timeout=90)
+        finally:
+            os.utime(lock.fileno())
+    if response.status_code == 404:
+        return None
+    return response.raise_for_status().content

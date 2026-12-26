@@ -1,0 +1,57 @@
+{
+  "note": {
+    "terms": {
+      "opsd": {
+        "context": "论文的教师是冻结的原模型，各组训练只改变教师看到的特权上下文，目标函数为对称的 Jensen-Shannon 散度。",
+        "candidate": {
+          "name": "同策略自蒸馏",
+          "english": "On-Policy Self-Distillation",
+          "definition": "一种后训练方法。学生用自己采样的输出训练，教师是同一模型加上学生看不到的特权上下文，学生逐 token 匹配教师的输出分布，从而把上下文带来的能力写进权重。",
+          "aliases": [
+            "OPSD",
+            "On-Policy Self Distillation"
+          ]
+        }
+      }
+    },
+    "paper": {
+      "id": "2612.17319",
+      "version": 1
+    },
+    "title": "On-Policy Self Distillation As Automatisation：给教师看完整的推理 rollout，容易让学生在难题上想得太少",
+    "body": "[[opsd|OPSD]] 能让模型用更短的推理答题，有时却会缩过头，准确率跟着大跌，也就是==思考坍缩==。训练时，教师比学生多看一段上下文，学生向教师的输出分布靠拢。这篇论文固定训练题目和配方，只换这段上下文，看哪一种会出问题。\n\n在 Qwen3-8B 上，教师只看答案或数据集题解时，学生在 AIME 2024 上的单次正确率与原模型接近。换成模型自己做对的完整 rollout，**正确率下降 27.7 个百分点**，推理长度减少一半多。[§3.2](https://arxiv.org/html/2612.17319v1#S3.SS2)\n\nrollout 比题解长得多，会不会只是长度的影响？作者在题解后面补了 5,000 个随机 token，让它和 rollout 差不多长，再用 300 道未训练的数学题比较。补长题解的学生推理缩短 49%，正确率 94.2%，与原模型的 94.0% 相当；自己 rollout 的学生缩短 60%，正确率降到 90.6%。[§5.2](https://arxiv.org/html/2612.17319v1#S5.SS2)\n\n更关键的差别是==哪些题被缩短==。作者把原模型想得更久的题视为更难，再看学生的推理长度怎样随之变化，得到一个斜率。斜率为 1，各题按相同比例缩短；低于 1，**越难的题砍得越多**。补长题解的学生是 1.06，自己 rollout 的学生只有 0.76。\n\n![图 6：看中间的 (b)，虚线 1 代表原模型。RC、RU 是模型自己的 rollout，RC-R1 来自 DeepSeek-R1，RC-G4 来自 Gemma；AO、FS 是答案和题解，R 表示补了随机 token。](figures/qwen3_fig5_pvi_elasticity_pvit.svg)\n\nDeepSeek-R1 的 rollout 也把斜率压到 0.77，Gemma 的则是 0.92。作者推测，rollout 越接近模型自己的推理，影响越大：在原模型看来，DeepSeek-R1 的文本确实比 Gemma 的更像自己会写的。[附录 C.4](https://arxiv.org/html/2612.17319v1#A3.SS4)\n\n那让学生多想一会儿，能补回来吗？作者在逻辑谜题 ZebraLogic 上，把过早出现的 `</think>` 换成“Wait”，直到推理至少和原模型一样长。自己 rollout 的学生，正确率反而从 63.0% 降到 46.7%，被迫续写的回答有 37% 陷入重复循环。没有重复的题，正确率也没有明显提高。[附录 C.7](https://arxiv.org/html/2612.17319v1#A3.SS7) 作者据此认为，受损的是推理过程本身，不只是停得太早。\n\n斜率正常也不能保证难题无损：补长上下文的几组学生，在 ZebraLogic 最难一档仍下降 8–14 个百分点。[附录 C.2](https://arxiv.org/html/2612.17319v1#A3.SS2) 我的判断是，验收 OPSD 时，除了平均长度和总体正确率，还应该**按原模型的推理长度分组**，单独看难题缩短了多少、错了多少。",
+    "summary": null,
+    "kind": "interested",
+    "original_title": "On-Policy Self Distillation As Automatisation: When and Why Thinking Collapses in Reasoning Models"
+  },
+  "term": {
+    "id": "opsd",
+    "name": "同策略自蒸馏",
+    "english": "On-Policy Self-Distillation",
+    "definition": "一种后训练方法。学生用自己采样的输出训练，教师是同一模型加上学生看不到的特权上下文，学生逐 token 匹配教师的输出分布，从而把上下文带来的能力写进权重。",
+    "aliases": [
+      "OPSD",
+      "On-Policy Self Distillation"
+    ]
+  },
+  "decision": {
+    "opsd": {
+      "id": "opsd",
+      "context": "论文的教师是冻结的原模型，各组训练只改变教师看到的特权上下文，目标函数为对称的 Jensen-Shannon 散度。"
+    }
+  },
+  "briefing": "训练模型少想几步，可以省下推理开销，但难题需要的步骤也可能被省掉。[一组自蒸馏对照](https://arxiv.org/abs/2612.17319v1)里，老师参考数据集题解，学生各题缩短的比例相近，准确率保住了；改为参考模型自己做对的推理，原本想得越久的题砍得越狠，准确率随之下降。",
+  "related": {
+    "paper": {
+      "id": "2612.16026",
+      "version": 1
+    },
+    "title": "Stand Alone, Improve Together: Distributed Error-Aware Collaborative Inference for Edge Large Language Models",
+    "summary": "端侧主设备只跑低比特量化模型，辅助设备按量化误差算一阶 MLP 修正项，经学到的跨层映射异步注入后面的层；LLaMA-2-7B OmniQuant W2A16 上 WikiText-2 困惑度从 8.93 降到 6.54，零样本平均准确率从 46.81% 升到 55.08%",
+    "stage": "main_text"
+  },
+  "submitted": {
+    "2612.17319v1": "2026-12-10T18:57:36+00:00",
+    "2612.16026v1": "2026-12-10T03:06:59+00:00"
+  }
+}

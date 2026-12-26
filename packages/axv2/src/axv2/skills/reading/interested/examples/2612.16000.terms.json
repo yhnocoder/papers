@@ -1,0 +1,26 @@
+{
+  "terms": {
+    "cuda-graph": {
+      "context": "按 batch size 分档捕获，一组档位构成一族图；能否复用取决于图中记录的地址、代码和通信器是否仍然有效。",
+      "candidate": {
+        "name": "CUDA Graph",
+        "english": "CUDA Graph",
+        "definition": "把一串 GPU 操作及其依赖和参数预先录制成图，之后一次提交即可重放，从而减少 CPU 逐个下发 kernel 的开销。图中通常固化了录制时的显存地址。",
+        "aliases": [
+          "CUDA 图"
+        ]
+      }
+    },
+    "cuda-vmm": {
+      "context": "按预期的最大 KV 池预留地址，重启时只增减尾部的物理显存。",
+      "candidate": {
+        "name": "CUDA 虚拟内存管理",
+        "english": "CUDA Virtual Memory Management",
+        "definition": "CUDA 提供的一组底层接口，把预留虚拟地址、分配物理显存和建立映射分成独立步骤，因此可以在地址不变的情况下增减实际占用的显存。",
+        "aliases": [
+          "CUDA VMM"
+        ]
+      }
+    }
+  }
+}

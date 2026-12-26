@@ -1,0 +1,6 @@
+[catalog]
+categories = ["cs.LG", "cs.CL", "cs.NA"]
+start = 2025-12-01
+
+[catalog.remote]
+bucket = "catalog-test"

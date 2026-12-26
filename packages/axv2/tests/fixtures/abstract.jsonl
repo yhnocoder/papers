@@ -1,0 +1,83 @@
+{"id": "2612.16371", "summary": "用共享键值让多语言知识编辑兼顾效果与局部性", "directions": ["model"], "why": "贡献是多语言知识编辑方法，属于模型方向里写明兴趣低的知识编辑。", "interest": "related", "reason": "distant"}
+{"id": "2612.17051", "summary": "比较多种模型识别非处方药成分与剂型的效果", "directions": [], "why": "任务和基准围绕非处方药品识别，成果是给医药领域用的。", "interest": "no", "reason": "audience"}
+{"id": "2612.16523", "summary": "揭示视频分类逐帧归因受帧数影响并给出分组修正", "directions": [], "why": "研究对象是视频分类器的归因方法，属于传统视觉任务，不是大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.16101", "summary": "编译可复用状态，加速树集成模型的交互归因查询", "directions": [], "why": "研究对象是树集成模型的解释，属于传统机器学习。", "interest": "no", "reason": "field"}
+{"id": "2612.17336", "summary": "让编码智能体改写点轨迹来编辑视频中的动作", "directions": [], "why": "贡献针对视频动作编辑这一特定任务，不属于模型方向，也没有提出通用的 Agent 机制。", "interest": "no", "reason": "direction"}
+{"id": "2612.16289", "summary": "用流重构和堆叠自编码器检测网络高级持续威胁", "directions": [], "why": "研究对象是网络流量入侵检测模型，不是大模型或检索推荐。", "interest": "no", "reason": "field"}
+{"id": "2612.16572", "summary": "评测点云退化对3D大模型的影响并修复视觉token", "directions": ["model"], "why": "基准和适配器都只解决点云退化下的三维空间问答，换掉这一任务和输入形式后贡献不再成立。", "interest": "no", "reason": "generality"}
+{"id": "2612.16847", "summary": "提出抗数据漂移的单类SVM与kNN异常检测方法", "directions": [], "why": "研究对象是传统机器学习的单类分类器。", "interest": "no", "reason": "field"}
+{"id": "2612.16195", "summary": "用可微更新网络学习非马尔可夫动力学的时间规律", "directions": [], "why": "研究对象是动力系统建模，不是大模型或检索推荐。", "interest": "no", "reason": "field"}
+{"id": "2612.15725", "summary": "从混合文本与表格的回答中省token地抽取声明", "directions": [], "why": "贡献是供审计核查用的声明抽取流程，不改模型权重，作为相邻方向看不出会改变训练或使用模型的做法。", "interest": "no", "reason": "direction"}
+{"id": "2612.16239", "summary": "按状态分组任务清单，减少智能体清理历史后的重读", "directions": [], "why": "只是合成的发票与工单批量核验里的一种清单排版，属于窄问题方案，没达到 Agent 相邻方向的门槛。", "interest": "no", "reason": "direction"}
+{"id": "2612.16603", "summary": "用确定性虚拟机提供可分支、可重放的智能体环境", "directions": ["agent"], "why": "贡献是通用的 Agent 运行环境系统，模型不动，属于 Agent 方向写明兴趣低的运行环境与操作系统。", "interest": "related", "reason": "distant"}
+{"id": "2612.16983", "summary": "为小卫星提出考虑可行性的姿态轨迹规划器", "directions": [], "why": "研究对象是航天器姿态控制，不是大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.16334", "summary": "用自回归归一化流学习机器人的连续动作", "directions": [], "why": "成果是机器人动作策略，属于机器人行业。", "interest": "no", "reason": "audience"}
+{"id": "2612.16174", "summary": "发现视频问答的token干扰主要来自答案读出方式", "directions": ["behavior"], "why": "在多个主流多模态模型上报告评测混淆因素，会改变比较选帧方法和读出答案的做法。", "interest": "beyond", "reason": null}
+{"id": "2612.16628", "summary": "定义并计算MDP中保证规约所需的最小部分策略", "directions": [], "why": "研究对象是马尔可夫决策过程的因果分析，属于传统决策理论。", "interest": "no", "reason": "field"}
+{"id": "2612.16212", "summary": "用大模型控制器做可交互的红外小目标检测框架", "directions": [], "why": "研究对象是红外小目标检测这一传统视觉任务，大模型只用作控制器。", "interest": "no", "reason": "field"}
+{"id": "2612.15967", "summary": "测量自主实验循环的重复噪声并检验接受规则", "directions": ["behavior"], "why": "在大模型蒸馏量化流水线上研究实验结果是否可信，正是实验方法，会改变判断改动是否有效的做法。", "interest": "beyond", "reason": null}
+{"id": "2612.16303", "summary": "用大模型模拟和专业核查员评估事实核查助手", "directions": [], "why": "整个研究围绕事实核查这一行业的对话助手展开，成果是给核查员用的。", "interest": "no", "reason": "audience"}
+{"id": "2612.17321", "summary": "利用模型预测收紧临床试验生存曲线的置信区间", "directions": [], "why": "研究对象是生存分析的统计估计量，不是大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.17129", "summary": "复用置信传播消息，加速矩阵积和式的无偏估计", "directions": [], "why": "研究对象是图匹配推断算法，属于传统概率推断。", "interest": "no", "reason": "field"}
+{"id": "2612.16624", "summary": "剔除恒零输出通道来改进视觉网络剪枝", "directions": [], "why": "研究对象是 CNN 和 ViT 图像分类模型的剪枝，不是大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.16948", "summary": "按视角动态路由高斯点，降低3DGS渲染显存", "directions": [], "why": "研究对象是三维高斯渲染，不是大模型或其系统。", "interest": "no", "reason": "field"}
+{"id": "2612.16671", "summary": "缩小LiDAR高度图的仿真差距以改善人形机器人行走", "directions": [], "why": "研究对象是机器人地形感知与运动策略，不是大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.16558", "summary": "用两阶段决策模型过滤降低钓鱼网页检测开销", "directions": [], "why": "方法和评测都围绕钓鱼网站检测，属于网络安全。", "interest": "no", "reason": "audience"}
+{"id": "2612.15866", "summary": "发布子部件实例分割数据集并评测26个模型", "directions": [], "why": "研究对象是实例分割这一传统视觉任务。", "interest": "no", "reason": "field"}
+{"id": "2612.16095", "summary": "训练掩码扩散语言模型用空token弃填多余位置", "directions": ["model"], "why": "贡献是扩散语言模型专用的训练细节，taste 写明这条路线读者很少需要细读此类内容。", "interest": "related", "reason": "other"}
+{"id": "2612.17319", "summary": "分析在线自蒸馏导致推理模型思考坍缩的原因", "directions": ["model", "behavior"], "why": "研究 OPSD 后训练如何缩短推理并导致掉点，直接关系蒸馏与后训练做法。", "interest": "beyond", "reason": null}
+{"id": "2612.16338", "summary": "把遥感变化描述转成语义标签并做多任务分类", "directions": [], "why": "数据和模型都围绕遥感变化理解。", "interest": "no", "reason": "audience"}
+{"id": "2612.15806", "summary": "结合实例难度与时间自适应的时序共形预测", "directions": [], "why": "研究对象是时间序列预测的不确定性估计。", "interest": "no", "reason": "field"}
+{"id": "2612.16945", "summary": "介绍数据集发现与管理平台DataGEMS的架构", "directions": [], "why": "只是数据集检索平台的架构介绍，没有面向规模与效率的检索系统贡献，也没有带工业信号的建模方法。", "interest": "no", "reason": "direction"}
+{"id": "2612.15965", "summary": "用注意力图作潜变量自监督学习几何与运动表示", "directions": [], "why": "研究对象是光流、位姿等三维视觉表示学习，不是大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.16466", "summary": "免训练地组合视觉语言模型与分割模型生成场景图", "directions": [], "why": "模型权重不变，只是为场景图解析这一任务设计的调用流程，落在模型方向的「不要」里。", "interest": "no", "reason": "direction"}
+{"id": "2612.17347", "summary": "构建多图多模态搜索智能体基准MI-MMSearch", "directions": [], "why": "只测多图视觉搜索问答且仅339题，没达到相邻方向要求的覆盖面广的通用基准。", "interest": "no", "reason": "direction"}
+{"id": "2612.16913", "summary": "把高斯场景编辑结果雕刻成精细网格", "directions": [], "why": "研究对象是三维场景编辑与网格重建，不是大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.16914", "summary": "用编码智能体带验证地自主优化训练与推理系统", "directions": ["efficiency", "agent"], "why": "在 verl、Slime、vLLM 上取得整步和服务加速，直接让大模型训练推理系统更快。", "interest": "beyond", "reason": null}
+{"id": "2612.16084", "summary": "用嵌套精度表示做SSD卸载的MoE推理系统", "directions": ["efficiency"], "why": "解决超显存 MoE 模型的预填充与解码效率，在百亿以上参数模型上验证。", "interest": "beyond", "reason": null}
+{"id": "2612.16736", "summary": "从理论上解释可微栈网络的长度泛化失败", "directions": [], "why": "研究对象是小型循环网络与可微栈，不是大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.17284", "summary": "发现视频编码伪影让时间箭头评测存在捷径", "directions": [], "why": "只针对时间箭头判断这一种窄能力的评测，落在行为与评测的「不要」里。", "interest": "no", "reason": "direction"}
+{"id": "2612.16250", "summary": "用局部几何引导分布传输改进多视图立体重建", "directions": [], "why": "研究对象是多视图三维重建。", "interest": "no", "reason": "field"}
+{"id": "2612.16279", "summary": "让四足底座策略感知机械臂状态以协调移动操作", "directions": [], "why": "研究对象是机器人强化学习控制策略，不是大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.16435", "summary": "用跨路径解码和负样本监督改进层次文本分类", "directions": ["model"], "why": "掩码、负采样和对比目标都依赖标签层次结构，只对层次文本分类这一任务有意义。", "interest": "no", "reason": "generality"}
+{"id": "2612.15896", "summary": "用证据理论聚合多智能体辩论以避免错误共识", "directions": [], "why": "贡献是免训练的多 Agent 辩论聚合流程，落在 Agent 方向的「不要」里。", "interest": "no", "reason": "direction"}
+{"id": "2612.17241", "summary": "发布全开放的32B数学推理模型及训练全流程", "directions": ["model"], "why": "发布新模型并公开数据、代码和检查点，含监督微调与在线蒸馏做法。", "interest": "beyond", "reason": null}
+{"id": "2612.16481", "summary": "因果追踪并修复对抗扰动下机器人世界动作模型误差", "directions": [], "why": "成果用于机器人动作模型的对抗鲁棒性，属于机器人行业。", "interest": "no", "reason": "audience"}
+{"id": "2612.16490", "summary": "对比六种在Fortran中使用深度学习的软件包", "directions": [], "why": "研究对象是面向科学计算的通用深度学习库，不针对大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.16703", "summary": "用量子存储为语言模型保存超长上下文关系信息", "directions": [], "why": "成果依赖离子阱量子处理器，不是能进入大模型训练部署的硬件，回答的是量子计算的问题。", "interest": "no", "reason": "audience"}
+{"id": "2612.16464", "summary": "把仿真资产当作可配置实验来采集机器人接触数据", "directions": [], "why": "研究对象是机器人操作的仿真与数据采集，不是大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.16902", "summary": "给出强凸集上线性预言机优化的最优收敛率", "directions": [], "why": "研究对象是凸优化理论。", "interest": "no", "reason": "field"}
+{"id": "2612.16637", "summary": "用博弈均衡合成更省消息的拜占庭一致协议", "directions": [], "why": "研究对象是分布式一致性与博弈论。", "interest": "no", "reason": "field"}
+{"id": "2612.15952", "summary": "用连续密度预测实现高效高精度的关键点估计", "directions": [], "why": "研究对象是姿态估计这一传统视觉任务。", "interest": "no", "reason": "field"}
+{"id": "2612.17253", "summary": "用代价敏感微调做多语言后悔情绪检测评测任务", "directions": ["model"], "why": "贡献只是后悔检测这一评测任务上的系统，换掉任务后没有参考价值。", "interest": "no", "reason": "generality"}
+{"id": "2612.16065", "summary": "提出把驱动集中到拇指食指的非对称机器人手", "directions": [], "why": "研究对象是机器人手的硬件设计。", "interest": "no", "reason": "field"}
+{"id": "2612.16740", "summary": "用激活编辑减轻医学视觉语言模型的幻觉", "directions": [], "why": "方法和评测都围绕医学影像。", "interest": "no", "reason": "audience"}
+{"id": "2612.17023", "summary": "发布可复算的实时游戏智能体自学习评测数据", "directions": [], "why": "数据来自超级马里奥三个关卡等少量场景，是窄问题的评测，没达到 Agent 相邻方向的门槛。", "interest": "no", "reason": "direction"}
+{"id": "2612.16237", "summary": "为视觉语言模型OCR转写的每个词找回页面位置", "directions": [], "why": "贡献是独立于大模型的文档词定位模型，不改进大模型的结构或训练。", "interest": "no", "reason": "direction"}
+{"id": "2612.16233", "summary": "提出支持长期数学研究的人机协作智能体系统", "directions": [], "why": "成果是给做数学研究的人管理命题和证明的工具。", "interest": "no", "reason": "audience"}
+{"id": "2612.17124", "summary": "为多智能体系统设计按角色归属的协作记忆", "directions": ["agent"], "why": "模型不动，贡献全在多 Agent 外接的记忆框架上，属于 Agent 方向兴趣低的工作。", "interest": "related", "reason": "distant"}
+{"id": "2612.16070", "summary": "为分布式VLA推理选择性交换稀疏KV表示", "directions": [], "why": "面向具身智能的 VLA 模型，在机器人任务上验证，成果是给机器人领域用的。", "interest": "no", "reason": "audience"}
+{"id": "2612.16551", "summary": "从视频无靶标地标定任意相机的光线映射", "directions": [], "why": "研究对象是相机标定。", "interest": "no", "reason": "field"}
+{"id": "2612.16240", "summary": "让大模型基于BRep几何预测CAD零件装配", "directions": [], "why": "成果用于 CAD 装配，是给工程设计与制造用的。", "interest": "no", "reason": "audience"}
+{"id": "2612.16837", "summary": "用机制可解释性分析和引导大模型设计启发式算法", "directions": [], "why": "回答的是大模型驱动的元启发式算法设计问题，成果是给进化计算研究者用的。", "interest": "no", "reason": "audience"}
+{"id": "2612.16229", "summary": "让机械臂边移动边抓取以缩短搬运时间", "directions": [], "why": "研究对象是机器人抓取控制。", "interest": "no", "reason": "field"}
+{"id": "2612.17175", "summary": "构建跨网络领域的深度学习入侵检测框架", "directions": [], "why": "研究对象是网络入侵检测模型，不是大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.17011", "summary": "从邻帧恢复手语三维动作中被遮挡的手形和口型", "directions": [], "why": "研究对象是手语视频的人体网格估计。", "interest": "no", "reason": "field"}
+{"id": "2612.15958", "summary": "用可穿戴传感器实时生成室内人物虚拟化身视频", "directions": [], "why": "研究对象是传感器姿态估计与化身渲染。", "interest": "no", "reason": "field"}
+{"id": "2612.15912", "summary": "检查Rust内核代码中有缺陷的安全注释与漏洞", "directions": [], "why": "研究对象是 Linux 内核 Rust 代码的可靠性，摘要未涉及大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.15943", "summary": "把求解器规划蒸馏进视觉智能体的潜在推理", "directions": ["model"], "why": "提出多模态模型的潜在推理训练与蒸馏方法，能否推广到谜题之外留给正文确认。", "interest": "beyond", "reason": null}
+{"id": "2612.17065", "summary": "用扩散模型得分雅可比的旋度做分布外检测", "directions": [], "why": "研究问题是分布外检测这一传统机器学习任务，扩散模型只是打分工具。", "interest": "no", "reason": "field"}
+{"id": "2612.16007", "summary": "用主次频谱分开监督的损失改进时序预测", "directions": [], "why": "研究对象是时间序列预测。", "interest": "no", "reason": "field"}
+{"id": "2612.16026", "summary": "用辅助设备异步补偿边缘量化大模型的误差", "directions": ["efficiency"], "why": "针对端侧量化推理的精度与阻塞问题提出协同推理框架，属于 AI Infra。", "interest": "beyond", "reason": null}
+{"id": "2612.16449", "summary": "用条件流匹配生成黑箱优化的搜索步", "directions": [], "why": "研究对象是黑箱优化。", "interest": "no", "reason": "field"}
+{"id": "2612.17154", "summary": "无标签在线校准测试时自适应模型的置信度", "directions": [], "why": "研究对象是 ResNet 图像分类的测试时自适应。", "interest": "no", "reason": "field"}
+{"id": "2612.16739", "summary": "设计面向物联网遥测的高效后量子边缘账本", "directions": [], "why": "研究对象是密码学账本与物联网系统。", "interest": "no", "reason": "field"}
+{"id": "2612.16438", "summary": "用几何特征对VLA模型的动作做残差修正", "directions": [], "why": "成果用于机器人操作。", "interest": "no", "reason": "audience"}
+{"id": "2612.16406", "summary": "借视频扩散先验在世界坐标中原生生成三维场景", "directions": [], "why": "贡献针对三维场景生成，模型方向写明这类特定任务不属于。", "interest": "no", "reason": "direction"}
+{"id": "2612.16868", "summary": "刻画恶意MCP服务器包特征并评估安全扫描器", "directions": [], "why": "研究和结论都围绕恶意软件包检测，属于网络安全。", "interest": "no", "reason": "audience"}
+{"id": "2612.16585", "summary": "发布手部动作数据集并提出解剖引导扩散生成", "directions": [], "why": "研究对象是三维手部动作合成，不是大模型或图像视频音频通用生成模型。", "interest": "no", "reason": "field"}
+{"id": "2612.16189", "summary": "在穿插尚浅时惩罚，减少神经布料模拟缠结", "directions": [], "why": "研究对象是神经布料物理模拟。", "interest": "no", "reason": "field"}
+{"id": "2612.17195", "summary": "用跳变矩阵修正接触动力学中的模型强化学习梯度", "directions": [], "why": "研究对象是机器人强化学习算法本身，不是大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.16832", "summary": "根据环境与生理数据预测智能自行车换挡", "directions": [], "why": "研究对象是传统机器学习预测模型。", "interest": "no", "reason": "field"}
+{"id": "2612.16251", "summary": "用奖励训练的扩散桥做保结构的分子编辑", "directions": [], "why": "研究对象是分子图生成模型，不是大模型。", "interest": "no", "reason": "field"}
+{"id": "2612.16954", "summary": "用大模型智能体融合多专家做极端天气风电预测", "directions": [], "why": "方法和评测都围绕风电功率预测，成果是给电力行业用的。", "interest": "no", "reason": "audience"}

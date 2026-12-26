@@ -1,0 +1,35 @@
+{
+  "scope": {
+    "categories": [
+      "cs.AI",
+      "cs.AR",
+      "cs.CL",
+      "cs.CR",
+      "cs.CV",
+      "cs.DB",
+      "cs.DC",
+      "cs.GR",
+      "cs.IR",
+      "cs.LG",
+      "cs.MA",
+      "cs.MM",
+      "cs.NI",
+      "cs.OS",
+      "cs.PF",
+      "cs.PL",
+      "cs.RO",
+      "cs.SE"
+    ],
+    "start": "2026-01-01"
+  },
+  "checked_at": null,
+  "next_from": "2026-12-11",
+  "files": [
+    {
+      "path": "data/1211.parquet",
+      "bytes": 69167,
+      "rows": 83,
+      "sha256": "bd0a02ed9fa3a745ed55a563a560d485d3b163c91abab70c5bcbb9cefa5b40c6"
+    }
+  ]
+}
