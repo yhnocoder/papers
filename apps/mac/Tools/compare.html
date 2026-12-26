@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Papers · Web 与 macOS 静态版面对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#211e1a;color:#f4eee1;font:14px -apple-system,sans-serif}
+main{margin:auto;max-width:1800px;padding:16px 22px}
+header,footer,nav{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:14px}
+b{font:600 24px Georgia,serif}
+button,select{font:inherit;color:inherit;background:#38332c;border:1px solid #655e52;border-radius:6px;padding:6px 12px;cursor:pointer}
+button[aria-pressed=true]{background:#f1e9da;color:#211e1a}
+figure{margin:0;position:relative;--split:50%;cursor:ew-resize;touch-action:none;overflow:hidden;user-select:none}
+img{display:block;width:100%;pointer-events:none}
+#native{position:absolute;inset:0;clip-path:inset(0 0 0 var(--split))}
+#divider{position:absolute;top:0;bottom:0;left:var(--split);width:1px;background:#b44022}
+#divider:after{content:"‹ ›";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:grid;place-items:center;background:#b44022;color:white;white-space:pre;border-radius:50%;width:30px;height:30px;font-size:20px}
+footer{justify-content:space-between;margin-top:12px;color:#d4c9b8;font-size:13px}
+@media(min-width:850px){main{width:min(100%,calc((100vh - 130px)*1.54 + 44px))}}
+</style>
+<main>
+<header><b>Papers</b><nav>
+<select aria-label="版面" id="spread">
+<option value="1">01–02　目录与导读</option>
+<option value="3" selected>03–04　图文与公式</option>
+<option value="Overview">版面总览</option>
+<option value="9">09–10　自蒸馏</option>
+<option value="19">19–20　跨文章接排</option>
+<option value="21">21–22　插图与接排</option>
+<option value="33">33–34　本期完</option>
+<option value="3-small">03–04　小窗口</option>
+</select>
+<button data-value="100">Web</button><button data-value="50">左右对照</button><button data-value="0">macOS</button>
+</nav></header>
+<figure tabindex="0" role="slider" aria-label="Web 画面占比" aria-valuemin="0" aria-valuemax="100">
+<img id="web" src="Web/3.png" alt="Web 排版基准">
+<img id="native" src="Mac/3.png" alt="原生绘制结果">
+<div id="divider"></div></figure>
+<footer><a id="left" style="color:inherit" href="Web/3.png">Web 原图</a><span>拖动分隔线或使用方向键对照</span><a id="right" style="color:inherit" href="Mac/3.png">macOS 原图</a></footer>
+</main>
+<script>
+const area=document.querySelector('figure'), menu=document.querySelector('select')
+let value=50
+function split(n){
+  value=Math.min(100,Math.max(0,n))
+  area.style.setProperty('--split',value+'%')
+  area.setAttribute('aria-valuenow',String(Math.round(value)))
+  document.querySelector('#divider').hidden=value===0||value===100
+  for(const b of document.querySelectorAll('button')) b.setAttribute('aria-pressed',String(+b.dataset.value===value))
+}
+function drag(e){
+  const bounds=area.getBoundingClientRect()
+  split((e.clientX-bounds.left)*100/bounds.width)
+}
+area.onpointerdown=e=>{area.setPointerCapture(e.pointerId);drag(e)}
+area.onpointermove=e=>{if(area.hasPointerCapture(e.pointerId))drag(e)}
+area.onkeydown=e=>{
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    e.preventDefault()
+    split(value+(e.key==='ArrowLeft'?-5:5))
+  }
+}
+for(const b of document.querySelectorAll('button'))b.onclick=()=>split(+b.dataset.value)
+menu.onchange=()=>{
+  const name=menu.value+'.png'
+  document.querySelector('#web').src=document.querySelector('#left').href='Web/'+name
+  document.querySelector('#native').src=document.querySelector('#right').href='Mac/'+name
+}
+if (location.hash === '#overview') {
+  menu.value = 'Overview'
+  menu.onchange()
+}
+split(50)
+</script>
+</html>
