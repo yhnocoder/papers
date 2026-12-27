@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from .main_text import MainTextJudgment, MainTextPaper, MainTextResult, MainTextRun, main_text, prepare_main_text
     from .notes import Briefing, BriefingSection, Note, ReadingResult
     from .production import daily
-    from .publishing import PublishReport
+    from .publishing import PublishReport, publish_web
     from .related import RelatedPaper, related_papers
     from .writing import (
         INTERESTED,
@@ -54,6 +54,7 @@ __all__ = [
     "group",
     "main_text",
     "prepare_main_text",
+    "publish_web",
     "reading",
     "related_papers",
     "write_briefing",
@@ -72,7 +73,7 @@ def __getattr__(name: str):
         ("full_text", ("FullTextPaper",)),
         ("notes", ("Briefing", "BriefingSection", "Note", "ReadingResult")),
         ("day", ("Day",)),
-        ("publishing", ("PublishReport",)),
+        ("publishing", ("PublishReport", "publish_web")),
         ("related", ("RelatedPaper", "related_papers")),
         (
             "writing",

@@ -1,3 +1,4 @@
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import replace
@@ -11,7 +12,8 @@ from pydantic import TypeAdapter
 from . import catalog, glossary
 from .abstract import AbstractRun, abstract
 from .briefing import write_briefing
-from .day import Day, save_file
+from .config import library_dir
+from .day import Byline, Day, save_file
 from .main_text import MainTextRun, main_text
 from .papers import Paper
 from .publishing import current_glossary
@@ -19,23 +21,30 @@ from .related import related_papers
 from .writing import INTERESTED, SKIM, ReadingTaskConfig, reading
 
 
-def submission_times(papers: list[Paper]) -> dict[str, datetime]:
+def metadata(
+    papers: list[Paper], directions: Mapping[str, Sequence[str]]
+) -> tuple[dict[str, datetime], dict[str, Byline]]:
     if not papers:
-        return {}
+        return {}, {}
     with catalog.connect() as db:
         rows = db.execute(
-            "SELECT id,version,first_submitted FROM versions WHERE id IN (SELECT unnest(?))",
+            "SELECT id,version,first_submitted,authors FROM versions WHERE id IN (SELECT unnest(?))",
             [[p.id for p in papers]],
         ).fetchall()
-    times = {(pid, v): ts for pid, v, ts in rows}
-    return {p.name: times[p.id, p.version] for p in papers}
+    records = {(pid, version): (ts, authors) for pid, version, ts, authors in rows}
+    times, bylines = {}, {}
+    for paper in papers:
+        submitted, authors = records[paper.id, paper.version]
+        times[paper.name] = submitted
+        bylines[paper.name] = Byline(authors=authors, directions=list(directions[paper.id]))
+    return times, bylines
 
 
 @flow(persist_result=False, retries=0)
 def daily(
     day: date | str,
     *,
-    root: Path | str = Path("data/daily"),
+    root: Path | str | None = None,
     skim: ReadingTaskConfig = SKIM,
     interested: ReadingTaskConfig = INTERESTED,
     force: bool = False,
@@ -43,7 +52,8 @@ def daily(
     if isinstance(day, str):
         day = date.fromisoformat(day)
     started = datetime.now(UTC)
-    folder = Path(root).expanduser().resolve() / day.isoformat() / started.strftime("%Y%m%dT%H%M%S%fZ")
+    base = Path(root).expanduser().resolve() if root is not None else library_dir() / "daily"
+    folder = base / day.isoformat() / started.strftime("%Y%m%dT%H%M%S%fZ")
     snapshot = current_glossary()
     a = abstract(day, force=force)
     if not a.results:
@@ -60,11 +70,13 @@ def daily(
         raise ValueError(f"Incomplete reading results for {day}: {written.missing}")
     for result in written:
         replace(result, figures={}).export(folder / "archive" / result.note.paper.name)
-    submitted = submission_times([n.paper for n in [*written.notes, *related]])
+    directions = {r.paper.id: r.judgment.directions for r in (*a, *m)}
+    submitted, bylines = metadata([n.paper for n in [*written.notes, *related]], directions)
     with ThreadPoolExecutor(max_workers=1) as pool:
         briefing = pool.submit(copy_context().run, write_briefing, written.notes, force=force)
         terms = glossary.collect(written.notes, snapshot=snapshot, force=force)
     edition = Day.assemble(day, written.results, related, briefing.result(), snapshot, terms, submitted)
+    edition.bylines = bylines
     edition.created = started
     edition.flows = {
         "daily": str(flow_run.id),

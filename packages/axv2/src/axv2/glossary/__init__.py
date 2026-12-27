@@ -17,6 +17,7 @@ from .store import (
     replace_references,
     search,
     set_context,
+    set_locked,
     snapshot,
     update,
 )
@@ -52,6 +53,7 @@ __all__ = [
     "replace_references",
     "search",
     "set_context",
+    "set_locked",
     "snapshot",
     "update",
 ]

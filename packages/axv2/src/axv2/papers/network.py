@@ -5,15 +5,17 @@ from time import sleep, time
 
 import httpx
 
+from ..config import library_dir
 
-def cache_root() -> Path:
-    return Path(os.getenv("AXV2_PAPERS_DIR", Path.home() / ".cache/axv2/papers")).expanduser()
+
+def papers_dir() -> Path:
+    return Path(os.getenv("AXV2_PAPERS_DIR", library_dir() / "papers")).expanduser()
 
 
 def download(path: str) -> bytes | None:
     if os.getenv("AXV2_OFFLINE") == "1":
         raise FileNotFoundError(f"Offline, no cached copy of {path}")
-    root = cache_root()
+    root = papers_dir()
     root.mkdir(parents=True, exist_ok=True)
     with (root / ".arxiv").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)

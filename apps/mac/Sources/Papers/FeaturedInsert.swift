@@ -95,7 +95,9 @@ final class FeaturedInsert: Sendable {
             }
         }
         for (index, proof) in proofs.enumerated() {
-            if let plate = proof.plate { issue.plates[3 + index * 2] = [plate] }
+            let first = 3 + 2 * index
+            if let id = proof.article.id { issue.featuredPages[id] = first...(first + 1) }
+            if let plate = proof.plate { issue.plates[first] = [plate] }
         }
         return issue
     }
@@ -178,7 +180,7 @@ extension Magazine {
 
     func originalPage(_ page: Int) -> Int {
         guard let insert else { return page }
-        if publication == nil || insert.articleID(on: page) != nil { return insert.originalPage(page) }
+        if publication == nil { return insert.originalPage(page) }
         return original.project(page, from: self)
     }
 
@@ -205,10 +207,10 @@ extension Magazine {
     }
 
     func remap(_ page: Int, from old: Magazine) -> Int {
-        if let id = old.insert?.articleID(on: page), let start = insert?.start(of: id) {
-            return start + (page - 3) % 2
+        if let id = old.featuredID(on: page), let previous = old.featuredPages[id], let current = featuredPages[id] {
+            return min(current.lowerBound + page - previous.lowerBound, current.upperBound)
         }
         let source = old.originalPage(page)
-        return fromOriginal(source)
+        return fromOriginal(original.project(source, from: old.original))
     }
 }

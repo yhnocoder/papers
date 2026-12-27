@@ -13,6 +13,8 @@ export function noteText(edition: Edition, body: string): string {
             return inline(item.children);
           case "term":
             return item.label ?? edition.terms[item.id]?.term ?? item.id;
+          case "link":
+            return item.label;
           case "paper":
             return item.label ?? item.id;
           case "math":

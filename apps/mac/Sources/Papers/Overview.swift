@@ -1,75 +1,23 @@
 import AppKit
 
-private actor OverviewImages {
-    static let shared = OverviewImages()
-    private let cache = NSCache<NSString, CGImage>()
-
-    init() { cache.totalCostLimit = 12 * 1024 * 1024 }
-
-    @concurrent private static func decode(_ name: String, limit: Int) async -> CGImage? {
-        guard !Task.isCancelled else { return nil }
-        return try? image(name, limit: limit)
-    }
-
-    func picture(_ name: String, limit: Int) async -> CGImage? {
-        let key = "\(limit)-\(name)" as NSString
-        if let hit = cache.object(forKey: key) { return hit }
-        guard let picture = await Self.decode(name, limit: limit), !Task.isCancelled else { return nil }
-        cache.setObject(picture, forKey: key, cost: picture.bytesPerRow * picture.height)
-        return picture
-    }
-
-    func pictures(_ requests: [OverviewLayout.Thumbnail]) async -> [Int: CGImage] {
-        await withTaskGroup(of: (Int, CGImage?).self) { group in
-            var result = [Int: CGImage]()
-            var queue = requests.makeIterator()
-            func enqueue() {
-                guard !Task.isCancelled, let request = queue.next() else { return }
-                group.addTask { (request.row, await self.picture(request.file, limit: request.limit)) }
-            }
-            for _ in 0..<3 { enqueue() }
-            for await (row, picture) in group {
-                result[row] = picture
-                enqueue()
-            }
-            return result
-        }
-    }
-}
-
 private final class OverviewContents: NSView {
     override var isFlipped: Bool { true }
-}
-
-private final class OverviewDocument: NSView {
-    override var isFlipped: Bool { true }
-    var focus: NSRect? {
-        didSet {
-            if let oldValue { setNeedsDisplay(oldValue.insetBy(dx: -1, dy: -1)) }
-            if let focus { setNeedsDisplay(focus.insetBy(dx: -1, dy: -1)) }
-        }
-    }
-
+    var onDraw: ((CGContext) -> Void)?
     override func draw(_ dirtyRect: NSRect) {
-        guard let focus else { return }
-        NSColor.paperAccent.setStroke()
-        NSBezierPath(roundedRect: focus, xRadius: 4, yRadius: 4).stroke()
+        if let ctx = NSGraphicsContext.current?.cgContext { onDraw?(ctx) }
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === self ? nil : hit
     }
 }
 
 private final class OverviewButton: NSButton {
-    private(set) var item: OverviewLayout.Item
+    let item: OverviewLayout.Item
     private var area: NSTrackingArea?
     private var hover = false
-    private var overPlate = false
     weak var overview: Overview?
-    private(set) var loadedLimit = 0
-    var picture: CGImage? {
-        didSet {
-            loadedLimit = picture == nil ? 0 : item.imageLimit
-            needsDisplay = true
-        }
-    }
+    var selected = false { didSet { if oldValue != selected { needsDisplay = true; setAccessibilitySelected(selected) } } }
     var current = false { didSet { if oldValue != current { needsDisplay = true } } }
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
@@ -78,6 +26,7 @@ private final class OverviewButton: NSButton {
         self.item = item
         self.overview = overview
         super.init(frame: item.frame)
+        wantsLayer = true
         isBordered = false
         title = ""
         target = self
@@ -87,18 +36,10 @@ private final class OverviewButton: NSButton {
             setAccessibilityRole(.staticText)
         }
         setAccessibilityLabel(item.label)
-        if item.marker || item.destination == .editions { toolTip = item.label }
+        if item.destination == .resume { toolTip = item.label }
     }
 
     required init?(coder: NSCoder) { nil }
-
-    func update(_ item: OverviewLayout.Item) {
-        self.item = item
-        frame = item.frame
-        setAccessibilityLabel(item.label)
-        toolTip = item.marker || item.destination == .editions ? item.label : nil
-        needsDisplay = true
-    }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         item.destination == nil ? nil : super.hitTest(point)
@@ -122,507 +63,348 @@ private final class OverviewButton: NSButton {
     }
 
     override func mouseEntered(with event: NSEvent) {
+        if item.story != nil { overview?.point(to: self); return }
         hover = true
         needsDisplay = true
-        mouseMoved(with: event)
     }
 
     override func mouseMoved(with event: NSEvent) {
-        guard item.rule > 0, let bed = item.bed, let name = item.figure else { return }
-        let inside = bed.contains(convert(event.locationInWindow, from: nil))
-        guard inside != overPlate else { return }
-        overPlate = inside
-        if inside, let overview { overview.peek(name, beside: convert(bed, to: overview)) }
-        else { overview?.hidePeek() }
+        if item.story != nil { overview?.point(to: self) }
     }
 
     override func mouseExited(with event: NSEvent) {
+        if item.story != nil { overview?.leave(self); return }
         hover = false
         needsDisplay = true
-        if overPlate {
-            overPlate = false
-            overview?.hidePeek()
-        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        if let bed = item.bed {
-            ctx.saveGState()
-            ctx.addPath(CGPath(roundedRect: bed, cornerWidth: 5, cornerHeight: 5, transform: nil))
-            ctx.clip()
-            Stationery.fill(bed, in: ctx)
-            ctx.restoreGState()
-        }
-        item.draw(in: ctx, image: picture, current: current, hover: hover || isHighlighted)
+        item.draw(in: ctx, current: current, selected: selected, hover: hover || isHighlighted)
     }
 }
 
-private final class OverviewPeek: NSView {
-    override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    let picture: CGImage
-    let padding: CGFloat
-
-    init(_ picture: CGImage, beside bed: CGRect, in sheet: OverviewLayout) {
-        self.picture = picture
-        let k = min(sheet.scale, sheet.size.width / 1494)
-        padding = 14 * k
-        let left = bed.minX - 28*k
-        let right = sheet.size.width - bed.maxX - 28*k
-        let width = CGFloat(picture.width), height = CGFloat(picture.height)
-        let factor = min(680*k/width, 520*k/height, (max(left, right) - 48*k)/width,
-                         (sheet.size.height - 76*k)/height)
-        let w = width * factor + 48*k, h = height * factor + 48*k
-        let x = right >= w ? bed.maxX + 12*k : bed.minX - 12*k - w
-        let y = max(14*k, min(sheet.size.height - h - 14*k, bed.midY - h/2))
-        super.init(frame: CGRect(x: x, y: y, width: w, height: h).integral)
-        wantsLayer = true
-        Stationery.shadow(self, radius: 18*k, offset: 14*k, inset: 1)
-        setAccessibilityElement(false)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: 5, cornerHeight: 5, transform: nil))
-        ctx.clip()
-        Stationery.fill(bounds, in: ctx)
-        let bed = bounds.insetBy(dx: padding, dy: padding)
-        ctx.setFillColor(NSColor.plateTone.cgColor)
-        ctx.addPath(CGPath(roundedRect: bed, cornerWidth: 6, cornerHeight: 6, transform: nil))
-        ctx.fillPath()
-        ctx.drawPlate(picture, in: bed.insetBy(dx: padding * 10/14, dy: padding * 10/14))
-    }
-}
 
 final class Overview: NSView {
-    private let original: Magazine
-    private let editions: [Magazine]
+    let originalDate: String
     private let positions: [String: Int]
-    private var index: IssueIndex?
-    private var savedOffset: CGFloat = 0
-    private var previewOffsets = [String: CGFloat]()
-    private var previousLayout: (date: String, layout: OverviewLayout)?
-    private var pending: (issue: Magazine, work: Task<Void, Never>)?
+    private let index: IssueIndex
+    private var bookmarks = [String: Int]()
     private(set) var issue: Magazine
     private var focus: Int? { positions[issue.date] }
-    var indexOpen: Bool { index != nil }
-    var originalDate: String { original.date }
-    var originalOffset: CGFloat { indexOpen ? savedOffset : offset }
+    var previewing: Bool { issue.date != originalDate }
+    var originalRow: Int? { previewing ? bookmarks[originalDate] : selectedRow }
     private var plan: OverviewLayout
-    private let contentsPane = OverviewContents()
-    private let scroll = NSScrollView()
-    private let document = OverviewDocument()
+    private var geometry: SpreadGeometry
+    private let calendar = OverviewContents()
+    private let volume = OverviewContents()
+    private let printLayer = OverviewContents()
+    private let original = OverviewContents()
+    private let list = OverviewContents()
     private var header = [OverviewButton]()
+    private var footer = [OverviewButton]()
     private var rows = [OverviewButton]()
-    private var preview: OverviewPeek?
-    private var peekWork: Task<Void, Never>?
-    private var load: Task<Void, Never>?
-    private var nearby = [OverviewLayout.Thumbnail]()
-    private var keyboard: OverviewButton? {
-        didSet { document.focus = keyboard?.frame.insetBy(dx: -4, dy: -4) }
-    }
+    private let page = OverviewPage(frame: .zero)
+    private var selectedRow: Int?
+    private var leaf = 0
+    private static var ink: [CGImage]?
+    private var hoverWork: Task<Void, Never>?
+    private weak var pending: OverviewButton?
     private(set) var closing = false
+    var onZoom: ((Magazine.Plate, CGRect) -> Void)? {
+        didSet { page.onZoom = onZoom }
+    }
     var onSelect: ((Magazine, Int) -> Void)?
     var onDropped: (() -> Void)?
-    var onIndexChange: (() -> Void)?
-    var offset: CGFloat { scroll.contentView.bounds.minY }
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
-    init(issue: Magazine, focus: Int, geometry: SpreadGeometry, offset: CGFloat,
-         editions: [Magazine] = [], positions: [String: Int] = [:]) {
+    init(issue: Magazine, focus: Int, geometry: SpreadGeometry, row: Int?,
+         editions: [Magazine], positions: [String: Int] = [:]) {
         self.issue = issue
-        original = issue
-        self.editions = editions.isEmpty ? [issue] : editions
+        self.geometry = geometry
+        originalDate = issue.date
         self.positions = positions.merging([issue.date: focus]) { _, new in new }
+        index = IssueIndex(editions: editions, reading: issue.date)
         let rect = OverviewLayout.frame(for: geometry)
         plan = OverviewLayout(issue: issue, size: rect.size, resume: focus)
         super.init(frame: rect)
         wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        clipsToBounds = false
         setAccessibilityRole(.group)
-        setAccessibilityLabel("版面总览")
-        contentsPane.wantsLayer = true
-        addSubview(contentsPane)
-        scroll.drawsBackground = false
-        scroll.automaticallyAdjustsContentInsets = false
-        scroll.scrollerStyle = .overlay
-        scroll.scrollerKnobStyle = .dark
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.horizontalScrollElasticity = .none
-        scroll.documentView = document
-        contentsPane.addSubview(scroll)
-        installButtons()
-        scroll.contentView.postsBoundsChangedNotifications = true
-        NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
-                                               name: NSView.boundsDidChangeNotification, object: scroll.contentView)
-        arrange(offset: offset)
-        if let current = currentItem() {
-            current.current = true
-            reveal(current, animated: false)
+        setAccessibilityLabel("目录")
+        volume.wantsLayer = true
+        volume.clipsToBounds = false
+        volume.onDraw = { [weak self] ctx in if let self { Stationery.fill(self.plan.book, in: ctx) } }
+        printLayer.wantsLayer = true
+        list.wantsLayer = true
+        calendar.wantsLayer = true
+        calendar.addSubview(index)
+        calendar.clipsToBounds = false
+        calendar.onDraw = { [weak index] ctx in
+            guard let index, let base = index.superview else { return }
+            let a = index.bounds.insetBy(dx: 2, dy: 2)
+            let shape = CGMutablePath()
+            shape.addLines(between: [CGPoint(x: a.minX,y: a.minY), CGPoint(x: a.maxX,y: a.minY),
+                                     CGPoint(x: a.maxX,y: a.maxY), CGPoint(x: a.minX,y: a.maxY)].map { index.convert($0, to: base) })
+            shape.closeSubpath()
+            let s = abs(ctx.ctm.a)
+            ctx.setFillColor(CGColor(srgbRed: 0.15, green: 0.10, blue: 0.04, alpha: 0.65))
+            ctx.setShadow(offset: CGSize(width: 4*s, height: 10*s), blur: 16*s, color: CGColor(gray: 0, alpha: 0.72))
+            ctx.addPath(shape)
+            ctx.fillPath()
+            ctx.setShadow(offset: CGSize(width: s, height: 4*s), blur: 4*s, color: CGColor(gray: 0, alpha: 0.62))
+            ctx.addPath(shape)
+            ctx.fillPath()
         }
+        addSubview(calendar)
+        addSubview(volume)
+        original.wantsLayer = true
+        volume.addSubview(original)
+        volume.addSubview(printLayer)
+        printLayer.addSubview(list)
+        printLayer.addSubview(page)
+        page.drawPaper = { [weak self] ctx in
+            guard let self else { return }
+            ctx.translateBy(x: -plan.previewFrame.minX, y: -plan.previewFrame.minY)
+            volume.onDraw?(ctx)
+        }
+        page.onRead = { [weak self] n in self?.choose(.page(n)) }
+        index.onSelect = { [weak self] edition in self?.previewEdition(edition) }
+        arrange(row: plan.current ?? row)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    private func installButtons(pictures: [Int: CGImage] = [:]) {
-        header = plan.header.map { OverviewButton($0, in: self) }
-        rows = plan.items.map { OverviewButton($0, in: self) }
-        for (i, picture) in pictures { rows[i].picture = picture }
-        for button in header { contentsPane.addSubview(button) }
-        for button in rows { document.addSubview(button) }
-    }
-
-    private func toggleIndex() {
-        if indexOpen {
-            showContents(original, at: savedOffset, indexOpen: false)
-        } else {
-            savedOffset = offset
-            let rail = IssueIndex(editions: editions, reading: original.date, positions: positions)
-            rail.onSelect = { [weak self] issue in self?.previewEdition(issue) }
-            rail.onCollapse = { [weak self] in self?.toggleIndex() }
-            index = rail
-            addSubview(rail)
-            showContents(original, at: nil, indexOpen: true)
-            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                let motion = CABasicAnimation(keyPath: "transform.translation.x")
-                motion.fromValue = -24
-                motion.toValue = 0
-                motion.duration = 0.18
-                motion.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                rail.layer?.add(motion, forKey: "index")
-            }
-        }
-    }
-
-    private func previewEdition(_ edition: Magazine) {
-        guard !closing, indexOpen else { return }
-        showContents(edition, at: previewOffsets[edition.date], indexOpen: true)
-    }
-
-    private func showContents(_ edition: Magazine, at y: CGFloat?, indexOpen: Bool) {
-        pending?.work.cancel()
-        pending = nil
-        let changed = issue.date != edition.date
-        guard changed || (plan.indexWidth > 0) != indexOpen else { return }
-        keyboard = nil
-        hidePeek()
-        let resume = positions[edition.date]
-        if !changed {
-            let next = OverviewLayout(issue: edition, size: bounds.size, indexOpen: indexOpen, resume: resume)
-            apply(edition, layout: next, offset: next.initialOffset(y), pictures: [:])
-            return
-        }
-        let cached = indexOpen && previousLayout?.date == edition.date ? previousLayout?.layout : nil
-        let work = Task { [weak self] in
-            guard !Task.isCancelled, let size = self?.bounds.size else { return }
-            let next: OverviewLayout
-            if let cached, cached.size == size { next = cached }
-            else { next = OverviewLayout(issue: edition, size: size, indexOpen: indexOpen, resume: resume) }
-            let top = next.initialOffset(y)
-            let pictures = await OverviewImages.shared.pictures(next.thumbnails(at: top))
-            guard !Task.isCancelled, let self, !closing else { return }
-            pending = nil
-            if size != bounds.size {
-                showContents(edition, at: y, indexOpen: indexOpen)
-                return
-            }
-            apply(edition, layout: next, offset: top, pictures: pictures)
-        }
-        pending = (edition, work)
-    }
-
-    private func apply(_ edition: Magazine, layout: OverviewLayout, offset y: CGFloat, pictures: [Int: CGImage]) {
-        let changed = issue.date != edition.date
-        let toggled = plan.indexWidth != layout.indexWidth
-        if layout.indexWidth == 0 {
-            index?.removeFromSuperview()
-            index = nil
-            previewOffsets.removeAll()
-            previousLayout = nil
-        } else if changed {
-            previewOffsets[issue.date] = offset
-            previousLayout = (issue.date, plan)
-        }
-        issue = edition
-        plan = layout
-        if changed {
-            load?.cancel()
-            nearby.removeAll()
-            for button in header + rows { button.removeFromSuperview() }
-            installButtons(pictures: pictures)
-        } else {
-            updateButtons()
-        }
-        arrange(offset: y, redrawPaper: toggled)
-        currentItem()?.current = true
-        if toggled {
-            contentsPane.layer?.removeAnimation(forKey: "transition")
-            onIndexChange?()
-        } else if changed {
-            IssueTransition.blend(contentsPane.layer)
-        }
-    }
-
-    private func updateButtons() {
-        for (button, item) in zip(rows, plan.items) { button.update(item) }
-        for (button, item) in zip(header, plan.header) { button.update(item) }
-    }
-
-    private func prepareImages() {
-        let wanted = plan.thumbnails(at: offset, padding: 180 * plan.scale)
-        guard wanted != nearby else { return }
-        load?.cancel()
-        let retained = IndexSet(wanted.map(\.row))
-        for old in nearby where !retained.contains(old.row) { rows[old.row].picture = nil }
-        nearby = wanted
-        load = Task { [weak self] in
-            for request in wanted {
-                guard !Task.isCancelled else { return }
-                guard let button = self?.rows[request.row], button.loadedLimit < request.limit else { continue }
-                if let picture = await OverviewImages.shared.picture(request.file, limit: request.limit),
-                   !Task.isCancelled { button.picture = picture }
-            }
-        }
-    }
-
-    private func currentItem() -> OverviewButton? {
-        plan.current.map { rows[$0] }
-    }
-
     func fit(_ geometry: SpreadGeometry) {
         let rect = OverviewLayout.frame(for: geometry)
         guard !closing, frame != rect else { return }
-        contentsPane.layer?.removeAnimation(forKey: "transition")
-        let y = offset
-        let anchor = rows.first { $0.frame.maxY > y }
-        let selection = keyboard
-        let delta = (anchor?.frame.minY ?? 0) - y
+        self.geometry = geometry
+        printLayer.layer?.mask = nil
         frame = rect
-        if plan.size != rect.size {
-            plan = OverviewLayout(issue: issue, size: rect.size, indexOpen: indexOpen, resume: focus)
-            updateButtons()
-        }
-        arrange(offset: (anchor?.frame.minY ?? 0) - delta)
-        if let selection {
-            reveal(selection, animated: false)
-            keyboard = selection
-        }
+        plan = OverviewLayout(issue: issue, size: rect.size, resume: focus)
+        arrange(row: selectedRow)
     }
 
-    private func arrange(offset: CGFloat, redrawPaper: Bool = true) {
-        hidePeek()
-        if redrawPaper {
-            Stationery.shadow(self, radius: 14, offset: 8, inset: 4)
-            let pane = CGRect(x: plan.indexWidth, y: 0, width: plan.contentWidth, height: bounds.height)
-            contentsPane.frame = pane
-            contentsPane.bounds = pane
-            needsDisplay = true
+    private func arrange(row: Int?) {
+        cancelHover()
+        calendar.frame = CGRect(x: -18, y: 0, width: plan.indexWidth + 36, height: bounds.height)
+        calendar.bounds = calendar.frame
+        index.fit(width: plan.indexWidth, height: bounds.height)
+        let pad = plan.book.insetBy(dx: -72, dy: -70)
+        volume.frame = pad
+        volume.bounds = pad
+        volume.needsDisplay = true
+        original.frame = pad
+        original.bounds = pad
+        printLayer.frame = plan.book
+        printLayer.bounds = plan.book
+        printLayer.onDraw = { [weak self] ctx in self?.plan.drawSheet(in: ctx) }
+        printLayer.needsDisplay = true
+        list.frame = plan.scrollFrame
+        page.frame = plan.previewFrame
+        for button in header { button.removeFromSuperview() }
+        header = plan.header.map { OverviewButton($0, in: self) }
+        for button in header { printLayer.addSubview(button) }
+        let row = row.flatMap { plan.items.indices.contains($0) ? $0 : nil }
+        showLeaf(row.map(plan.leaf(for:)) ?? 0, row: row, animated: false)
+    }
+
+    func setPaper(_ image: CGImage, frame: Frame, printed: Bool = false) {
+        let sheet = printed ? original : volume
+        sheet.onDraw = { [weak self] ctx in
+            guard let self else { return }
+            let original = frame.geometry
+            let factor = plan.scale / original.zoom
+            ctx.paint(image, at: CGRect(x: plan.indexWidth-original.origin.x*factor, y: -original.origin.y*factor,
+                                        width: frame.size.width*factor, height: frame.size.height*factor))
         }
-        index?.fit(width: plan.indexWidth, height: bounds.height, top: plan.headerHeight)
-        scroll.frame = plan.scrollFrame
-        document.frame = CGRect(origin: .zero, size: CGSize(width: scroll.contentSize.width, height: plan.height))
-        scrollTo(offset, animated: false)
-        scrolled()
+        sheet.needsDisplay = true
+        if !printed { page.needsDisplay = true }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        plan.drawSheet(in: ctx)
+    private func previewEdition(_ edition: Magazine) {
+        guard !closing, issue.date != edition.date else { return }
+        bookmarks[issue.date] = selectedRow
+        issue = edition
+        plan = OverviewLayout(issue: edition, size: bounds.size, resume: focus)
+        arrange(row: bookmarks[edition.date] ?? plan.current)
+        IssueTransition.blend(printLayer.layer)
     }
 
-    func show() { slide(opening: true) }
-
-    func dismiss(completion: @escaping () -> Void) {
-        guard !closing else { return }
-        closing = true
-        pending?.work.cancel()
+    private func cancelHover() {
+        hoverWork?.cancel()
         pending = nil
-        load?.cancel()
-        hidePeek()
-        slide(opening: false, completion: completion)
     }
 
-    private func slide(opening: Bool, completion: (() -> Void)? = nil) {
-        guard let layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            completion?()
-            return
+    fileprivate func leave(_ button: OverviewButton) {
+        if pending === button { cancelHover() }
+    }
+
+    fileprivate func point(to button: OverviewButton) {
+        guard !closing, button !== pending else { return }
+        cancelHover()
+        guard !button.selected else { return }
+        pending = button
+        hoverWork = Task { [weak self, weak button] in
+            try? await Task.sleep(for: .milliseconds(45))
+            guard !Task.isCancelled, let self, let button else { return }
+            pending = nil
+            select(button.tag)
         }
-        let rest = layer.position.y
-        let below = rest + (superview?.bounds.height ?? bounds.height)
-        let animation = CABasicAnimation(keyPath: "position.y")
-        animation.fromValue = opening ? below : layer.presentation()?.position.y ?? rest
-        animation.toValue = opening ? rest : below
-        animation.duration = opening ? 0.28 : 0.24
-        animation.timingFunction = opening ? CAMediaTimingFunction(controlPoints: 0.2, 0.7, 0.2, 1) :
-                                             CAMediaTimingFunction(controlPoints: 0.5, 0, 0.8, 0.4)
-        CATransaction.begin()
-        if let completion {
-            animation.fillMode = .forwards
-            animation.isRemovedOnCompletion = false
-            CATransaction.setCompletionBlock(completion)
+    }
+
+    private func showLeaf(_ i: Int, row: Int? = nil, animated: Bool = true) {
+        guard plan.leaves.indices.contains(i) else { return }
+        cancelHover()
+        leaf = i
+        let sheet = plan.leaves[i]
+        for button in rows { button.removeFromSuperview() }
+        rows = sheet.rows.map { j in
+            let button = OverviewButton(plan.items[j], in: self)
+            button.current = j == plan.current
+            button.tag = j
+            list.addSubview(button)
+            return button
         }
-        layer.add(animation, forKey: "slide")
-        CATransaction.commit()
-    }
-
-    @objc private func scrolled() {
-        guard !closing else { return }
-        prepareImages()
-        hidePeek()
-        scroll.contentView.layer?.removeAnimation(forKey: "section")
-        if let keyboard, !scroll.documentVisibleRect.intersects(keyboard.frame) { self.keyboard = nil }
-        let end = offset > 1 && offset + scroll.contentSize.height >= plan.height - 2
-        let name = end ? plan.sections.last?.name : plan.sections.last { $0.y <= offset + 140 * plan.scale }?.name
-        mark(name)
-    }
-
-    private func mark(_ name: String?) {
         for button in header {
-            if case .section(let part) = button.item.destination { button.current = name == part }
+            if case .section(let name) = button.item.destination { button.current = name == sheet.section }
         }
+        for button in footer { button.removeFromSuperview() }
+        footer = plan.foot(of: leaf).map { OverviewButton($0, in: self) }
+        for button in footer { printLayer.addSubview(button) }
+        if let j = row ?? plan.previewRow(on: i) { select(j, animated: animated) }
+        if animated { IssueTransition.blend(list.layer) }
+    }
+
+    private func select(_ row: Int, animated: Bool = true) {
+        guard plan.items.indices.contains(row), let story = plan.items[row].story else { return }
+        guard plan.leaves[leaf].rows.contains(row) else { showLeaf(plan.leaf(for: row), row: row); return }
+        selectedRow = row
+        for button in rows where button.selected != (button.tag == row) {
+            button.selected = button.tag == row
+            if animated { IssueTransition.blend(button.layer) }
+        }
+        page.show(story, in: issue, animated: animated)
     }
 
     func choose(_ destination: OverviewLayout.Destination) {
         guard !closing else { return }
-        hidePeek()
-        if let pending {
-            if destination == .resume { onSelect?(pending.issue, positions[pending.issue.date] ?? 1) }
-            return
-        }
+        cancelHover()
         switch destination {
         case .page(let n): onSelect?(issue, n)
-        case .editions: toggleIndex()
         case .resume: onSelect?(issue, focus ?? 1)
         case .dropped: onDropped?()
         case .section(let name):
-            keyboard = nil
-            if let section = plan.sections.first(where: { $0.name == name }) {
-                scrollTo(section.y)
-                mark(name)
-            }
+            if let i = plan.leaves.firstIndex(where: { $0.section == name }) { showLeaf(i) }
         }
     }
 
-    private func scrollTo(_ position: CGFloat, animated: Bool = true) {
-        let clip = scroll.contentView
-        let y = plan.scrollOffset(position)
-        let from = clip.layer?.presentation()?.bounds.minY ?? offset
-        clip.layer?.removeAnimation(forKey: "section")
-        clip.scroll(to: CGPoint(x: 0, y: y))
-        scroll.reflectScrolledClipView(clip)
-        guard animated, abs(from - offset) > 1, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let animation = CABasicAnimation(keyPath: "bounds.origin.y")
-        animation.fromValue = from
-        animation.toValue = offset
-        animation.duration = 0.24
-        animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        clip.layer?.add(animation, forKey: "section")
-    }
-
-    private func reveal(_ button: OverviewButton, animated: Bool) {
-        let y = plan.scrollOffset(offset, revealing: button.frame)
-        if y != offset { scrollTo(y, animated: animated) }
-    }
+    override func scrollWheel(with event: NSEvent) {}
 
     func handle(_ event: NSEvent) {
         guard !closing else { return }
-        if event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
-           let key = event.charactersIgnoringModifiers, key == "[" || key == "]" {
-            if index == nil { toggleIndex() }
-            index?.advance(key == "[" ? 1 : -1)
+        cancelHover()
+        if let key = event.charactersIgnoringModifiers, key == "[" || key == "]" {
+            index.advance(key == "[" ? 1 : -1)
             return
         }
-        if let index {
-            if keyboard == nil {
-                switch event.keyCode {
-                case 125, 126: index.advance(event.keyCode == 125 ? 1 : -1); return
-                case 36, 76: choose(.resume); return
-                case 123: toggleIndex(); return
-                case 124, 48:
-                    guard pending == nil else { return }
-                    if let first = rows.first(where: { $0.item.destination != nil && scroll.documentVisibleRect.intersects($0.frame) }) {
-                        reveal(first, animated: true)
-                        keyboard = first
-                    }
-                    return
-                default: break
-                }
-            } else if event.keyCode == 123, let selected = keyboard,
-                      selected.frame.minX == plan.margin {
-                keyboard = nil
+        guard let i = selectedRow else { return }
+        switch event.keyCode {
+        case 36, 76: if let target = plan.items[i].destination { choose(target) }
+        case 125, 126: select(i + (event.keyCode == 125 ? 1 : -1))
+        case 124: showLeaf(leaf+1)
+        case 123: showLeaf(leaf-1)
+        default: break
+        }
+    }
+
+    static func prepareInk() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, ink == nil else { return }
+        Task {
+            if let masks = await InkRenderer.contentsMasks(), !masks.isEmpty { ink = masks }
+        }
+    }
+
+    func show() { develop(opening: true) }
+
+    func dismiss(completion: @escaping () -> Void) {
+        guard !closing else { return }
+        closing = true
+        cancelHover()
+        develop(opening: false, completion: completion)
+    }
+
+    private func develop(opening: Bool, completion: (() -> Void)? = nil) {
+        guard let z = volume.layer, let calendar = calendar.layer, let paper = printLayer.layer, let page = original.layer,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            original.isHidden = true
+            completion?()
+            return
+        }
+        let startTime = CACurrentMediaTime()
+        let retreat = 0.30
+        let curve = CAMediaTimingFunction(controlPoints: 0.32, 0, 0.16, 1)
+        func motion<T>(_ target: CALayer, key: String, from: T, to: T, length: Double, delay: Double = 0) {
+            let animation = CABasicAnimation(keyPath: key)
+            animation.fromValue = from
+            animation.toValue = to
+            animation.timingFunction = curve
+            animation.duration = length
+            animation.beginTime = target.convertTime(startTime, from: nil) + delay
+            animation.fillMode = .both
+            animation.isRemovedOnCompletion = opening
+            target.add(animation, forKey: key)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self] in
+            MainActor.assumeIsolated {
+                if opening, let self, !self.closing { self.printLayer.layer?.mask = nil }
+                completion?()
+            }
+        }
+        func developInk(_ target: CALayer, appearing: Bool, length: Double, delay: Double = 0) {
+            guard let ink = Self.ink else {
+                let end: CGFloat = appearing ? 1 : 0
+                motion(target, key: "opacity", from: 1 - end, to: end, length: length, delay: delay)
                 return
             }
+            let mask = target.mask ?? CALayer()
+            mask.frame = plan.book
+            let frames = CAKeyframeAnimation(keyPath: "contents")
+            let current = mask.presentation()?.contents as AnyObject?
+            let last = ink.firstIndex { $0 === current } ?? ink.count - 1
+            frames.values = appearing ? ink : Array(ink[...last].reversed())
+            frames.calculationMode = .discrete
+            frames.duration = length
+            frames.beginTime = target.convertTime(startTime, from: nil) + delay
+            frames.fillMode = .backwards
+            mask.contents = appearing ? ink.last : ink.first
+            target.mask = mask
+            mask.add(frames, forKey: "develop")
         }
-        guard pending == nil else { return }
-        let buttons = rows.filter { $0.item.destination != nil }
-        guard !buttons.isEmpty else { return }
-        let base = (keyboard ?? currentItem()).flatMap { scroll.documentVisibleRect.intersects($0.frame) ? $0 : nil }
-        let i = base.flatMap { buttons.firstIndex(of: $0) }
-        let next: OverviewButton
-        switch event.keyCode {
-        case 36, 76:
-            if let destination = base?.item.destination { choose(destination) }
-            return
-        case 49, 121: scrollTo(offset + scroll.contentSize.height * 0.85); return
-        case 116: scrollTo(offset - scroll.contentSize.height * 0.85); return
-        case 115: scrollTo(0); return
-        case 119: scrollTo(plan.height); return
-        case 125, 126:
-            let down = event.keyCode == 125
-            if let base {
-                let y = base.frame.minY
-                let row = down ? buttons.first { $0.frame.minY > y } : buttons.last { $0.frame.minY < y }
-                guard let row else { return }
-                let candidates = buttons.filter { $0.frame.minY == row.frame.minY }
-                next = candidates.min { abs($0.frame.midX - base.frame.midX) < abs($1.frame.midX - base.frame.midX) } ?? row
-            } else {
-                let visible = buttons.filter { scroll.documentVisibleRect.intersects($0.frame) }
-                guard let first = down ? visible.first : visible.last else { return }
-                next = first
-            }
-        case 123, 124, 48:
-            let reverse = event.keyCode == 123 || (event.keyCode == 48 && event.modifierFlags.contains(.shift))
-            let index = (i ?? (reverse ? 0 : -1)) + (reverse ? -1 : 1)
-            next = buttons[(index + buttons.count) % buttons.count]
-        default: return
+        developInk(paper, appearing: opening, length: opening ? 1.0 : retreat)
+        let ratio = geometry.zoom / plan.scale
+        let x = geometry.size.width/2 - frame.minX - plan.book.midX
+        var expanded = CATransform3DMakeScale(ratio, ratio, 1)
+        expanded.m41 = x + (0.5 - z.anchorPoint.x) * z.bounds.width * (1-ratio)
+        expanded.m42 = (0.5 - z.anchorPoint.y) * z.bounds.height * (1-ratio)
+        let start = opening ? expanded : z.presentation()?.transform ?? CATransform3DIdentity
+        motion(z, key: "transform", from: NSValue(caTransform3D: start),
+               to: NSValue(caTransform3D: opening ? CATransform3DIdentity : expanded),
+               length: opening ? 0.48 : 0.50, delay: opening ? 0 : 0.10)
+        if opening {
+            motion(calendar, key: "opacity", from: 0, to: 1, length: 0.21)
+            page.opacity = 0
+            motion(page, key: "opacity", from: 1, to: 0, length: 0.18)
+        } else {
+            motion(calendar, key: "opacity", from: calendar.presentation()?.opacity ?? 1, to: 0, length: retreat)
+            page.removeAnimation(forKey: "opacity")
+            page.opacity = 1
+            developInk(page, appearing: true, length: 0.90, delay: retreat)
         }
-        hidePeek()
-        reveal(next, animated: true)
-        keyboard = next
-    }
-
-    func peek(_ name: String, beside bed: CGRect) {
-        guard !closing, pending == nil else { return }
-        peekWork?.cancel()
-        peekWork = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(180))
-            guard !Task.isCancelled, let picture = await OverviewImages.shared.picture(name, limit: 1440),
-                  !Task.isCancelled, let self, !closing else { return }
-            preview?.removeFromSuperview()
-            let peek = OverviewPeek(picture, beside: bed, in: plan)
-            addSubview(peek)
-            preview = peek
-            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                let fade = CABasicAnimation(keyPath: "opacity")
-                fade.fromValue = 0
-                fade.toValue = 1
-                fade.duration = 0.14
-                peek.layer?.add(fade, forKey: "fade")
-            }
-        }
-    }
-
-    func hidePeek() {
-        peekWork?.cancel()
-        peekWork = nil
-        preview?.removeFromSuperview()
-        preview = nil
+        CATransaction.commit()
     }
 
     override func mouseDown(with event: NSEvent) {}

@@ -1,4 +1,4 @@
-import { blocks, esc, mathHTML, plain, sentences, titleInlines, type Block, type Edition, type Inline, type Note, type Paper, type Tier } from "@papers/press";
+import { blocks, esc, mathHTML, plain, sentences, titleInlines, type Article, type Block, type Edition, type Inline, type Note, type Paper, type Tier } from "@papers/press";
 import { DIRECTION_NAME, TIER_NAME } from "./labels.ts";
 import type { Atom, FigureSpec, Head } from "./layout/spec.ts";
 
@@ -9,48 +9,47 @@ export const PLACE_OF: Record<Tier, Place> = { featured: "featured", interested:
 const LONG_HEADING = 8;
 const RUN_IN = /^([\u4e00-\u9fa5]{2,4})：/;
 
-export class Renderer {
-  readonly #edition: Edition;
-  readonly #papers: Map<string, Paper>;
+type Reference = (id: string) => { title: string; href: string };
 
-  constructor(edition: Edition) {
-    this.#edition = edition;
-    this.#papers = new Map(edition.papers.map((paper) => [paper.basic.id, paper]));
+export class Markup {
+  readonly terms: Edition["terms"];
+  readonly reference: Reference;
+
+  constructor(terms: Edition["terms"], reference: Reference) {
+    this.terms = terms;
+    this.reference = reference;
   }
 
-  paper(id: string): Paper {
-    const paper = this.#papers.get(id);
-    if (!paper) throw new Error(`本期没有论文 ${id}`);
-    return paper;
+  inline(content: readonly Inline[], note?: Article): string {
+    return content.map((item) => this.#one(item, note)).join("");
   }
 
-  href(id: string): string {
-    return `#/${PLACE_OF[this.paper(id).tier]}/${id}`;
-  }
-
-  inline(content: readonly Inline[]): string {
-    return content.map((item) => this.#one(item)).join("");
-  }
-
-  #one(item: Inline): string {
+  #one(item: Inline, note?: Article): string {
     switch (item.type) {
       case "text":
         return esc(item.text);
       case "code":
         return `<code>${esc(item.text)}</code>`;
       case "strong":
-        return `<strong>${this.inline(item.children)}</strong>`;
+        return `<strong>${this.inline(item.children, note)}</strong>`;
       case "mark":
-        return `<mark>${this.inline(item.children)}</mark>`;
+        return `<mark>${this.inline(item.children, note)}</mark>`;
       case "math":
         return mathHTML(item.tex, item.display);
       case "term": {
-        const term = this.#edition.terms[item.id];
+        const term = this.terms[item.id];
         if (!term) throw new Error(`术语 ${item.id} 不在本期的 terms 里`);
-        return `<span class="term" tabindex="0" role="button" aria-expanded="false" data-g="${esc(item.id)}">${esc(item.label ?? term.term)}</span>`;
+        const context = note?.contexts[item.id];
+        const revision = note?.revision ? ` data-revision="${esc(note.revision)}"` : "";
+        const detail = context ? ` data-context="${esc(context)}"` : "";
+        return `<span class="term" tabindex="0" role="button" aria-expanded="false" data-g="${esc(item.id)}"${revision}${detail}>${esc(item.label ?? term.term)}</span>`;
       }
-      case "paper":
-        return `<a class="pref" href="${esc(this.href(item.id))}" data-ref="${esc(item.id)}">${esc(item.label ?? this.paper(item.id).basic.title)}</a>`;
+      case "link":
+        return `<a class="citation" href="${esc(item.href)}" target="_blank" rel="noopener">${esc(item.label)}</a>`;
+      case "paper": {
+        const paper = this.reference(item.id);
+        return `<a class="pref" href="${esc(paper.href)}" data-ref="${esc(item.id)}">${esc(item.label ?? paper.title)}</a>`;
+      }
     }
   }
 
@@ -75,6 +74,27 @@ export class Renderer {
 
   markdown(text: string): string {
     return this.blocks(blocks(text));
+  }
+}
+
+export class Renderer extends Markup {
+  readonly #edition: Edition;
+  readonly #papers: Map<string, Paper>;
+
+  constructor(edition: Edition) {
+    super(edition.terms, (id) => ({ title: this.paper(id).basic.title, href: this.href(id) }));
+    this.#edition = edition;
+    this.#papers = new Map(edition.papers.map((paper) => [paper.basic.id, paper]));
+  }
+
+  paper(id: string): Paper {
+    const paper = this.#papers.get(id);
+    if (!paper) throw new Error(`本期没有论文 ${id}`);
+    return paper;
+  }
+
+  href(id: string): string {
+    return `#/${PLACE_OF[this.paper(id).tier]}/${id}`;
   }
 
   title(paper: Paper): string {
@@ -141,9 +161,12 @@ export function translation(paper: Paper): string | null {
 
 export function links(paper: Paper): string {
   const version = `${paper.basic.id}v${paper.basic.version}`;
-  const zh = translation(paper);
+  return paperLinks(version, translation(paper));
+}
+
+export function paperLinks(version: string, zh: string | null = null): string {
   return [
-    [version, arxiv(paper)],
+    [version, `https://arxiv.org/abs/${version}`],
     ["en", `https://arxiv.org/pdf/${version}`],
     ...(zh ? [["zh", zh]] : []),
   ]

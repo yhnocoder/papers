@@ -1,0 +1,101 @@
+{
+  "date": "2026-12-11",
+  "guides": {
+    "interested": "编程 Agent 调完工具，下一轮可能只多几十个 token，却要读回很长的历史 KV。计算结束得太快，盖不住读取时间，GPU 只能等。[[@2612.16196v1|BraidKV]] 按刚发出的工具调用估计返回长度，来得及边算边读的 KV 就多放到慢存储。",
+    "skim": "显存放不下 MoE 的全部专家时，可以把专家放进闪存，但计算常要停下来等读取。一种办法是[[@2612.17137v1|趁当前层还在计算，先把下一层的专家搬进显存]]，不过 batch 一大，要搬的专家也跟着变多。如果[[@2612.16084v1|在内存里给每个专家常驻一份低精度版本]]，就能先算起来，SSD 只用来给常用专家补精度。"
+  },
+  "papers": [
+    {
+      "authors": "Qijing Li, Chiheng Lou, Wencong Lin, Hao Wang, Ying Zhang, Kaiqiang Xu, Kai Chen",
+      "body": "编程 Agent 调完工具，下一轮可能只多了几十个 token，却要把很长的历史 KV 从 DRAM 和 SSD 读回 GPU。推理引擎通常用[[layerwise-overlap|逐层加载]]掩盖读取时间，算这一层时就开始读下一层的 KV。**新增的 token 越少，每层计算结束得越快，留给下一层加载 KV 的时间就越短。** 如果 KV 还没加载完，GPU 就只能等待。[§2.3](https://arxiv.org/html/2612.16196v1#S2.SS3)\n\n作者在 H20 上用 vLLM 跑 Qwen3-30B，回放两条编程 Agent 轨迹，这类等待占到 prefill 时间的 23%–29%。现有系统大多把最可能复用的 KV 留在最快的存储里。BraidKV 换了一个标准：**只要加载能赶上计算**，KV 放在慢存储里也不会拖住 GPU。\n\nBraidKV 把同一个请求的 KV 块拆开，前面的放 HBM，中间的放 DRAM，尾部的放 SSD。通过调整三者的比例控制有效加载带宽，**把有限的 HBM 优先留给那些从慢存储加载 KV 会导致 GPU 停顿的请求**。\n\n![图 8：A 最先回来，但每层计算时间是 B、C 的两倍。把 A 的 KV 移到 DRAM 和 SSD 后，A 只在首层多等了一会儿，B 和 C 却省下了每层的等待。斜线表示 GPU 等待加载的时间，三个请求的总耗时从 26 降到 19 个时间单位。](figures/3580bc6421d80ed3ebdd9dda6603e0213db43bfdc3522923652abdcb70d07db6.png)\n\n难点在于，KV 要在上一轮结束时就放好，而那时还不知道下一轮会新增多少 token，也就不知道有多少计算时间可以用来掩盖加载。\n\nBraidKV 利用了一个现成信号：模型刚刚发出的工具调用。作者统计发现，`rm` 返回长度的中位数只有 21 个 token，`submit` 却有 2,149 个。BraidKV 按工具类型统计历史返回长度，取一个偏短的估计值，换算成每层能留给加载的时间。在这个时间内能读完，就尽量少占 HBM，再尽量少占 DRAM。[§3.2](https://arxiv.org/html/2612.16196v1#S3.SS2) [§3.3](https://arxiv.org/html/2612.16196v1#S3.SS3)\n\n最有意思的对照是预先知道访问顺序的 [[belady-algorithm|Belady]]。用 Qwen3-30B 以每分钟 300 个请求回放 SWE 轨迹时，Belady 有 **84.3%** 的前缀 token 命中 HBM 或 DRAM，在所有方案里最高。BraidKV 的命中率更低，GPU 等待 KV 加载的时间占 prefill 的比例却从 **14.1% 降到了 3.4%**。[§5.2](https://arxiv.org/html/2612.16196v1#S5.SS2)\n\n下次排查首个 token 为什么迟迟不来，我会先把请求按新增 token 数分组，看看**从慢存储读 KV 花的时间里，有多少真的让 GPU 停下来等了**。",
+      "contexts": {
+        "belady-algorithm": "论文把它当作基于复用的淘汰策略的上界，用已知的请求轨迹做离线对照，检验只看复用先后能在多大程度上减少 GPU 等待。",
+        "layerwise-overlap": "首层没有上一层的计算可以掩盖传输时间，因此即便后续各层都能及时加载，启动时仍可能需要等待。论文用“未被计算掩盖的加载时间”衡量 GPU 停顿，它占 prefill 时间的比例就是文中的等待占比。"
+      },
+      "directions": [
+        "efficiency"
+      ],
+      "figures": {
+        "figures/3580bc6421d80ed3ebdd9dda6603e0213db43bfdc3522923652abdcb70d07db6.png": {
+          "height": 1082,
+          "width": 1800
+        }
+      },
+      "id": "2612.16196",
+      "original_title": "BraidKV: Bandwidth-Demand-Aware KV Cache Placement for Agentic LLM Serving",
+      "revision": "8112ec213410c7e7d43eff842f768b070c84b7266aa75015fdf45fd03b3911dd",
+      "summary": null,
+      "tier": "interested",
+      "title": "BraidKV：最先要用的 KV，为什么可以放在 SSD 上？",
+      "version": 1
+    },
+    {
+      "authors": "Hakam Atassi, Noa Zilberman, Amro Awad",
+      "body": "[[high-bandwidth-flash|HBF]] 容量大，适合放 MoE 的专家权重，但读延迟高、带宽低于 HBM。让 GPU 计算核心直接读，会被拖慢；只在闪存内部预取，速度仍受闪存带宽限制。[§3](https://arxiv.org/html/2612.17137v1#S3)\n\nHBFetch 的办法是在当前层计算时，用空闲的 HBM 带宽把下一层要用的专家搬进来，KV Cache 一直留在 HBM。难点有两处。[§4](https://arxiv.org/html/2612.17137v1#S4)\n\n- **选哪个专家要到运行时才知道。** 普通拷贝引擎要等 CPU 读回路由结果再下命令，每层中位耗时 25 μs。作者让 GPU 侧直接触发搬运。\n- **搬运写入会打扰计算读显存。** 两路请求分开调度。以闪存内部预取方案的层耗时为 1，只让搬运和计算重叠是 0.97，再分开调度降到 0.87，最后去掉 CPU 往返降到 0.83。[§5.2](https://arxiv.org/html/2612.17137v1#S5.SS2)\n\n在模拟的 H200 上，batch 为 1 时，解码吞吐是闪存内部预取的 1.21 倍（三个模型的几何平均）。\n\n**batch 增大后，各用户选的专家不同，要搬的量跟着增加。** batch 2 时，GLM-4.7 和 Qwen3.5-397B 上反而是闪存内部预取更快，分别快 1.17 倍和 1.10 倍。[图 10](https://arxiv.org/html/2612.17137v1#S5.SS2)\n\n下次设计专家卸载，先按目标 batch 估每层实际要搬多少，再看空闲带宽装不装得下。",
+      "contexts": {
+        "high-bandwidth-flash": null
+      },
+      "directions": [
+        "efficiency"
+      ],
+      "figures": {},
+      "id": "2612.17137",
+      "original_title": "Latency Tolerant Integration of High-Bandwidth Flash for Capacity-Intensive LLM Inference on a Single GPU",
+      "revision": "aa9d69f143d59f3aca9ff362f8aa3f84e68c73fa41ebb53ca1358e2b52defe97",
+      "summary": null,
+      "tier": "skim",
+      "title": "把 MoE 专家放进闪存，要赶在计算前搬回显存，但优势集中在小 batch",
+      "version": 1
+    },
+    {
+      "authors": "Wei Xiong, Jie Zhang, Zitao Wang, Yang Tian, Weihang Ouyang",
+      "body": "MoE 权重超过 CPU 加 GPU 内存时，常见做法是缺哪个专家就从 SSD 整个读进来。prefill 或多请求 decode 会同时激活很多专家，缓存装不下，计算就停下来等盘。[§2.2](https://arxiv.org/html/2612.16084v1#S2.SS2)\n\nAPRO-MoE 让所有专家的低精度版本常驻内存，缺高精度也能先算。近期==门控权重==累积大的专家才升精度。速度实验里，常驻底稿是 Q4，升级目标是 Q8，并采用嵌套量化，只需从 SSD 补读缺的部分。[§3](https://arxiv.org/html/2612.16084v1#S3)\n\n单卡、16 并发下，Qwen3.5-122B 和 397B 的输出吞吐分别是最快基线的 **19.75 倍和 9.86 倍**。122B 上每个请求只读 SSD 0.320 GiB，读盘最少的基线要 207.983 GiB。[§4.2](https://arxiv.org/html/2612.16084v1#S4.SS2.SSS2)\n\n省下的读盘主要靠哪一步？作者在 122B 上做了对照：同样保留 Q4 底稿，不用嵌套编码、升级时读完整 Q8，每请求读 0.5233 GiB；用嵌套编码读 0.3201 GiB。两者都远低于基线的约 208 GiB。我的判断是，**数量级的差距主要来自“缺失时不必读盘”**，嵌套编码是锦上添花。这组对照里两种编码分到的主机内存不同（88 对 76 GiB），只能粗略拆分。[§4.4](https://arxiv.org/html/2612.16084v1#S4.SS4)\n\n引用倍数时要注意精度不对等：基线的专家默认全用 Q8，APRO-MoE 的冷门专家用 Q4 执行。质量实验又换成 Q4 高、Q2 低的组合（与全 Q4 相差不到 0.3 个百分点），不能证明速度实验那套 Q8/Q4 的质量，也回答不了同等质量下快多少。[§4.3](https://arxiv.org/html/2612.16084v1#S4.SS3)",
+      "contexts": {},
+      "directions": [
+        "efficiency"
+      ],
+      "figures": {},
+      "id": "2612.16084",
+      "original_title": "APRO-MoE: Adaptive Precision Offloading for Efficient SSD-backed MoE Serving",
+      "revision": "1350ce688919c1d185f1911f1ccfb1fd0c90c37ee8e379e8257f8ce9183cdd52",
+      "summary": null,
+      "tier": "skim",
+      "title": "APRO-MoE：每个专家都在内存留一份低精度底稿，SSD 只用来升精度",
+      "version": 1
+    },
+    {
+      "authors": "Huanyu Qu, Weihao Zhang, Yitong Zhou, Lukai Li, Songchen Ma",
+      "body": null,
+      "contexts": {},
+      "directions": [
+        "agent"
+      ],
+      "figures": {},
+      "id": "2612.15688",
+      "original_title": "AgentsOS: A Bare-Metal Rust OS Kernel for Multi-Agent Systems",
+      "revision": null,
+      "summary": "为多Agent系统重写裸机操作系统内核",
+      "tier": "related",
+      "title": "AgentsOS: A Bare-Metal Rust OS Kernel for Multi-Agent Systems",
+      "version": 1
+    }
+  ],
+  "schema": 1,
+  "terms": {
+    "belady-algorithm": {
+      "definition": "假定已知未来的全部访问，每次逐出下一次访问时间最晚的数据。对大小相同、未命中代价也相同的数据，它能使未命中次数最少。实际系统无法预知未来，因此通常只用作衡量缓存策略的理论参照。",
+      "english": "Belady's Algorithm",
+      "name": "Belady 算法"
+    },
+    "layerwise-overlap": {
+      "definition": "把 KV 的加载和计算按层做成流水线：GPU 计算当前层时传输下一层的 KV。只要每层加载时间短于前一层计算时间，GPU 就不必停下等待。",
+      "english": "layerwise overlap",
+      "name": "逐层重叠"
+    },
+    "high-bandwidth-flash": {
+      "definition": "把多层 NAND 闪存堆叠在 GPU 附近，通过大量并行通道提供高读取带宽的存储。",
+      "english": "High-Bandwidth Flash",
+      "name": "HBF"
+    }
+  }
+}

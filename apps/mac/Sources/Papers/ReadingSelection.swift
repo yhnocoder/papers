@@ -63,17 +63,6 @@ struct ReadingRun {
         self.init(label.string.string, lines: Line.read(frame, x: x + label.rect.minX, bottom: label.rect.minY + box.height))
     }
 
-    init?(_ proof: FeatureProof.Selectable) {
-        var lines = [Line]()
-        for (side, frames) in proof.frames.enumerated() {
-            for frame in frames {
-                let path = CTFrameGetPath(frame).boundingBox
-                lines += Line.read(frame, x: CGFloat(side * 728) + path.minX, bottom: 920 - path.minY)
-            }
-        }
-        self.init(proof.text, lines: lines)
-    }
-
     private init?(_ text: String, lines: [Line]) {
         guard let first = lines.first, let last = lines.last else { return nil }
         source = text as NSString
@@ -265,6 +254,37 @@ final class ReadingSelection {
             let lo = index == a.index ? a.span.lowerBound : run.visible.lowerBound
             let hi = index == b.index ? b.span.upperBound : run.visible.upperBound
             return lo < hi ? (run, lo..<hi) : nil
+        }
+    }
+
+    struct Passage: Equatable {
+        struct Span: Equatable {
+            let source: NSString
+            let range: Range<Int>
+        }
+        let article: String?
+        let quote: String
+        let spans: [Span]
+    }
+
+    var passage: Passage? {
+        let selected = pieces
+        guard let first = selected.first else { return nil }
+        let id = article(for: first.0)
+        guard selected.allSatisfy({ article(for: $0.0) == id }) else { return nil }
+        let quote = text
+        guard !quote.isEmpty else { return nil }
+        let spans = selected.map { Passage.Span(source: $0.0.source, range: $0.1) }
+        return Passage(article: id, quote: quote, spans: spans)
+    }
+
+    func rects(for passage: Passage) -> [CGRect] {
+        runs.flatMap { run -> [CGRect] in
+            guard article(for: run) == passage.article else { return [] }
+            return passage.spans.flatMap { span -> [CGRect] in
+                guard run.source == span.source, run.visible.overlaps(span.range) else { return [] }
+                return run.rects(span.range.clamped(to: run.visible))
+            }
         }
     }
 

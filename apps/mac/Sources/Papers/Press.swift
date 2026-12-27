@@ -83,20 +83,28 @@ final class Press {
         return ctx.makeImage()!
     }
 
-    private func book(_ frame: Frame, in ctx: CGContext) throws {
+    enum Face { case printed, contents, proof }
+
+    private func book(_ frame: Frame, in ctx: CGContext, mode: Face = .printed) throws {
         let geometry = frame.geometry
         ctx.translateBy(x: geometry.origin.x, y: geometry.origin.y)
         ctx.scaleBy(x: geometry.zoom, y: geometry.zoom)
         stack.draw(in: ctx, progress: CGFloat(frame.page - 1) / CGFloat(max(1, count - 2)))
-        try faces(frame.page, in: ctx, ink: true)
+        try faces(frame.page, in: ctx, mode: mode)
     }
 
-    private func faces(_ page: Int, in ctx: CGContext, ink: Bool) throws {
+    func endpaper(_ frame: Frame) throws -> CGImage {
+        let ctx = CGContext.canvas(frame.size, scale: frame.scale)
+        try book(frame, in: ctx, mode: .contents)
+        return ctx.makeImage()!
+    }
+
+    private func faces(_ page: Int, in ctx: CGContext, mode: Face) throws {
         try Task.checkCancellation()
-        try face(page, left: true, in: ctx, ink: ink)
+        try face(page, left: true, in: ctx, mode: mode)
         try Task.checkCancellation()
         ctx.translateBy(x: SpreadGeometry.page.width, y: 0)
-        try face(page + 1, left: false, in: ctx, ink: ink)
+        try face(page + 1, left: false, in: ctx, mode: mode)
     }
 
     private func shadeDesk(in ctx: CGContext, geometry: SpreadGeometry) {
@@ -133,11 +141,11 @@ final class Press {
         ctx.clip(to: bodies)
         ctx.translateBy(x: geometry.origin.x * frame.scale, y: geometry.origin.y * frame.scale)
         ctx.scaleBy(x: geometry.zoom * frame.scale, y: geometry.zoom * frame.scale)
-        try faces(frame.page, in: ctx, ink: false)
+        try faces(frame.page, in: ctx, mode: .proof)
         return .init(paper: ctx.makeImage()!, pixels: pixels, bands: bands)
     }
 
-    func face(_ page: Int, left: Bool, in ctx: CGContext, ink: Bool = true) throws {
+    func face(_ page: Int, left: Bool, in ctx: CGContext, mode: Face = .printed) throws {
         guard page <= count else { return }
         ctx.saveGState()
         defer { ctx.restoreGState() }
@@ -166,9 +174,9 @@ final class Press {
             }
         }
         ctx.paint(crease, at: CGRect(x: left ? 692 : -36, y: 0, width: 48, height: 920))
-        if ink { try pages.draw(page, in: ctx) }
+        if mode == .printed { try pages.draw(page, in: ctx) }
         let reverse = page + (left ? -1 : 1)
-        if reverse > 0 && reverse <= count {
+        if mode != .contents, reverse > 0 && reverse <= count {
             ctx.saveGState()
             ctx.translateBy(x: 728, y: 0)
             ctx.scaleBy(x: -1, y: 1)
@@ -190,10 +198,16 @@ actor Studio {
     private var press: Press?
     private var date: String?
     private var insert: FeaturedInsert?
+    private var publication: (any NativePublication)?
+    func endpaper(_ frame: Frame) throws -> CGImage? {
+        try press?.endpaper(frame)
+    }
+
     func render(_ frame: Frame, issue: Magazine, reveal: Bool) throws -> PrintedSpread {
         try Task.checkCancellation()
         if press == nil { press = try Press(pages: PrintedPages(issue), count: issue.pages) }
-        else if date != issue.date || insert !== issue.insert { press?.changeIssue(issue) }
+        else if date != issue.date || insert !== issue.insert || publication !== issue.publication { press?.changeIssue(issue) }
+        publication = issue.publication
         date = issue.date
         insert = issue.insert
         var spread = try press!.spread(frame)

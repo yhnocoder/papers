@@ -6,14 +6,6 @@ struct FeatureProof: Sendable {
     let left: Data
     let right: Data
     let bands: Bands
-    let selectable: Selectable
-
-    struct Selectable: @unchecked Sendable {
-        let links: [OverviewLayout.Text]
-        let labels: [OverviewLayout.Text]
-        let frames: [[CTFrame]]
-        let text: String
-    }
 
     struct Bands: Sendable {
         let english: CGFloat
@@ -44,8 +36,6 @@ struct FeatureProof: Sendable {
         }
         plate = picture
         let body = Self.columns(note.body.joined(separator: "\n"), top: top, fonts: fonts)
-        selectable = Selectable(links: header.links, labels: [header.title, header.english, header.authors, header.category] + header.links + [description].compactMap { $0 },
-                                frames: body.map(\.frames), text: note.body.joined(separator: "\n"))
         bands = Bands(english: header.english.rect.minY, byline: header.line, illustration: artTop,
                       columns: top, continuationBottom: body[1].divider.maxY)
         left = Self.pdf { ctx in

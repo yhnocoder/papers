@@ -206,7 +206,7 @@ extension NavigationChecks {
                 precondition(controls.dropFirst().allSatisfy { !$0.0.intersects(nav.jumpRect) })
             }
             bar.showingContents = true
-            precondition(bar.controls().map(\.1) == menu.controls().map(\.1))
+            precondition(bar.controls().map(\.1) == [.contents])
         }
         var path = ReadingPath(issue, at: 20)
         path.move(.open(other, 11))

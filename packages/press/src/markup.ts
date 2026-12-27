@@ -4,6 +4,7 @@ export type Inline =
   | { type: "mark"; children: Inline[] }
   | { type: "term"; id: string; label: string | null }
   | { type: "paper"; id: string; label: string | null }
+  | { type: "link"; label: string; href: string }
   | { type: "math"; tex: string; display: boolean }
   | { type: "code"; text: string };
 
@@ -14,10 +15,10 @@ export type Block =
   | { type: "figure"; path: string; caption: Inline[] };
 
 export const FORMULA = /\$\$(.+?)\$\$|\$([^$\n]+)\$/gs;
-const IMAGE = /^!\[([^\]]*)\]\(([^)\s]*)\)$/;
+const IMAGE = /^!\[((?:\[\[.*?\]\]|[^\]])*)\]\(([^)\s]*)\)$/;
 const HEADING = /^#{1,6}[ \t]+(.+?)[ \t#]*$/;
 const ITEM = /^ {0,3}(?:([-*+])|(\d{1,9})[.)])[ \t]+(.*)$/;
-const TOKEN = /(`+)([\s\S]*?[^`])\1(?!`)|\[\[@([^\]|]*)(?:\|([^\]]*))?\]\]|\[\[(?!@)([^\]|]+)(?:\|([^\]]+))?\]\]|(\*\*|==)|\\([!-/:-@[-`{-~])/g;
+const TOKEN = /(`+)([\s\S]*?[^`])\1(?!`)|\[\[@([^\]|]*)(?:\|([^\]]*))?\]\]|\[\[(?!@)([^\]|]+)(?:\|([^\]]+))?\]\]|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)|(\*\*|==)|\\([!-/:-@[-`{-~])/g;
 const SENTENCE_END = /[。；！？]+[」”’）)]*/g;
 const WIDE = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f]/;
 
@@ -45,12 +46,13 @@ function tokens(text: string): Token[] {
   for (const match of text.matchAll(TOKEN)) {
     pushText(text.slice(at, match.index));
     at = match.index + match[0].length;
-    const [, ticks, code, paper, paperLabel, term, termLabel, delimiter, escaped] = match;
+    const [, ticks, code, paper, paperLabel, term, termLabel, label, href, delimiter, escaped] = match;
     if (ticks) {
       const inner = code ?? "";
       out.push({ type: "code", text: /^ .* $/s.test(inner) && inner.trim() ? inner.slice(1, -1) : inner });
     } else if (paper !== undefined) out.push({ type: "paper", id: paper.trim(), label: paperLabel || null });
     else if (term !== undefined) out.push({ type: "term", id: term.trim(), label: termLabel || null });
+    else if (href) out.push({ type: "link", label: label!, href });
     else if (delimiter) out.push({ type: "delimiter", mark: delimiter as Delimiter });
     else pushText(escaped ?? "");
   }
@@ -201,6 +203,8 @@ export function plain(content: readonly Inline[]): string {
         case "strong":
         case "mark":
           return plain(item.children);
+        case "link":
+          return item.label;
         case "term":
         case "paper":
           return item.label ?? item.id;

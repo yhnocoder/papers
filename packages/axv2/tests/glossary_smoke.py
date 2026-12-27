@@ -18,10 +18,19 @@ def manage(cp: Term, tp: Term):
     alias = cp.model_copy(update={"id": "cp"})
     glossary.add(alias)
     glossary.replace_references(tree, {alias.id: "根据各块实际扫描的历史量分配计算任务。", cp.id: None})
+    saved = glossary.Note(
+        paper=tree,
+        title="Tree-MSA",
+        body="在[[cp|上下文并行]]下",
+        terms={"cp": glossary.Mention(context=glossary.references(tree)[alias.id])},
+    )
     glossary.merge(alias.id, cp.id)
     assert glossary.get(alias.id).id == cp.id
     assert glossary.references(tree) == {cp.id: "根据各块实际扫描的历史量分配计算任务。"}
     assert glossary.papers(cp.id)[0].paper == tree
+    result = glossary.Review().resolve([saved], glossary.snapshot())
+    assert result.bodies[tree.name] == "在[[context-parallelism|上下文并行]]下"
+    assert result.paper_terms == tuple(glossary.papers(cp.id))
     try:
         glossary.replace_references(tree, {alias.id: None})
     except KeyError:
@@ -35,6 +44,8 @@ def manage(cp: Term, tp: Term):
     else:
         raise AssertionError("Deleting a referenced term would break existing notes")
     glossary.archive(cp.id)
+    archived = glossary.Review().resolve([saved], glossary.snapshot())
+    assert archived.bodies[tree.name] == "在上下文并行下" and not archived.paper_terms
     assert not glossary.related(tp.id)
     assert glossary.get(cp.id).definition == cp.definition
     glossary.delete(tp.id)

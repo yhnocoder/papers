@@ -14,10 +14,12 @@ from rich.text import Text
 from . import display
 from .catalog.cli import commands as catalog
 from .papers.cli import commands as papers
+from .publishing.cli import commands as magazine
 
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Read and select arXiv papers.")
 app.add_typer(catalog, name="catalog")
 app.add_typer(papers, name="papers")
+app.add_typer(magazine, name="magazine")
 
 
 @app.callback()

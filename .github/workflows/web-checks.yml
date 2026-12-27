@@ -5,6 +5,7 @@ on:
     paths:
       - apps/web/**
       - packages/press/**
+      - packages/axv2/src/axv2/publishing/migrations/**
       - .github/workflows/web-checks.yml
 
 permissions:

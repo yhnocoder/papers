@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "check": "wrangler types && tsc && tsc -p site && node --test",
-    "dev": "wrangler dev",
+    "dev": "wrangler d1 migrations apply LIBRARY --local && wrangler dev",
+    "preview": "node site/preview.ts",
     "deploy": "wrangler deploy",
     "build:pages": "node site/build.ts",
     "postinstall": "npm ci --prefix ../../packages/press"

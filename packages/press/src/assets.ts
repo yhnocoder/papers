@@ -91,6 +91,10 @@ export class Assets {
     return file && { body: file, type: MEDIA[extname(path)] ?? "application/octet-stream" };
   }
 
+  get urls(): string[] {
+    return [...this.#files.keys()].sort().map((file) => this.#prefix + file);
+  }
+
   get size(): number {
     return this.#files.size;
   }

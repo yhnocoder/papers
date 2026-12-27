@@ -20,6 +20,7 @@ final class TurnPlayer: NSObject {
     private var scale: CGFloat = 1
     private var lastLaunch = -Double.infinity
     private var pending: Double?
+    private var nextTarget: Int?
     private(set) var plan: TurnPlan?
     private(set) var time = 0.0
     var requestedTime: Double { pending ?? time }
@@ -53,11 +54,14 @@ final class TurnPlayer: NSObject {
         loading.removeAll()
         waiting.removeAll()
         renderer?.clearPages()
-        if replacing, layer.superlayer == nil {
-            layer = CAMetalLayer()
-            configureLayer()
-            layer.device = renderer?.device
-        }
+        if replacing { discardSurface() }
+    }
+
+    func discardSurface() {
+        guard layer.superlayer == nil, !layer.bounds.isEmpty else { return }
+        layer = CAMetalLayer()
+        configureLayer()
+        layer.device = renderer?.device
     }
 
     func warm(_ page: Int) {
@@ -76,6 +80,7 @@ final class TurnPlayer: NSObject {
 
     func changeIssue(concealing spread: Int? = nil) {
         stop()
+        discardSurface()
         concealedSpread = spread.map { $0...($0 + 1) }
         generation += 1
         loading.removeAll()
@@ -97,7 +102,7 @@ final class TurnPlayer: NSObject {
     private func fail(_ error: Error) {
         failure = String(describing: error)
         NSLog("Turn: %@", failure!)
-        let target = plan?.target
+        let target = nextTarget ?? plan?.target
         let preview = inspecting
         stop()
         if let target, !preview { reader.land(target) }
@@ -158,6 +163,7 @@ final class TurnPlayer: NSObject {
         layer.removeFromSuperlayer()
         CATransaction.commit()
         plan = nil
+        nextTarget = nil
         inspecting = false
         settling = false
         pending = nil
@@ -177,13 +183,14 @@ final class TurnPlayer: NSObject {
             stop()
             return false
         }
-        if inspecting || settling { stop() }
+        if inspecting { stop() }
+        if settling { plan = nil; settling = false }
         guard from != to else { return active }
         let jump = abs(from-to) > 6
         let sample = plan?.sample(time)
-        if active && (jump || plan?.isJump == true) {
-            stop()
-            return false
+        if let plan, jump || plan.isJump || nextTarget != nil {
+            nextTarget = to == plan.target ? nil : to
+            return true
         }
         let delay = max(0, settings.gap - (CACurrentMediaTime() - lastLaunch) * 1000)
         let next = TurnPlan(from: from, to: to, settings: settings, jump: jump, current: sample, delay: delay)
@@ -254,6 +261,13 @@ final class TurnPlayer: NSObject {
         if pending == nil && (rate > 0 && next >= plan.length || rate < 0 && next == 0) {
             pause()
             if !inspecting {
+                if let destination = nextTarget {
+                    self.plan = nil
+                    nextTarget = nil
+                    if turn(from: plan.target, to: destination) { return }
+                    reader.land(destination)
+                    return
+                }
                 settling = true
                 reader.land(plan.target)
             }

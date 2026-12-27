@@ -55,12 +55,11 @@ struct MagazineFonts {
     }
 }
 
-@MainActor
 enum Stationery {
     static let paper = try? image("paper.webp", limit: 836)
-    private static let fonts = MagazineFonts()
+    @MainActor private static let fonts = MagazineFonts()
 
-    static func serif(_ style: String, size: CGFloat, fallback: String = "Songti SC") -> NSFont {
+    @MainActor static func serif(_ style: String, size: CGFloat, fallback: String = "Songti SC") -> NSFont {
         fonts.serif(style, size: size, fallback: fallback)
     }
 
@@ -72,7 +71,7 @@ enum Stationery {
         }
     }
 
-    static func shadow(_ view: NSView, radius: CGFloat, offset: CGFloat, inset: CGFloat = 0) {
+    @MainActor static func shadow(_ view: NSView, radius: CGFloat, offset: CGFloat, inset: CGFloat = 0) {
         view.clipsToBounds = false
         let shadow = NSShadow()
         shadow.shadowColor = NSColor(srgbRed: 0.07, green: 0.04, blue: 0.01, alpha: 0.55)
@@ -86,22 +85,17 @@ enum Stationery {
 @MainActor
 struct OverviewLayout {
     enum Destination: Equatable {
-        case page(Int), section(String), dropped, editions, resume
-    }
-
-    struct Thumbnail: Equatable, Sendable {
-        let row: Int
-        let file: String
-        let limit: Int
+        case page(Int), section(String), dropped, resume
     }
 
     struct Text {
         let string: NSAttributedString
         let rect: CGRect
+        private let options: NSString.DrawingOptions
 
         init(_ title: String, font: NSFont, color: NSColor, x: CGFloat, y: CGFloat,
              width: CGFloat? = nil, lineHeight: CGFloat? = nil, balance: Bool = false,
-             kern: CGFloat = 0, alignment: NSTextAlignment = .left) {
+             kern: CGFloat = 0, alignment: NSTextAlignment = .left, maxLines: Int? = nil) {
             let style = NSMutableParagraphStyle()
             style.lineBreakStrategy = .pushOut
             style.alignment = alignment
@@ -118,7 +112,9 @@ struct OverviewLayout {
                 return ceil(text.boundingRect(with: size, options: [.usesLineFragmentOrigin, .usesFontLeading]).height)
             }
             var w = width ?? ceil(text.size().width + 1)
-            let h = measure(w)
+            options = maxLines == nil ? [.usesLineFragmentOrigin, .usesFontLeading]
+                                      : [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine]
+            let h = min(measure(w), maxLines.map { ceil(CGFloat($0) * (lineHeight ?? font.pointSize)) } ?? .greatestFiniteMagnitude)
             if balance, let lineHeight, h > ceil(lineHeight) {
                 var lower = w / 2
                 while w - lower > 2 {
@@ -141,287 +137,227 @@ struct OverviewLayout {
                 }
                 text = copy
             } else { text = string }
-            text.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])
+            text.draw(with: rect, options: options)
         }
     }
 
+    struct Story {
+        let page: Int
+        let title: String
+        let english: String
+        let subject: String
+        let reference: String
+        let excerpt: String
+        let plate: Magazine.Plate?
+    }
+
     struct Item {
-        var frame: CGRect
+        let frame: CGRect
         let destination: Destination?
         let label: String
         let texts: [Text]
-        var rule: CGFloat = 0
-        var figure: String?
-        var bed: CGRect?
-        var inset: CGFloat = 0
-        var marker = false
+        var story: Story?
 
-        var imageLimit: Int {
-            guard let bed else { return 0 }
-            let edge = max(bed.width, bed.height) - 2 * inset
-            return min(rule == 0 ? 1440 : 320, 64 * Int(ceil(edge / 32)))
-        }
-
-        func draw(in ctx: CGContext, image: CGImage?, current: Bool, hover: Bool) {
+        func draw(in ctx: CGContext, current: Bool, selected: Bool, hover: Bool) {
             ctx.setShouldSmoothFonts(false)
-            if rule > 0 {
-                ctx.setFillColor((rule > 1 ? NSColor.paperInk : .paperLine).cgColor)
-                ctx.fill(CGRect(x: 0, y: 0, width: frame.width, height: rule))
+            if story != nil {
+                let folio = texts[1].rect
+                texts[0].draw(ink: selected ? .paperAccent : nil)
+                texts[1].draw(ink: selected || current ? .paperAccent : nil)
+                if selected { circle(folio, in: ctx) }
+                return
             }
-            if let bed {
-                ctx.setFillColor(NSColor.plateTone.cgColor)
-                ctx.addPath(CGPath(roundedRect: bed, cornerWidth: 5, cornerHeight: 5, transform: nil))
-                ctx.fillPath()
-                if let image { ctx.drawPlate(image, in: bed.insetBy(dx: inset, dy: inset)) }
-            }
-            if marker {
-                let fill = current ? NSColor.paperAccent : NSColor.paperMuted.withAlphaComponent(hover ? 0.42 : 0.17)
-                ctx.setFillColor(fill.cgColor)
-                let rect = CGRect(origin: .zero, size: frame.size)
-                ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 2, cornerHeight: 2, transform: nil))
-                ctx.fillPath()
-            }
-            for (n, text) in texts.enumerated() {
-                if n == 0, case .page = destination {
-                    text.draw(ink: current ? .paperAccent : nil, underline: hover)
-                } else if n == 0 && (current || hover) {
-                    text.draw(ink: .paperInk)
-                } else {
-                    text.draw()
-                }
-            }
-            if destination == .editions {
-                let x = frame.width - 9, y = frame.height / 2
-                ctx.setStrokeColor((hover ? NSColor.paperAccent : .paperMuted).cgColor)
-                ctx.setLineWidth(1.2)
+            if current, case .section = destination, let title = texts.first {
+                let f = title.rect
                 ctx.setLineCap(.round)
-                ctx.move(to: CGPoint(x: x-3.5, y: y-1.5))
-                ctx.addLine(to: CGPoint(x: x, y: y+1.5))
-                ctx.addLine(to: CGPoint(x: x+3.5, y: y-1.5))
+                ctx.setStrokeColor(NSColor.paperAccent.withAlphaComponent(0.90).cgColor)
+                ctx.setLineWidth(1.7)
+                ctx.move(to: CGPoint(x: f.minX, y: f.maxY + 3))
+                ctx.addQuadCurve(to: CGPoint(x: f.maxX, y: f.maxY + 1),
+                                 control: CGPoint(x: f.midX + 4, y: f.maxY - 1))
                 ctx.strokePath()
             }
+            for (n, text) in texts.enumerated() {
+                if n == 0 && (current || hover) { text.draw(ink: hover && !current ? .paperAccent : .paperInk) }
+                else { text.draw() }
+            }
         }
+
+        private func circle(_ number: CGRect, in ctx: CGContext) {
+            ctx.saveGState()
+            ctx.translateBy(x: number.midX, y: number.midY - 0.5)
+            ctx.rotate(by: -0.18)
+            ctx.scaleBy(x: number.width/42, y: number.height/22)
+            ctx.setLineCap(.round)
+            ctx.setLineWidth(1.65)
+            ctx.setStrokeColor(NSColor.paperAccent.withAlphaComponent(0.92).cgColor)
+            ctx.move(to: CGPoint(x: 7, y: -12))
+            ctx.addCurve(to: CGPoint(x: -17.5, y: 2), control1: CGPoint(x: -4, y: -16), control2: CGPoint(x: -18, y: -7))
+            ctx.addCurve(to: CGPoint(x: 2, y: 12), control1: CGPoint(x: -17, y: 11), control2: CGPoint(x: -8, y: 14))
+            ctx.addCurve(to: CGPoint(x: 17.5, y: -2), control1: CGPoint(x: 11, y: 11), control2: CGPoint(x: 18, y: 5))
+            ctx.addCurve(to: CGPoint(x: -8, y: -10), control1: CGPoint(x: 17, y: -11), control2: CGPoint(x: 4, y: -15))
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+    }
+
+    struct Leaf {
+        let section: String
+        var rows: Range<Int>
     }
 
     let size: CGSize
     let indexWidth: CGFloat
-    var contentWidth: CGFloat { size.width - indexWidth }
     let scale: CGFloat
     let margin: CGFloat
     let headerHeight: CGFloat
+    let scrollFrame: CGRect
+    let previewFrame: CGRect
     private(set) var header = [Item]()
     private(set) var items = [Item]()
-    private(set) var sections = [(name: String, y: CGFloat)]()
-    private(set) var height: CGFloat = 0
+    private(set) var leaves = [Leaf]()
     private(set) var current: Int?
-
-    var scrollFrame: CGRect {
-        CGRect(x: indexWidth, y: headerHeight, width: contentWidth - 5, height: size.height - headerHeight - 5)
-    }
-
-    func scrollOffset(_ y: CGFloat, revealing frame: CGRect? = nil) -> CGFloat {
-        let visible = scrollFrame.height
-        var target = y
-        if let frame, frame.minY < y || frame.maxY > y + visible {
-            target = frame.minY - max(12, (visible - frame.height) / 2)
-        }
-        return max(0, min(target, height - visible))
-    }
-
-    func initialOffset(_ saved: CGFloat?) -> CGFloat {
-        if let saved { return scrollOffset(saved) }
-        return scrollOffset(0, revealing: current.map { items[$0].frame })
-    }
-
-    func thumbnails(at offset: CGFloat, padding: CGFloat = 1) -> [Thumbnail] {
-        let viewport = CGRect(origin: CGPoint(x: 0, y: offset), size: scrollFrame.size).insetBy(dx: 0, dy: -padding)
-        return items.enumerated().compactMap { i, item in
-            guard item.frame.intersects(viewport), let file = item.figure else { return nil }
-            return Thumbnail(row: i, file: file, limit: item.imageLimit)
-        }
-    }
-
-    func drawSheet(in context: CGContext) {
-        context.saveGState()
-        context.addPath(PaperStack.outline(CGRect(origin: .zero, size: size)))
-        context.clip()
-        Stationery.fill(CGRect(origin: .zero, size: size), in: context)
-        if indexWidth > 0 {
-            let color = NSColor(srgbRed: 0.39, green: 0.30, blue: 0.13, alpha: 1)
-            let colors = [0.045, 0.025, 0.078].map { color.withAlphaComponent($0).cgColor }
-            let shadow = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray,
-                                    locations: [0, 0.94, 1])!
-            context.drawLinearGradient(shadow, start: .zero, end: CGPoint(x: indexWidth, y: 0), options: [])
-            context.setFillColor(NSColor.paperLine.cgColor)
-            context.fill(CGRect(x: indexWidth - 1, y: 0, width: 1, height: size.height))
-        }
-        context.setFillColor(NSColor.paperLine.cgColor)
-        context.fill(CGRect(x: indexWidth + margin, y: headerHeight - 1, width: contentWidth - 2 * margin, height: 1))
-        context.restoreGState()
-    }
+    var book: CGRect { CGRect(x: indexWidth, y: 0, width: size.width - indexWidth, height: size.height) }
 
     static func frame(for geometry: SpreadGeometry) -> CGRect {
         let size = geometry.size
-        let k = geometry.zoom
-        let width = min(size.width - 12, max(1494 * k, min(1080, size.width - 24)))
-        let y = floor(geometry.origin.y - min(7, 6 * k))
-        let height = min(937 * k, size.height - y - 32)
-        return CGRect(x: floor((size.width - width) / 2), y: y,
-                      width: floor(width), height: floor(height))
+        let k = min(geometry.zoom, (size.width - 44) / 1780)
+        let center = geometry.origin.y + 460 * geometry.zoom
+        return CGRect(x: (size.width - k*1780)/2, y: center - 460*k, width: 1780*k, height: 920*k)
     }
 
-    init(issue: Magazine, size: CGSize, indexOpen: Bool = false, resume: Int? = nil) {
+    init(issue: Magazine, size: CGSize, resume: Int? = nil) {
         self.size = size
-        indexWidth = indexOpen ? min(352, max(182, round(size.width * 0.21))) : 0
-        let width = size.width - indexWidth
-        scale = min(1.35, max(0.90, width / 1494))
-        margin = (width * 67 / 1494).rounded()
-        headerHeight = ((width < 680 ? 90 : 60) * scale).rounded()
-        buildHeader(issue, resume: resume)
-        height = 26 * scale
-        let top = issue.featuredCount > 3 ? 2 : issue.featuredCount
-        if top > 0 {
-            sections.append(("Featured", 0))
-            rows(issue.articles.prefix(top), columns: top, lead: true)
-            rows(issue.articles.dropFirst(top).prefix(issue.featuredCount - top), columns: 2, lead: false)
-        }
+        let k = size.width / 1780
+        scale = k
+        indexWidth = size.width - 1456*k
+        margin = 57*k
+        headerHeight = 193*k
+        scrollFrame = CGRect(x: indexWidth + margin, y: headerHeight, width: 610*k, height: 646*k)
+        previewFrame = CGRect(x: indexWidth + 728*k, y: 68*k, width: 728*k, height: 852*k)
+        let papers = Dictionary(uniqueKeysWithValues: (issue.source?.papers ?? []).map { ($0.id, $0) })
+        let plates = issue.plates.values.flatMap { $0 }
         let notes = issue.articles.dropFirst(issue.featuredCount)
-        if !notes.isEmpty {
-            section("Interested", count: notes.count)
-            rows(notes, columns: width < 650 ? 1 : width < 1140 ? 2 : 3, lead: false)
+        for (name, articles) in [("Featured", issue.articles.prefix(issue.featuredCount)),
+                                 ("Interested", notes.prefix(issue.interestedCount)),
+                                 ("Skim", notes.suffix(issue.skimCount))] {
+            for (offset, article) in articles.enumerated() {
+                let paper = article.id.flatMap { papers[$0] }
+                let plate = article.figure.flatMap { file in plates.first { $0.file == file } }
+                entry(Story(page: article.page, title: article.title, english: paper?.originalTitle ?? article.note?.english ?? "",
+                            subject: paper?.directions.joined(separator: " · ") ?? article.note?.category ?? name,
+                            reference: paper?.reference ?? article.id ?? "", excerpt: article.summary, plate: plate), section: name, ordinal: offset + 1)
+            }
         }
         if let start = issue.sections["Related"], let end = issue.relatedLast, end >= start {
-            section("Related", count: issue.relatedCount)
-            var x = margin
-            for page in stride(from: issue.spread(start), through: issue.spread(end), by: 2) {
-                if x + 24 * scale > width - margin {
-                    height += 40 * scale
-                    x = margin
+            let related = issue.source?.papers.filter { $0.tier == "related" } ?? []
+            if related.isEmpty {
+                for (offset, page) in stride(from: issue.spread(start), through: issue.spread(end), by: 2).enumerated() {
+                    entry(Story(page: max(start, page), title: "第 \(issue.rangeLabel(page)) 页", english: "",
+                                subject: "Related", reference: "", excerpt: "", plate: nil), section: "Related", ordinal: offset + 1)
                 }
-                let rect = CGRect(x: x, y: height, width: 24 * scale, height: 31 * scale)
-                items.append(Item(frame: rect, destination: .page(max(start, page)),
-                                  label: "第 \(issue.rangeLabel(page)) 页", texts: [], marker: true))
-                x += 33 * scale
             }
-            height += 31 * scale
-        }
-        for i in items.indices {
-            if let file = items[i].figure { items[i].figure = issue.resource(file) }
+            for (offset, paper) in related.enumerated() {
+                entry(Story(page: issue.paperPages?[paper.id] ?? start, title: paper.originalTitle, english: "",
+                            subject: paper.directions.joined(separator: " · "), reference: paper.reference,
+                            excerpt: paper.summary ?? "", plate: nil), section: "Related", ordinal: offset + 1)
+            }
         }
         if let resume, resume <= (issue.relatedLast ?? issue.pages) {
             let start = issue.sections.values.filter { $0 <= resume }.max() ?? 1
-            current = items.lastIndex {
-                if case .page(let page) = $0.destination { return page >= start && page <= resume }
-                return false
+            current = items.firstIndex { $0.story?.page == resume } ?? items.lastIndex {
+                guard let page = $0.story?.page else { return false }
+                return page >= start && page <= resume
             }
         }
-        height = ceil(height + 64 * scale)
+        buildHeader(issue, resume: resume)
+    }
+
+    private mutating func entry(_ story: Story, section: String, ordinal: Int) {
+        let k = scale, width = scrollFrame.width
+        let gutter = 62*k
+        let pt = max(11.5, 19.2*k)
+        let font = Stationery.serif("SemiBold", size: pt, fallback: "Songti SC Bold")
+        let title = Text(story.title, font: font, color: .paperInk, x: gutter, y: 10*k,
+                         width: width - gutter, lineHeight: 1.42*pt, maxLines: 5)
+        let number = Text(String(format: "%02d", ordinal), font: Stationery.serif("Regular", size: max(12, 21*k)),
+                          color: .paperMuted, x: 0, y: 12*k, width: 48*k, alignment: .center)
+        let h = ceil(max(title.rect.maxY, number.rect.maxY) + 12*k)
+        var y = items.last?.frame.maxY ?? 0
+        let i = items.count
+        if leaves.last?.section != section || y + h > scrollFrame.height {
+            leaves.append(Leaf(section: section, rows: i..<(i+1)))
+            y = 0
+        } else {
+            leaves[leaves.count-1].rows = leaves.last!.rows.lowerBound..<(i+1)
+        }
+        let frame = CGRect(x: 0, y: y, width: width, height: h)
+        items.append(Item(frame: frame, destination: .page(story.page), label: "\(story.title)，第 \(story.page) 页",
+                          texts: [title, number], story: story))
+    }
+
+    func leaf(for row: Int) -> Int {
+        leaves.firstIndex { $0.rows.contains(row) } ?? 0
+    }
+
+    func previewRow(on index: Int) -> Int? {
+        guard leaves.indices.contains(index) else { return nil }
+        let rows = leaves[index].rows
+        if let current, rows.contains(current) { return current }
+        return rows.first { items[$0].story?.plate != nil } ?? rows.first
     }
 
     private mutating func buildHeader(_ issue: Magazine, resume: Int?) {
         let k = scale
-        let y = headerHeight - 29 * k
-        let font = NSFont.systemFont(ofSize: 12 * k, weight: .medium)
-        let date = String(issue.date.suffix(5))
-        let number = Text(date, font: .monospacedDigitSystemFont(ofSize: 13.5 * k, weight: .medium),
-                          color: .paperAccent, x: 5, y: 8, kern: 0.4)
-        let day = Text(issue.weekday, font: font, color: .paperMuted, x: number.rect.maxX + 7 * k, y: 8 + k)
-        let origin = CGPoint(x: indexWidth + margin - 5, y: round(31 * k) - 8)
-        var dateTexts = [number, day]
-        var dateWidth = day.rect.maxX + 23
-        var label = issue.date + "，选择刊期"
-        if indexWidth > 0 {
-            let action = resume.map { "续读第 \($0) 页 →" } ?? "打开本期 →"
-            let button = Text(action, font: font, color: .paperAccent, x: day.rect.maxX + 18 * k, y: 8 + k)
-            dateTexts.append(button)
-            dateWidth = button.rect.maxX + 6
-            label = issue.date + "，" + action
+        let small = NSFont.systemFont(ofSize: max(9.5, 13*k), weight: .medium)
+        let action = resume.map { "续读第 \($0) 页  →" } ?? "打开本期  →"
+        let jump = Text(action, font: small, color: .paperAccent, x: 0, y: 8*k)
+        let origin = CGPoint(x: book.maxX - margin - jump.rect.width, y: 29*k)
+        header.append(Item(frame: CGRect(origin: origin, size: CGSize(width: jump.rect.width, height: 29*k)),
+                           destination: .resume, label: issue.date + "，" + action, texts: [jump]))
+        let date = Text(issue.date.replacingOccurrences(of: "-", with: "  /  ") + "    " + issue.weekday,
+                        font: small, color: .paperMuted, x: 0, y: 8*k, kern: 0.3*k)
+        header.append(Item(frame: CGRect(x: previewFrame.minX + 52*k, y: 29*k, width: date.rect.width, height: 29*k),
+                           destination: nil, label: issue.date, texts: [date]))
+        let parts = [("Featured", issue.featuredCount), ("Interested", issue.interestedCount),
+                     ("Skim", issue.skimCount), ("Related", issue.relatedCount)].filter { $0.1 > 0 }
+        let pt = (parts.count > 3 ? 24.0 : 27.0) * k
+        let face = Stationery.serif("Regular", size: pt)
+        var x = scrollFrame.minX
+        for (name, count) in parts {
+            let title = Text(name, font: face, color: .paperMuted, x: 0, y: 7*k)
+            let n = Text(String(count), font: small, color: .paperMuted, x: title.rect.maxX + 6*k, y: 5*k)
+            let box = CGRect(x: x, y: 128*k, width: n.rect.maxX + 8*k, height: 48*k)
+            header.append(Item(frame: box, destination: .section(name), label: "\(name) · \(count) 篇", texts: [title,n]))
+            x = box.maxX + (parts.count > 3 ? 19 : 31)*k
         }
-        let box = CGRect(origin: origin, size: CGSize(width: dateWidth, height: 28 * k))
-        header.append(Item(frame: box, destination: indexWidth == 0 ? .editions : .resume, label: label, texts: dateTexts))
-        var x = size.width - margin
-        for (name, count) in [("Dropped", issue.dropped.count), ("Related", issue.relatedCount),
-                              ("Interested", issue.articles.count - issue.featuredCount), ("Featured", issue.featuredCount)] where count > 0 {
-            let nameText = Text(name, font: font, color: .paperMuted, x: 7, y: 8 + k, kern: 0.45 * k)
-            let total = Text("\(count)" + (name == "Dropped" ? " ↗" : ""),
-                             font: .systemFont(ofSize: 11 * k), color: .paperMuted.withAlphaComponent(0.7),
-                             x: nameText.rect.maxX + 5 * k, y: 8 + 2 * k)
-            let rect = CGRect(x: x - total.rect.maxX, y: y - 8, width: total.rect.maxX + 7, height: 28 * k)
-            header.append(Item(frame: rect, destination: name == "Dropped" ? .dropped : .section(name),
-                               label: "\(name) · \(count) 篇", texts: [nameText, total]))
-            x = rect.minX + 7 - 26 * k
+        if !issue.dropped.isEmpty {
+            let label = Text("Dropped ↗", font: small, color: .paperMuted, x: 0, y: 6*k)
+            let frame = CGRect(x: scrollFrame.maxX - label.rect.width, y: 55*k, width: label.rect.width, height: 32*k)
+            header.append(Item(frame: frame, destination: .dropped, label: "Dropped", texts: [label]))
         }
     }
 
-    private mutating func section(_ name: String, count: Int) {
+    func foot(of leaf: Int) -> [Item] {
         let k = scale
-        let width = contentWidth - 2 * margin
-        sections.append((name, height))
-        let heading = Text(name, font: Stationery.serif("Light", size: 34 * k, fallback: "Baskerville"),
-                           color: .paperInk, x: 0, y: 16 * k, kern: -0.68 * k)
-        let total = Text("\(count) 篇", font: .systemFont(ofSize: 12 * k, weight: .medium),
-                         color: .paperMuted, x: width - 70 * k, y: 29 * k, width: 70 * k, alignment: .right)
-        let frame = CGRect(x: margin, y: height, width: width, height: ceil((name == "Related" ? 73 : 68) * k))
-        items.append(Item(frame: frame, destination: nil, label: name, texts: [heading, total], rule: 2))
-        height += frame.height
+        var foot = [Item]()
+        let y = 868*k
+        if leaves.indices.contains(leaf) {
+            let title = "\(leaf+1)   /   \(leaves.count)"
+            let number = Text(title, font: Stationery.serif("Regular", size: max(11, 17*k)), color: .paperInk, x: 0, y: 9*k)
+            let rect = CGRect(x: scrollFrame.midX-number.rect.width/2, y: y, width: number.rect.width, height: 40*k)
+            foot.append(Item(frame: rect, destination: nil, label: title, texts: [number]))
+        }
+        return foot
     }
 
-    private mutating func rows(_ entries: ArraySlice<Magazine.Article>, columns: Int, lead: Bool) {
-        guard !entries.isEmpty else { return }
+    func drawSheet(in ctx: CGContext) {
         let k = scale
-        let gap: CGFloat = (columns == 3 ? 34 : 44) * k
-        let width = floor((contentWidth - 2 * margin - CGFloat(columns - 1) * gap) / CGFloat(columns))
-        for start in stride(from: entries.startIndex, to: entries.endIndex, by: columns) {
-            let row = entries[start..<min(entries.endIndex, start + columns)]
-            let first = items.count
-            var bottom = height
-            for (offset, article) in row.enumerated() {
-                let x = margin + CGFloat(offset) * (width + gap)
-                let item = entry(article, x: x, width: width, lead: lead, columns: columns)
-                items.append(item)
-                bottom = max(bottom, item.frame.maxY)
-            }
-            for i in first..<items.count { items[i].frame.size.height = bottom - height }
-            height = ceil(bottom)
-        }
-        height += (lead ? 38 : 30) * k
-    }
-
-    private func entry(_ article: Magazine.Article, x: CGFloat, width: CGFloat, lead: Bool, columns: Int) -> Item {
-        let k = scale
-        let single = lead && columns == 1
-        let wide = !lead && columns == 2 && contentWidth >= 1140
-        let compact = !lead && columns > 1 && contentWidth < 880
-        let thumb = (wide ? 168 : compact ? 86 : 116) * k
-        let top = (lead ? 0 : wide ? 18 : 16) * k
-        var bed: CGRect?
-        var left: CGFloat = 0
-        var y = top - (lead ? 0 : 4 * k)
-        if article.figure != nil {
-            if single {
-                bed = CGRect(x: 0, y: 0, width: width/2 - 22*k, height: 236*k)
-                left = width/2 + 22*k
-            } else if lead {
-                let h = min((columns == 3 ? 190 : 236) * k, width * 0.46)
-                bed = CGRect(x: 0, y: 0, width: width, height: h)
-                y = h + 8*k
-            } else {
-                bed = CGRect(x: 0, y: top, width: thumb, height: (wide ? 112 : compact ? 68 : 88) * k)
-                left = thumb + (compact ? 10 : 14) * k
-            }
-        }
-        let titleSize = (lead ? (columns == 3 ? 19 : 22) : wide ? 17 : 14.5) * k
-        let bodySize = (lead ? 14.5 : wide ? 13.5 : 13) * k
-        let bold = Stationery.serif("SemiBold", size: titleSize, fallback: "Songti SC Bold")
-        let serif = Stationery.serif("Regular", size: bodySize)
-        let title = Text(article.title, font: bold, color: .paperInk, x: left, y: y, width: width - left,
-                         lineHeight: titleSize * (lead ? 1.4 : 1.45), balance: lead)
-        let summary = Text(article.summary, font: serif, color: .paperMuted, x: left,
-                           y: title.rect.maxY + (lead ? 6 : 4) * k, width: width - left,
-                           lineHeight: bodySize * (lead ? 1.6 : 1.5))
-        let h = max(bed?.maxY ?? 0, summary.rect.maxY) + (lead ? 0 : 20*k)
-        return Item(frame: CGRect(x: x, y: height, width: width, height: ceil(h)), destination: .page(article.page),
-                    label: "\(article.title)，第 \(article.page) 页", texts: [title, summary],
-                    rule: lead ? 0 : 1, figure: article.figure, bed: bed, inset: (lead ? 14 : 7) * k)
+        let heading = Text("Contents", font: Stationery.serif("Light", size: 75*k), color: .paperInk,
+                           x: scrollFrame.minX, y: 37*k, kern: -2.8*k)
+        heading.draw()
+        ctx.setFillColor(NSColor.paperLine.cgColor)
+        ctx.fill(CGRect(x: previewFrame.minX + 52*k, y: 66*k, width: 619*k, height: 1))
+        ctx.fill(CGRect(x: scrollFrame.minX, y: 855*k, width: scrollFrame.width, height: 1))
     }
 }

@@ -52,46 +52,50 @@ struct Magazine: Decodable, Sendable {
     let references: [Int: [Reference]]?
     let dropped: [Paper]
 
-    private var directory: String?
+    var revision: String?
+    var source: EditionSource?
+    var folder: URL = asset("Pages")
+    var skimCount: Int = 0
+    var interestedCount: Int { articles.count - featuredCount - skimCount }
+    var featuredPages = [String: ClosedRange<Int>]()
     var insert: FeaturedInsert?
     var publication: (any NativePublication)?
+
+    func featuredID(on page: Int) -> String? {
+        featuredPages.first { $0.value.contains(page) }?.key
+    }
 
     private enum CodingKeys: String, CodingKey {
         case date, pages, paperPages, sections, articles, featuredCount, relatedCount, relatedLast
         case plates, links, references, dropped
     }
 
-    static func load(from folder: String = "Pages") throws -> Self {
-        let url = asset(folder + "/issue.json")
-        if folder != "Pages", FileManager.default.fileExists(atPath: asset(folder + "/edition.json").path) {
-            let raw = try Data(contentsOf: asset(folder + "/edition.json"))
-            let source = try JSONDecoder().decode(EditionSource.self, from: raw)
-            return Magazine(date: source.date, pages: 0, sections: [:], articles: [], featuredCount: 0,
-                relatedCount: source.papers.filter { $0.tier == "related" }.count, plates: [:], links: [:], references: nil,
-                dropped: source.papers.filter { $0.tier == "out" }.map { Paper(id: $0.basic.id, title: $0.basic.title) },
-                directory: folder)
-        }
-        let data = try Data(contentsOf: url)
+    static func open(_ source: EditionSource, in folder: URL) -> Self {
+        let dropped = source.papers.filter { $0.tier == "out" }.map { Paper(id: $0.id, title: $0.originalTitle) }
+        return Magazine(date: source.date, pages: 0, sections: [:], articles: [], featuredCount: 0,
+                        relatedCount: source.papers.filter { $0.tier == "related" }.count, plates: [:], links: [:],
+                        references: nil, dropped: dropped, source: source, folder: folder)
+    }
+
+    static func load() throws -> Self {
+        let data = try Data(contentsOf: asset("Pages/issue.json"))
         var issue = try JSONDecoder().decode(Self.self, from: data)
-        issue.directory = folder
+        issue.source = try EditionSource.decode(Data(contentsOf: issue.resource("magazine.json")))
         return issue
     }
 
-    func resource(_ file: String) -> String {
-        (directory ?? "Pages") + "/" + file
-    }
+    func resource(_ file: String) -> URL { folder.appending(path: file) }
 
     func library() throws -> [Magazine] {
-        let folders = try? FileManager.default.contentsOfDirectory(atPath: asset("Issues").path)
+        let folders = try? FileManager.default.contentsOfDirectory(at: asset("Issues"),
+            includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
         var issues = [self]
-        for folder in folders ?? [] where folder != date && !folder.hasPrefix(".") {
-            let path = "Issues/" + folder
-            guard ["issue.json", "edition.json"].contains(where: {
-                FileManager.default.fileExists(atPath: asset(path + "/" + $0).path)
-            }) else { continue }
-            let other = try Magazine.load(from: path)
-            guard other.date == folder else { throw CocoaError(.fileReadCorruptFile) }
-            issues.append(other)
+        for folder in folders ?? [] where folder.lastPathComponent != date {
+            let url = folder.appending(path: "magazine.json")
+            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            let source = try EditionSource.decode(Data(contentsOf: url))
+            guard source.date == folder.lastPathComponent else { throw CocoaError(.fileReadCorruptFile) }
+            issues.append(.open(source, in: folder))
         }
         return issues.sorted { $0.date > $1.date }
     }
@@ -125,7 +129,10 @@ func asset(_ name: String) -> URL {
 }
 
 func image(_ name: String, limit: Int? = nil) throws -> CGImage {
-    let url = asset(name)
+    try image(asset(name), limit: limit)
+}
+
+func image(_ url: URL, limit: Int? = nil) throws -> CGImage {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw CocoaError(.fileReadNoSuchFile) }
     var options: [CFString: Any] = [kCGImageSourceShouldCacheImmediately: true]
     if let limit {
@@ -213,8 +220,8 @@ extension CGContext {
     }
 }
 
-protocol NativePublication: PageContent, Sendable {
-    func publishing(_ insert: FeaturedInsert, removing: Set<String>) throws -> Magazine
+protocol NativePublication: AnyObject, PageContent, Sendable {
+    func publishing(_ insert: FeaturedInsert) throws -> Magazine
 }
 
 protocol PageContent {

@@ -38,13 +38,11 @@ final class FeatureTools {
         let draft = FeatureDraft(issue, record: reader.archive?[date] ?? FeatureRecord())
         drafts[date] = draft
         var bound = issue.insert?.proofs.compactMap(\.article.id) ?? []
-        var promoted = draft.promoted
         draft.onChange = { [weak self, weak draft] in
             guard let self, let draft else { return }
             reader.archive?[date] = draft.record
-            if bound != draft.record.completed || promoted != draft.promoted {
+            if bound != draft.record.completed {
                 bound = draft.record.completed
-                promoted = draft.promoted
                 publish(draft)
             }
             if reader.issue.date == date { update() } else { sync() }
@@ -69,10 +67,9 @@ final class FeatureTools {
             return
         }
         let insert = FeaturedInsert(in: draft.original, proofs: draft.proofs)
-        let removing = draft.promoted
         publishing[date] = Task { [weak self] in
             do {
-                let edition = try await Self.reflow(publication, insert, removing)
+                let edition = try await Self.reflow(publication, insert)
                 guard let self, !Task.isCancelled else { return }
                 publishing[date] = nil
                 pending[date] = edition
@@ -86,9 +83,8 @@ final class FeatureTools {
         }
     }
 
-    @concurrent private static func reflow(_ publication: any NativePublication, _ insert: FeaturedInsert,
-                                           _ removing: Set<String>) async throws -> Magazine {
-        try publication.publishing(insert, removing: removing)
+    @concurrent private static func reflow(_ publication: any NativePublication, _ insert: FeaturedInsert) async throws -> Magazine {
+        try publication.publishing(insert)
     }
 
     var hasPicks: Bool { !draft.selected.isEmpty }
@@ -315,13 +311,28 @@ final class FeatureTools {
 
     func shouldReveal(_ page: Int) -> Bool {
         guard page == reader.issue.sections["Featured"],
-              let id = reader.issue.insert?.articleID(on: page) else { return false }
+              let id = reader.issue.featuredID(on: page) else { return false }
         return draft.record.unread.contains(id)
     }
 
     func didPresent(_ page: Int) {
-        guard let id = reader.issue.insert?.articleID(on: page), draft.record.unread.contains(id) else { return }
-        draft.markRead()
+        let unread = draft.record.unread
+        guard !unread.isEmpty else { return }
+        for visible in page...page + 1 {
+            if let id = reader.issue.featuredID(on: visible), unread.contains(id) {
+                draft.markRead()
+                return
+            }
+        }
+    }
+
+    func discard(_ date: String) {
+        publishing.removeValue(forKey: date)?.cancel()
+        drafts.removeValue(forKey: date)?.suspend()
+        pending[date] = nil
+        states[date] = nil
+        waitingFor.removeValue(forKey: date)
+        if currentDate == date { currentDate = nil }
     }
 
     func stop() {

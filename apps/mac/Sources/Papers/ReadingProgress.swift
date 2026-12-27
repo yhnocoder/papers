@@ -9,8 +9,9 @@ private struct ReadingMark: Codable, Equatable {
 
     init(_ book: Magazine, page number: Int) {
         // Preserve the original anchor as a fallback if this selection is removed.
-        featuredID = book.insert?.articleID(on: number)
-        featuredSide = featuredID == nil ? nil : (number - 3) % 2
+        let selected = book.featuredID(on: number)
+        featuredID = selected
+        featuredSide = selected.flatMap { book.featuredPages[$0] }.map { number - $0.lowerBound }
         let issue = book.original
         let page = book.originalPage(number)
         self.page = page
@@ -23,8 +24,8 @@ private struct ReadingMark: Codable, Equatable {
     }
 
     func resolve(in book: Magazine) -> Int {
-        if let featuredID, let start = book.insert?.start(of: featuredID) {
-            return start + (featuredSide == 1 ? 1 : 0)
+        if let featuredID, let pages = book.featuredPages[featuredID] {
+            return min(pages.lowerBound + (featuredSide ?? 0), pages.upperBound)
         }
         let source = resolveOriginal(in: book.original)
         return book.fromOriginal(source)
@@ -69,7 +70,7 @@ final class ReadingProgress {
             positions[issue.date] = mark.resolve(in: issue)
             if issue.date == state.lastIssue { selected = issue }
         }
-        return ReadingPath(selected, at: positions[selected.date] ?? 3, positions: positions)
+        return ReadingPath(selected, at: positions[selected.date] ?? (selected.featuredCount > 0 ? 3 : 1), positions: positions)
     }
 
     func remember(_ path: ReadingPath) {

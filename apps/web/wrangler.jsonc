@@ -19,10 +19,12 @@
     "crons": ["30 6 * * *", "30 8 * * *"]
   },
   "r2_buckets": [
+    { "binding": "ARCHIVE", "bucket_name": "dailypapers-library" },
     { "binding": "POOL", "bucket_name": "dailypapers-pool" },
     { "binding": "TRANSLATIONS", "bucket_name": "dailypapers-zh" }
   ],
   "d1_databases": [
+    { "binding": "LIBRARY", "database_name": "papers-library", "migrations_dir": "../../packages/axv2/src/axv2/publishing/migrations" },
     { "binding": "FEEDBACK", "database_name": "papers-feedback", "migrations_dir": "migrations" }
   ]
 }

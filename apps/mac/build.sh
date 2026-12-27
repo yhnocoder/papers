@@ -23,7 +23,9 @@ if [[ "$capture" == true ]]; then
   node Tools/capture.mjs .build/site .build/issue/edition.json "${PAPERS_FIGURES:-Fixtures/2026-12-10}" "$ref" Resources/Papers.svg
 fi
 if [[ -n "$edition" ]]; then
-  node Tools/import-edition.mjs "$edition" "$ref/Issues"
+  date=$(node -p 'require(process.argv[1]).date' "$edition/edition.json")
+  [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || exit 1
+  node Tools/import-edition.mjs "$edition/edition.json" "$edition" "$ref/Issues/$date"
 fi
 font=../web/node_modules/@fontsource-variable/newsreader
 if [[ -d "$font" ]]; then
@@ -57,20 +59,16 @@ if [[ ! -d "$serif" ]] || ! cmp -s Tools/fonts/package-lock.json .build/fonts/pa
   npm ci --prefix .build/fonts --ignore-scripts --no-audit --no-fund
 fi
 mkdir -p "$resources/Serif"
-cp "$serif"/files/*-{400,700,900}-normal.woff2 "$serif/LICENSE" "$resources/Serif/"
-cp ../web/site/{paper,oil,crease}.webp Resources/{Edges.bin,Desk.metal,Turn.metal,Ink.metal} "$resources/"
+cp "$serif"/files/*-{400,600,700,900}-normal.woff2 "$serif/LICENSE" "$resources/Serif/"
+cp ../web/site/{paper,oil,crease}.webp Resources/{Calendar.png,Edges.bin,Desk.metal,Turn.metal,Ink.metal} "$resources/"
 ditto "$ref/Pages" "$resources/Pages"
-if [[ -d "$ref/Issues" ]]; then
-  for folder in "$ref/Issues"/*; do
-    [[ -d "$folder" ]] || continue
-    if [[ -f "$folder/edition.json" ]]; then
-      node Tools/import-edition.mjs "$folder" "$resources/Issues"
-    else
-      ditto "$folder" "$resources/Issues/$(basename "$folder")"
-    fi
-  done
-fi
-cp ../../packages/press/test/fixtures/edition-2026-12-10.json "$resources/Pages/edition.json"
+if [[ -d "$ref/Issues" ]]; then ditto "$ref/Issues" "$resources/Issues"; fi
+node Tools/import-edition.mjs ../../packages/press/test/fixtures/edition-2026-12-10.json "$ref/Pages" "$resources/Pages"
+axv=../../packages/axv2/src/axv2
+mkdir -p "$resources/Glossary"
+cp "$axv"/glossary/*.sql "$axv"/publishing/migrations/0001_magazines.sql "$resources/Glossary/"
+cp "$axv"/publishing/schema.sql "$resources/Glossary/publication.sql"
+cargo rustc --locked --manifest-path ../../packages/glossary-search/Cargo.toml --lib --release --features swift --crate-type staticlib
 swift build -c release --product Papers
 products=$(swift build -c release --show-bin-path)
 ditto "$products/better-swift-markdown_MarkdownUI.bundle" "$resources/better-swift-markdown_MarkdownUI.bundle"

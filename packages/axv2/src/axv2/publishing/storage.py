@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, Protocol
 
+from ..config import library_dir
 from ..glossary.store import SCHEMA
 
 type Row = dict[str, Any]
@@ -15,10 +16,16 @@ type Statement = tuple[str, list[str]]
 class Storage(Protocol):
     def batch(self, statements: list[Statement]) -> list[list[Row]]: ...
     def put(self, key: str, body: bytes, content_type: str) -> bool: ...
+    def get(self, key: str) -> bytes: ...
+    def keys(self, prefix: str) -> set[str]: ...
 
 
 def schema() -> list[Statement]:
-    tables = SCHEMA.read_text(encoding="utf-8") + Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+    root = Path(__file__).parent
+    tables = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (SCHEMA, root / "schema.sql", root / "migrations/0001_magazines.sql")
+    )
     return [(query.strip(), []) for query in tables.split(";") if query.strip()]
 
 
@@ -35,6 +42,13 @@ class Local:
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 return [[dict(row) for row in db.execute(sql, params)] for sql, params in statements]
+
+    def get(self, key: str) -> bytes:
+        return (self.root / "objects" / key).read_bytes()
+
+    def keys(self, prefix: str) -> set[str]:
+        root = self.root / "objects"
+        return {p.relative_to(root).as_posix() for p in (root / prefix).rglob("*") if p.is_file()}
 
     def put(self, key: str, body: bytes, content_type: str) -> bool:
         path = self.root / "objects" / key
@@ -54,7 +68,7 @@ class Local:
 def required(name: str) -> str:
     value = os.environ.get(name)
     if not value:
-        raise ValueError(f"Missing {name} for Cloudflare publishing. For a local library set AXV2_PUBLISH_DIR.")
+        raise ValueError(f"Missing {name} for Cloudflare publishing. For local publishing unset AXV2_D1_DATABASE_ID.")
     return value
 
 
@@ -99,6 +113,15 @@ class Cloudflare:
             config=Config(retries={"total_max_attempts": 1}, s3={"addressing_style": "path"}),
         )
 
+    def get(self, key: str) -> bytes:
+        result = self.client.get_object(Bucket=required("AXV2_R2_BUCKET"), Key=key)
+        with closing(result["Body"]) as body:
+            return body.read()
+
+    def keys(self, prefix: str) -> set[str]:
+        pages = self.client.get_paginator("list_objects_v2").paginate(Bucket=required("AXV2_R2_BUCKET"), Prefix=prefix)
+        return {item["Key"] for page in pages for item in page.get("Contents", [])}
+
     def put(self, key: str, body: bytes, content_type: str) -> bool:
         from botocore.exceptions import ClientError
 
@@ -118,8 +141,11 @@ class Cloudflare:
         return True
 
 
+def remote_enabled() -> bool:
+    return bool(os.getenv("AXV2_D1_DATABASE_ID")) and not (os.getenv("AXV_LIBRARY") or os.getenv("AXV2_OFFLINE") == "1")
+
+
 def target(local: Path | str | None = None) -> Storage:
-    directory = local or os.environ.get("AXV2_PUBLISH_DIR")
-    if directory:
-        return Local(Path(directory).expanduser().resolve())
-    return Cloudflare()
+    if local is not None:
+        return Local(Path(local).expanduser().resolve())
+    return Cloudflare() if remote_enabled() else Local(library_dir())

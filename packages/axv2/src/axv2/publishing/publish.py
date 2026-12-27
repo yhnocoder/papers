@@ -1,6 +1,5 @@
 import json
 import mimetypes
-import os
 from dataclasses import dataclass
 from datetime import UTC
 from hashlib import sha256
@@ -9,8 +8,9 @@ from pathlib import Path
 from .. import glossary
 from ..day import Day
 from ..glossary import Snapshot
-from ..glossary.store import term_from_row
-from .storage import Cloudflare, Row, Statement, Storage, schema, target
+from ..glossary.store import ADD_EDGES, INSERT_REFERENCES, snapshot_from_rows, snapshot_query
+from .magazine import SCHEMA_VERSION, digest, documents, encode, magazine
+from .storage import Cloudflare, Row, Statement, Storage, remote_enabled, schema, target
 
 
 @dataclass(frozen=True)
@@ -24,77 +24,46 @@ class PublishReport:
 
 
 def current_glossary() -> Snapshot:
-    if os.getenv("AXV2_PUBLISH_DIR") or not os.getenv("AXV2_D1_DATABASE_ID"):
+    if not remote_enabled():
         return glossary.snapshot()
     db = Cloudflare()
-    if not db.batch([("SELECT name FROM sqlite_master WHERE type='table' AND name='terms'", [])])[0]:
+    tables = db.batch([("SELECT name FROM sqlite_master WHERE name IN ('terms', 'term_locks')", [])])[0]
+    if not tables:
         return Snapshot()
-    rows = db.batch([("SELECT * FROM terms ORDER BY id", [])])[0]
-    return Snapshot(
-        terms=tuple(term_from_row(row) for row in rows if not row["archived_at"]),
-        reserved=tuple(row["id"] for row in rows if row["archived_at"]),
-    )
+    return snapshot_from_rows(db.batch([(snapshot_query(locks=len(tables) == 2), [])])[0])
 
 
-def encode(value: object) -> str:
-    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-
-
-def digest(value: object) -> str:
-    return sha256(encode(value).encode()).hexdigest()
-
-
-def documents(day: Day) -> tuple[dict[str, Row], dict[str, dict[str, bytes]]]:
-    rows = {}
-    objects = {}
-    for note in day.notes:
-        name = note.paper.name
-        files = {}
-        images = {}
-        for src, data in day.figures.get(name, {}).items():
-            key = f"figures/{sha256(data).hexdigest()}{Path(src).suffix.lower()}"
-            images[f"figures/{src}"] = key
-            files[key] = data
-        document = note.model_dump(mode="json", include={"paper", "title", "original_title", "body"})
-        document["figures"] = images
-        version = digest(document)
-        files[f"papers/{name}/{version}.json"] = encode(dict(document, annotations=[])).encode()
-        objects[name] = files
-        rows[name] = {
-            "paper": name,
-            "tier": note.kind,
-            "title": note.title,
-            "original_title": note.original_title,
-            "summary": None,
-            "revision": version,
-            "refs_hash": digest({k: m.context for k, m in note.terms.items()}),
-        }
-    for related in day.related:
-        name = related.paper.name
-        rows[name] = {
-            "paper": name,
-            "tier": "related",
-            "title": related.title,
-            "original_title": related.title,
-            "summary": related.summary,
-            "revision": None,
-            "refs_hash": digest({}),
-        }
-    for name, row in rows.items():
-        row.update(day=day.date.isoformat(), submitted_at=day.submitted[name].astimezone(UTC).isoformat())
-    return rows, objects
-
-
-def term_changes(day: Day, replace: set[str]) -> list[Statement]:
+def term_changes(day: Day, rows: dict[str, Row], replace: set[str]) -> list[Statement]:
     terms = [t.model_dump(mode="json", exclude={"related_to"}) for t in day.glossary.terms]
-    edges = sorted({edge for a, b in day.glossary.relations for edge in ((a, b), (b, a))})
+    edges = sorted(day.glossary.relations)
     refs = [
-        [note.paper.name, key, item.context]
+        [note.paper.name, key, rows[note.paper.name]["revision"], item.context]
         for note in day.notes
         if note.paper.name in replace
         for key, item in note.terms.items()
     ]
-    statements = []
+    statements: list[Statement] = []
+    if day.glossary.previous:
+        updates = [
+            dict(term, before=day.glossary.previous[term["id"]].model_dump(mode="json"))
+            for term in terms
+            if term["id"] in day.glossary.previous
+        ]
+        statements.append(
+            (
+                """
+            UPDATE terms SET name=r.value->>'name', english=r.value->>'english',
+                definition=r.value->>'definition', aliases=r.value->'aliases',
+                updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            FROM json_each(?) r
+            WHERE terms.id=r.value->>'id' AND archived_at IS NULL
+                AND terms.id NOT IN (SELECT term_id FROM term_locks)
+                AND terms.name=r.value->>'$.before.name' AND english=r.value->>'$.before.english'
+                AND definition=r.value->>'$.before.definition' AND json(aliases)=r.value->'$.before.aliases'
+            """,
+                [encode(updates)],
+            )
+        )
     if terms:
         statements.append(
             (
@@ -107,36 +76,13 @@ def term_changes(day: Day, replace: set[str]) -> list[Statement]:
             )
         )
     if edges:
-        statements.append(
-            (
-                """
-            WITH edges AS (SELECT value->>0 AS a, value->>1 AS b FROM json_each(?))
-            UPDATE terms SET related_to=(
-                SELECT json_group_array(value) FROM (
-                    SELECT value FROM json_each(terms.related_to)
-                    UNION SELECT b FROM edges WHERE a=terms.id
-                )
-            ), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-            WHERE EXISTS (SELECT 1 FROM edges
-                WHERE a=terms.id AND b NOT IN (SELECT value FROM json_each(terms.related_to)))
-        """,
-                [encode(edges)],
-            )
-        )
+        statements.append((ADD_EDGES, [encode(edges)]))
     if replace:
         statements.append(
             ("DELETE FROM paper_terms WHERE paper IN (SELECT value FROM json_each(?))", [encode(sorted(replace))])
         )
     if refs:
-        statements.append(
-            (
-                """
-            INSERT INTO paper_terms(paper,term_id,context)
-            SELECT value->>0,value->>1,value->>2 FROM json_each(?)
-        """,
-                [encode(refs)],
-            )
-        )
+        statements.append((INSERT_REFERENCES, [encode(refs)]))
     return statements
 
 
@@ -152,9 +98,13 @@ def publish_to(day: Day, storage: Storage) -> PublishReport:
     rows, objects = documents(day)
     briefing = day.briefing.model_dump(mode="json")
     links = digest(sorted(day.glossary.relations))
-    revision = digest([rows, briefing, links])
+    bylines = {name: value.model_dump() for name, value in day.bylines.items()}
+    revision = digest([rows, briefing, links, bylines, day.glossary.model_dump(mode="json"), SCHEMA_VERSION])
     generation = day.created.astimezone(UTC).isoformat()
-    if not storage.batch([("SELECT name FROM sqlite_master WHERE type='table' AND name='editions'", [])])[0]:
+    installed = storage.batch(
+        [("SELECT name FROM sqlite_master WHERE name IN ('editions','magazines','context_edits','term_locks')", [])]
+    )[0]
+    if len(installed) < 4:
         storage.batch(schema())
     editions, entries = storage.batch(
         [("SELECT * FROM editions WHERE day=?", [date]), ("SELECT * FROM papers WHERE day=?", [date])]
@@ -165,11 +115,21 @@ def publish_to(day: Day, storage: Storage) -> PublishReport:
     if current and current["generated_at"] > generation:
         raise ValueError(f"A newer Day has already been published for {date}")
     previous = {row["paper"]: row for row in entries}
+    if not current:
+        imported = storage.batch([("SELECT revision FROM magazines WHERE day=?", [date])])[0]
+        if imported:
+            data = storage.get(f"magazines/{imported[0]['revision']}/magazine.json")
+            previous = {f"{p['id']}v{p['version']}": {} for p in json.loads(data)["papers"]}
     changed = tuple(sorted(k for k in rows if rows[k] != previous.get(k)))
     removed = tuple(sorted(previous.keys() - rows.keys()))
     versions = [k for k in changed if k in objects and rows[k]["revision"] != previous.get(k, {}).get("revision")]
     replace = {k for k in changed if rows[k]["refs_hash"] != previous.get(k, {}).get("refs_hash")}
+    replace.update(versions)
     files = {path: data for name in versions for path, data in objects[name].items()}
+    content, images = magazine(day, rows)
+    magazine_revision = sha256(content).hexdigest()
+    files.update(images)
+    files[f"magazines/{magazine_revision}/magazine.json"] = content
     uploaded = 0
     for key, data in files.items():
         mime = mimetypes.guess_type(key)[0] or "application/octet-stream"
@@ -185,7 +145,14 @@ def publish_to(day: Day, storage: Storage) -> PublishReport:
             generated_at=excluded.generated_at,links_hash=excluded.links_hash,revision=excluded.revision,updated_at=excluded.updated_at
     """,
             [date, encode(briefing), generation, current["revision"] if current else "", revision, links],
-        )
+        ),
+        (
+            """
+            INSERT INTO magazines(day, revision) VALUES (?, ?)
+            ON CONFLICT(day) DO UPDATE SET revision=excluded.revision
+            """,
+            [date, magazine_revision],
+        ),
     ]
     if removed:
         statements.append(
@@ -219,7 +186,7 @@ def publish_to(day: Day, storage: Storage) -> PublishReport:
                 [encode([rows[k] for k in changed])],
             )
         )
-    if replace or removed or not current or current["links_hash"] != links:
-        statements.extend(term_changes(day, replace.union(removed)))
+    if replace or removed or day.glossary.previous or not current or current["links_hash"] != links:
+        statements.extend(term_changes(day, rows, replace.union(removed)))
     storage.batch(statements)
     return PublishReport(date, revision, changed, removed, uploaded, True)

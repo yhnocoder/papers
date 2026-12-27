@@ -56,7 +56,7 @@ html.grab{cursor:grab}html.dragging,html.dragging *{cursor:grabbing!important;us
 .col{flex:1 1 0;min-width:0;overflow:hidden;position:relative}
 .col+.col::before{content:"";position:absolute}
 .cols .rule{flex:none;width:1px;background:var(--hair);margin:0 -15px}
-.col p{line-break:strict}
+.col p{line-break:strict;text-spacing-trim:space-all}
 .col>p{text-align:justify;text-indent:2em}
 .col>p.cont,.col>p.dot{text-indent:0}
 .col>p.cut{text-align-last:justify}
@@ -96,15 +96,14 @@ a.pref:hover{background-size:100% 1.5px,100% 100%}
 #plan.open{translate:0 0;transition:translate .28s cubic-bezier(.2,.7,.2,1)}
 #plan[hidden]{display:none}
 #plan .cast{position:absolute;inset:4px;box-shadow:0 1px 2px rgb(20 12 4 / .45),0 0 22px rgb(12 7 2 / .42),0 14px 30px rgb(12 7 2 / .4)}
-#plan .leaf{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--paper) var(--grain);background-size:418px 418px}
+#plan .leaf{position:absolute;inset:0;display:flex;flex-direction:column;padding-left:276px;background:var(--paper) var(--grain);background-size:418px 418px}
 #plan button{all:unset;box-sizing:border-box;cursor:pointer}
 #plan button:focus-visible{outline:1.5px solid var(--accent);outline-offset:4px;border-radius:2px}
 #plan header{flex:none;margin:0 67px;padding:32px 0 13px;display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--hair);font:500 12px/1 var(--sans);letter-spacing:.04em;color:var(--mute)}
-#plan nav{display:flex;align-items:baseline;gap:26px}
-#plan .dates button{display:flex;gap:7px;align-items:baseline}
-#plan .dates b{font:500 13.5px/1 var(--sans);font-variant-numeric:tabular-nums;color:var(--body)}
-#plan .dates .on b,#plan .dates button:hover b{color:var(--accent)}
-#plan .dates .new::after{content:"";width:5px;height:5px;border-radius:50%;background:var(--accent);align-self:center}
+#plan .jumps{display:flex;align-items:baseline;gap:26px}
+#plan .resume b{margin-right:6px;font:500 13.5px/1 var(--sans);font-variant-numeric:tabular-nums;color:var(--accent)}
+#plan .resume span{margin-left:16px;color:var(--accent)}
+#plan .resume:hover span{text-decoration:underline;text-underline-offset:.25em}
 #plan .jumps small{margin-left:5px;font-size:11px;letter-spacing:0;color:var(--faint)}
 #plan .jumps .on,#plan .jumps button:hover{color:var(--ink)}
 #plan .sc{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;outline:0;scrollbar-width:thin;scrollbar-color:rgb(120 100 70 / .28) transparent;margin-right:5px}
@@ -130,7 +129,7 @@ a.pref:hover{background-size:100% 1.5px,100% 100%}
 #plan .lead.n3 b{font-size:19px}
 #plan h3{margin:0 0 14px;padding:11px 0 0;border-top:2px solid var(--ink);display:flex;justify-content:space-between;align-items:baseline;font:300 34px/1.2 var(--serif);letter-spacing:-.02em;color:var(--ink)}
 #plan h3 i{font:500 12px/1 var(--sans);letter-spacing:.04em;color:var(--mute)}
-#plan .three{display:grid;grid-template-columns:repeat(3,1fr);gap:0 34px;padding-bottom:30px}
+#plan .notes{display:grid;grid-template-columns:1fr 1fr;gap:0 34px;padding-bottom:30px}
 #plan .two{display:grid;grid-template-columns:1fr 1fr;gap:0 44px;padding-bottom:30px}
 #plan .t{display:grid;grid-template-columns:116px 1fr;gap:14px;align-items:start;padding:15px 0 17px;border-top:1px solid var(--hair)}
 #plan .t.no{grid-template-columns:1fr}
@@ -148,22 +147,15 @@ a.pref:hover{background-size:100% 1.5px,100% 100%}
 #plan .pip{width:24px;height:31px;border-radius:2px;background:rgb(120 100 70 / .17);transition:background .12s}
 #plan .pip:hover{background:rgb(120 100 70 / .4)}
 #plan .pip.here{background:var(--accent)}
-#plan .in[hidden]{display:none}
-#plan .dates.all button:not(:last-child).on b{color:var(--body)}
-#plan .dates.all button:not(:last-child).on:hover b{color:var(--accent)}
-#plan .cal{padding-top:20px;padding-bottom:20px}
-#plan .yr{display:flex;align-items:baseline;gap:18px;margin-bottom:16px;font:500 12px/1 var(--sans);letter-spacing:.04em;color:var(--mute)}
-#plan .yr b{font:300 34px/1.2 var(--serif);letter-spacing:-.02em;color:var(--ink)}
-#plan .yr button:hover{color:var(--accent)}
-#plan .yr i{margin-left:auto;font-style:normal}
-#plan .months{display:grid;grid-template-columns:repeat(4,1fr);gap:26px 52px}
-#plan .mo h4{margin:0 0 7px;padding-top:9px;border-top:1px solid var(--hair);font:600 15px/1.3 var(--serif);color:var(--ink)}
+#plan .dates{position:absolute;top:5px;bottom:5px;left:5px;width:271px;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgb(120 100 70 / .28) transparent;padding:26px 19px;background:linear-gradient(90deg,rgb(97 66 27 / .02),rgb(97 66 27 / .065));border-right:1px solid var(--hair)}
+#plan .mo+.mo{margin-top:34px}
+#plan .mo h4{margin:0 0 9px;padding-bottom:12px;border-bottom:1px solid var(--hair);font:600 15px/1.2 var(--serif);color:var(--ink)}
 #plan .dd{display:grid;grid-template-columns:repeat(7,1fr);font:400 12.5px/1 var(--sans);font-variant-numeric:tabular-nums lining-nums;text-align:center}
 #plan .dd em{display:grid;place-items:center;height:20px;font:400 10.5px/1 var(--sans);color:var(--faint)}
 #plan .dd span,#plan .dd button{position:relative;display:grid;place-items:center;height:28px;border-radius:4px;color:rgb(120 100 70 / .32)}
 #plan .dd button{color:var(--ink)}
 #plan .dd button:hover{background:rgb(120 100 70 / .14)}
-#plan .dd .cur{box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent);font-weight:500}
+#plan .dd button.cur{box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent);font-weight:500}
 #plan .dd .new::after{content:"";position:absolute;bottom:2px;width:4px;height:4px;border-radius:50%;background:var(--accent)}
 #plan .peek{position:absolute;z-index:2;padding:14px;pointer-events:none;opacity:0;visibility:hidden;isolation:isolate;background:var(--paper) var(--grain);background-size:418px 418px;border-radius:5px;box-shadow:0 1px 1px rgb(20 12 4 / .35),0 5px 12px rgb(20 12 4 / .22),0 24px 50px -8px rgb(12 7 2 / .5);transition:opacity .1s ease-in,visibility 0s .1s}
 #plan .peek.show{opacity:1;visibility:visible;transition:opacity .14s ease-out}
@@ -293,3 +285,24 @@ html{background:#2a241d}
 .opn li{display:flex;align-items:baseline;gap:10px;padding:9px 0;border-top:1px solid var(--hair);font:400 14px/1 var(--serif);color:var(--body)}
 .opn li s{flex:1;text-decoration:none;height:3px;align-self:center;background:linear-gradient(var(--ink),var(--ink)) no-repeat 0 50%/var(--w) 1px}
 .opn li b{font:500 12px/1 var(--sans);color:var(--mute);font-variant-numeric:tabular-nums lining-nums}
+.shorts .cols{font-size:13.5px;line-height:1.65}
+.short-head{margin:20px 0 8px;padding-top:16px;border-top:1px solid var(--hair)}
+.short-head:first-child{margin-top:0;padding-top:0;border:0}
+.short-head h3{font:900 18px/1.4 var(--song);color:var(--ink);text-wrap:balance}
+.short-head .en{font:italic 400 13.5px/1.3 var(--serif);color:var(--mute);margin-top:5px;text-wrap:pretty}
+.short-head .by{display:flex;justify-content:space-between;gap:6px;margin-top:6px;font:400 10.5px/1.5 var(--sans);color:var(--mute)}
+.short-head .links{display:flex;gap:10px}
+.short-head a,.citation{color:var(--mute);border-bottom:1px solid var(--hair)}
+.short-head a:hover,.citation:hover{color:var(--accent);border-color:var(--accent)}
+.shorts .short-head+p{text-indent:0}
+#tip{max-width:calc(100vw - 24px);max-height:calc(100vh - 20px);overflow:auto}
+#tip .context{border-top:1px solid var(--hair);padding-top:7px}
+#tip .context::before{content:"本文";display:block;font:600 11px/1.5 var(--sans);color:var(--accent);margin-bottom:3px}
+.cover{margin:44px 26px 32px;min-height:0;display:flex;flex:1;flex-direction:column;font-family:var(--serif);mix-blend-mode:multiply}
+.cover h1{font:500 181px/.98 var(--serif);letter-spacing:-.048em;margin:0 0 0 -.025em;border-bottom:6px solid}
+.cover time{font:500 48px/1.25 var(--sans);font-variant-numeric:lining-nums tabular-nums;letter-spacing:.045em;margin:13px 0 36px}
+.cover svg{display:block;width:100%;min-height:0;flex:1}
+.contents>.kick{font:700 28px/1.3 var(--song);margin:82px 0 26px;letter-spacing:.1em}
+.contents .toc li{padding:24px 0;gap:20px;font:500 18px/1.55 var(--song);color:var(--ink)}
+.contents .toc small{font:italic 500 17px/1 var(--serif);width:85px;color:var(--accent)}
+.contents .toc i{font-size:14px}

@@ -15,6 +15,29 @@ static float fibre(float2 p, float2 size) {
                mix(grain(cell + float2(0, 1)), grain(cell + 1.0), w.x), w.y);
 }
 
+static float paperNoise(float2 p) {
+    return 278 * fibre(p, float2(113, 81)) + 212 * fibre(p, float2(53, 42))
+                    + 136 * fibre(p, float2(27, 17)) + 92 * fibre(p, float2(12, 10))
+                    + 73 * fibre(p, float2(6, 4)) + 49 * fibre(p, float2(5, 1.55))
+                    + 45 * grain(floor(p));
+}
+
+static half3 inkDensity(half age) {
+    return smoothstep(half3(0), half3(764, 624, 534), half3(age));
+}
+
+kernel void contentsInk(texture2d_array<half, access::write> mask [[texture(0)]], uint2 pixel [[thread_position_in_grid]]) {
+    float2 uv = (float2(pixel) + 0.5) / float2(mask.get_width(), mask.get_height());
+    float u = fract(2.0 * uv.x);
+    float noise = paperNoise(uv * float2(920, 610));
+    float delay = uv.x < 0.5 ? 64 + 820 * uv.y + 318 * u : 672 + 599 * uv.y + 467 * u;
+    half start = half(clamp(delay + 0.86 * noise, 0.0, 1780.0));
+    for (uint i = 0; i < mask.get_array_size(); ++i) {
+        half age = half(2560.0 * float(i) / float(mask.get_array_size() - 1)) - start;
+        mask.write(half4(inkDensity(age).g), pixel, i);
+    }
+}
+
 struct SpreadLayout {
     float4 bands;
     float widthRatio;
@@ -29,10 +52,7 @@ kernel void developMap(texture2d<half, access::write> clock [[texture(0)]],
     bool right = uv.x >= 0.5;
     float u = saturate(right ? 1 - (1 - uv.x) * layout.widthRatio : uv.x * layout.widthRatio);
     float2 p = float2(u, uv.y) * float2(460, 610) + (right ? float2(221, 104) : float2(12, 21));
-    float variation = 278 * fibre(p, float2(113, 81)) + 212 * fibre(p, float2(53, 42))
-                    + 136 * fibre(p, float2(27, 17)) + 92 * fibre(p, float2(12, 10))
-                    + 73 * fibre(p, float2(6, 4)) + 49 * fibre(p, float2(5, 1.55))
-                    + 45 * grain(floor(p));
+    float variation = paperNoise(p);
     float4 bands = layout.bands;
     float y = layout.top + layout.height * uv.y;
     float t;
@@ -65,7 +85,7 @@ kernel void develop(texture2d<half, access::read> clock [[texture(0)]],
         return;
     }
     half age = half(progress * 2560.0) - clock.read(pixel).r;
-    half3 density = smoothstep(half3(0), half3(764, 624, 534), half3(age));
+    half3 density = inkDensity(age);
     half gray = dot(ink, half3(.213, .715, .072));
     ink = mix(half3(gray), ink, smoothstep(half(180), half(750), age));
     page.write(half4(mix(paper.rgb, ink, density), 1.0h), pixel);

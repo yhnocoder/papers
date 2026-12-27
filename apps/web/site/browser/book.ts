@@ -1,34 +1,22 @@
+import { currentGlossary, saveOffline } from "./save-offline.ts";
+import type { BookPlan, Counts, Titled } from "../layout/spec.ts";
 import { esc } from "@papers/press/html";
 import { backdrop } from "./backdrop.ts";
 import { createFlip, ease, invEase, params } from "./flip.ts";
 import { sheetOutline, SPREAD_PX, stackSVG } from "./stack.ts";
 
-interface Titled {
-  id: string;
-  page: number;
-  title: string;
-  summary: string;
-  figure: string | null;
-}
-
-interface Data {
+interface Data extends BookPlan {
   date: string;
-  counts: { featured: number; interested: number; related: number; out: number };
-  pages: number;
-  stories: Titled[];
-  notes: Titled[];
-  interested: number | null;
-  related: number | null;
+  counts: Counts;
   dropped: string;
   backdrop: string;
-  last: number;
-  refs: Record<string, number>;
+  offline: string | null;
 }
 
 interface Entry {
   turn: number;
   time: number;
-  plan: boolean;
+  plan: string | null;
   dates: string[];
   counts: Record<string, Data["counts"]>;
 }
@@ -41,6 +29,12 @@ interface Term {
   term: string;
   en?: string | null;
   def: string;
+}
+
+interface Definition extends Term {
+  id: string;
+  revision: string;
+  context: string | null;
 }
 
 interface Air {
@@ -107,14 +101,34 @@ const PLAN_OUT_MS = 260;
 const PART_AHEAD = 140;
 const MOST_LEADS = 3;
 const LEADS_WHEN_MANY = 2;
-const RECENT_DATES = 7;
 const PEEK = { width: 680, height: 520, frame: 48, gap: 12, side: 16, edge: 14 };
 const PEEK_DELAY = 180;
 
 const data = JSON.parse(document.getElementById("book-data")!.textContent!) as Data;
+if (data.offline && "serviceWorker" in navigator && navigator.onLine) {
+  const { offline, date } = data;
+  addEventListener("load", () => {
+    saveOffline(offline, date).catch((error) => console.warn("无法缓存本期杂志", error));
+  });
+}
 const TERMS = JSON.parse(document.getElementById("terms")!.textContent!) as Record<string, Term>;
 const root = document.documentElement;
 const book = document.getElementById("book")!;
+if (data.offline && Object.keys(TERMS).length) {
+  currentGlossary(data.date).then((rows?: Definition[]) => {
+    if (!rows) return;
+    const contexts = new Map<string, string | null>();
+    for (const row of rows) {
+      TERMS[row.id] = row;
+      contexts.set(row.revision + "/" + row.id, row.context);
+    }
+    for (const link of book.querySelectorAll<HTMLElement>(".term[data-revision]")) {
+      const context = contexts.get(link.dataset.revision + "/" + link.dataset.g);
+      if (context === null) delete link.dataset.context;
+      else if (context !== undefined) link.dataset.context = context;
+    }
+  }).catch((error) => console.warn("无法更新本期词典", error));
+}
 const dots = document.getElementById("dots")!;
 const pages = [...book.querySelectorAll<HTMLElement>(".page")];
 const spreads = [...book.querySelectorAll<HTMLElement>(".spread")];
@@ -175,6 +189,7 @@ let prevAt = 0;
 let samples: number[] = [];
 let hudOn = false;
 let planOn = false;
+let readingDate = data.date;
 let frames = "翻一页后显示帧间隔";
 
 const leafPages = (j: number) => [pageNo(spreads[V[j]!]!.children[1]!), pageNo(spreads[V[j + 1]!]!.children[0]!)] as const;
@@ -314,9 +329,10 @@ function paint(): void {
 }
 
 const SECS = [
-  ["Briefing", 1],
+  [data.contents, 1],
   ["Featured", data.stories[0]?.page ?? null],
   ["Interested", data.interested],
+  ["Skim", data.skim],
   ["Related", data.related],
 ].flatMap(([name, page]) => (page === null ? [] : [{ name: name as string, at: spreadOf(page as number) }]));
 
@@ -505,7 +521,7 @@ function stamp(): void {
   endBox.innerHTML =
     '<p class="fin">本期完</p>' +
     (next
-      ? `<a href="/${next}#1" class="nx" data-issue="1"><small>下一期</small><b>${dateText(next)}</b><span>${c ? `Featured ${c.featured} · Interested ${c.interested} · Related ${c.related}` : ""}</span></a>`
+      ? `<a href="/${next}#1" class="nx" data-issue="1"><small>下一期</small><b>${dateText(next)}</b><span>${c ? [c.featured && `Featured ${c.featured}`, c.interested && `Interested ${c.interested}`, c.skim && `Skim ${c.skim}`, c.related && `Related ${c.related}`].filter(Boolean).join(" · ") : ""}</span></a>`
       : '<div class="nx none"><small>下一期</small><b>已是最新一期</b></div>') +
     (previous ? `<a href="/${previous}" class="pv" data-issue="-1">← 上一期 · ${dateText(previous)}</a>` : "");
   drawDates();
@@ -522,7 +538,7 @@ function switchIssue(k: number, fresh: boolean): void {
   hideTip();
   store(POSITION + data.date, String(tgt));
   try {
-    sessionStorage.setItem(ENTER, JSON.stringify({ turn: dir, time: clock(), plan: planOn, dates, counts } satisfies Entry));
+    sessionStorage.setItem(ENTER, JSON.stringify({ turn: dir, time: clock(), plan: planOn ? readingDate : null, dates, counts } satisfies Entry));
   } catch {}
   location.assign(`/${dates[k]}${fresh ? "#1" : ""}`);
 }
@@ -731,7 +747,14 @@ function showTip(t: HTMLElement): void {
   b.textContent = g.term;
   i.textContent = g.en ?? "";
   p.textContent = g.def;
-  tip.replaceChildren(b, i, p);
+  tip.replaceChildren(b);
+  if (i.textContent && i.textContent !== b.textContent) tip.append(i);
+  tip.append(p);
+  if (t.dataset.context) {
+    const context = el("p", "context");
+    context.textContent = t.dataset.context;
+    tip.append(context);
+  }
   tip.hidden = false;
   const r = t.getBoundingClientRect();
   const w = tip.offsetWidth;
@@ -739,7 +762,7 @@ function showTip(t: HTMLElement): void {
   const x = Math.max(12, Math.min(innerWidth - w - 12, r.left + r.width / 2 - w / 2));
   const below = r.bottom + 10 + h < innerHeight - 10;
   tip.style.left = `${x}px`;
-  tip.style.top = `${below ? r.bottom + 10 : r.top - 10 - h}px`;
+  tip.style.top = `${Math.max(10, below ? r.bottom + 10 : r.top - 10 - h)}px`;
   tip.dataset.side = below ? "below" : "above";
   void tip.offsetWidth;
   tip.classList.add("open");
@@ -765,7 +788,7 @@ book.addEventListener("click", (e) => {
     return;
   }
   const a = target.closest<HTMLElement>("a[data-ref]");
-  if (!a) return;
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   const ref = a.dataset.ref ?? "";
   const pg = data.refs[ref];
@@ -883,19 +906,20 @@ const plan = el("div", "");
 plan.id = "plan";
 plan.hidden = true;
 const leaf = el("div", "leaf");
-const dateRow = el("nav", "dates");
+const calendar = el("nav", "dates");
+calendar.setAttribute("aria-label", "刊期");
+const resume = el("button", "resume", `<b>${data.date.slice(5)}</b> 周${day(data.date).w} <span>打开本期 →</span>`);
+resume.onclick = () => setPlan(false);
 const jumps = el("nav", "jumps");
 const sheet = el("div", "sc");
 const papers = el("div", "in");
-const calendar = el("div", "in cal");
 const peek = el("div", "peek", '<div><img decoding="sync" alt=""></div>');
 {
   const header = el("header", "");
-  header.append(dateRow, jumps);
+  header.append(resume, jumps);
   sheet.tabIndex = -1;
-  calendar.hidden = true;
-  sheet.append(papers, calendar);
-  leaf.append(header, sheet);
+  sheet.append(papers);
+  leaf.append(calendar, header, sheet);
   leaf.style.clipPath = sheetOutline(PLAN.width, PLAN.height);
   plan.append(el("i", "cast"), leaf, peek);
   document.body.append(plan);
@@ -903,16 +927,12 @@ const peek = el("div", "peek", '<div><img decoding="sync" alt=""></div>');
 
 const spots: { at: number; b: HTMLElement | null }[] = [{ at: 0, b: null }];
 const parts: { sec: HTMLElement; b: HTMLElement }[] = [];
-const allDates = el("button", "", "<b>全部</b>");
-let calendarOn = false;
-let year = 0;
-let papersTop = 0;
 let planGone = 0;
 
 function markPart(): void {
   const y = sheet.scrollTop + PART_AHEAD;
   const end = sheet.scrollTop + sheet.clientHeight >= sheet.scrollHeight - 2;
-  const at = calendarOn ? -1 : Math.max(0, end ? parts.length - 1 : parts.findLastIndex((p) => p.sec.offsetTop <= y));
+  const at = Math.max(0, end ? parts.length - 1 : parts.findLastIndex((p) => p.sec.offsetTop <= y));
   parts.forEach((p, k) => p.b.classList.toggle("on", k === at));
 }
 
@@ -939,7 +959,6 @@ function part(name: string, n: number, titled: boolean, ...nodes: HTMLElement[])
   const b = el("button", "", `${name}<small>${n}</small>`);
   const first = !parts.length;
   b.onclick = () => {
-    showCalendar(false);
     sheet.scrollTo({ top: first ? 0 : sec.offsetTop, behavior: reduce.matches ? "auto" : "smooth" });
   };
   jumps.append(b);
@@ -954,7 +973,11 @@ if (data.stories.length) {
 }
 if (data.interested !== null) {
   spots.push({ at: spreadOf(data.interested), b: null });
-  part("Interested", data.notes.length, true, rows("three", data.notes.map((q) => entry("t", q))));
+  part("Interested", data.notes.length, true, rows("notes", data.notes.map((q) => entry("t", q))));
+}
+if (data.skim !== null) {
+  spots.push({ at: spreadOf(data.skim), b: null });
+  part("Skim", data.shorts.length, true, rows("notes", data.shorts.map((q) => entry("t", q))));
 }
 if (data.related !== null) {
   const pips: HTMLElement[] = [];
@@ -975,80 +998,39 @@ if (data.counts.out) {
 
 const isRead = (date: string) => date === data.date || stored(POSITION + date) !== null;
 
-function pick(date: string): void {
-  showCalendar(false);
-  if (date !== data.date) switchIssue(dates.indexOf(date), false);
+function revealDate(): void {
+  const current = calendar.querySelector<HTMLElement>(".cur");
+  if (current) calendar.scrollTop = Math.max(0, current.offsetTop - calendar.clientHeight / 2);
 }
 
-function drawCalendar(): void {
-  const here = new Set(dates.filter((date) => day(date).y === year));
-  const years = [...new Set(dates.map((date) => day(date).y))];
-  const at = years.indexOf(year);
-  const turn = (to: number | undefined, text: string) => {
-    if (to === undefined) return [];
-    const b = el("button", "", text);
-    b.onclick = () => {
-      year = to;
-      drawCalendar();
-    };
-    return [b];
-  };
-  const top = el("div", "yr");
-  top.append(...turn(years[at - 1], `← ${years[at - 1]}`), el("b", "", String(year)), ...turn(years[at + 1], `${years[at + 1]} →`), el("i", "", `${here.size} 期`));
-  const months = el("div", "months");
-  for (let m = 1; m <= 12; m++) {
+function drawDates(): void {
+  const available = new Set(dates);
+  const months = new Set(dates.toReversed().map((date) => date.slice(0, 7)));
+  const sections = [];
+  for (const month of months) {
+    const { y, m } = day(month + "-01");
     const days = el("div", "dd", [...WEEK_FROM_MONDAY].map((name) => `<em>${name}</em>`).join(""));
-    const blanks = (new Date(Date.UTC(year, m - 1, 1)).getUTCDay() + 6) % 7;
+    const blanks = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
     for (let k = 0; k < blanks; k++) days.append(el("span", ""));
-    const length = new Date(Date.UTC(year, m, 0)).getUTCDate();
+    const length = new Date(Date.UTC(y, m, 0)).getUTCDate();
     for (let d = 1; d <= length; d++) {
-      const date = `${year}-${two(m)}-${two(d)}`;
-      if (!here.has(date)) {
+      const date = `${month}-${two(d)}`;
+      if (!available.has(date)) {
         days.append(el("span", "", String(d)));
         continue;
       }
-      const b = el("button", `${date === data.date ? "cur" : ""}${isRead(date) ? "" : " new"}`, String(d));
-      b.onclick = () => pick(date);
+      const b = el("button", date === data.date ? "cur" : isRead(date) ? "" : "new", String(d));
+      b.setAttribute("aria-label", date);
+      if (date === data.date) b.setAttribute("aria-current", "date");
+      b.onclick = () => { if (date !== data.date) switchIssue(dates.indexOf(date), false); };
       days.append(b);
     }
-    const box = el("div", "mo", `<h4>${m} 月</h4>`);
+    const box = el("div", "mo", `<h4>${y} 年 ${m} 月</h4>`);
     box.append(days);
-    months.append(box);
+    sections.push(box);
   }
-  calendar.replaceChildren(top, months);
-}
-
-function showCalendar(on: boolean): void {
-  if (on === calendarOn) return;
-  calendarOn = on;
-  allDates.classList.toggle("on", on);
-  dateRow.classList.toggle("all", on);
-  if (on) {
-    papersTop = sheet.scrollTop;
-    year = day(data.date).y;
-    drawCalendar();
-  }
-  calendar.hidden = !on;
-  papers.hidden = on;
-  sheet.scrollTop = on ? 0 : papersTop;
-  markPart();
-  if (planOn) fadeIn(on ? calendar : papers, 200);
-}
-allDates.onclick = () => showCalendar(!calendarOn);
-
-function drawDates(): void {
-  const recent = dates.slice(-RECENT_DATES);
-  const shown = recent.includes(data.date) ? recent : [...recent, data.date];
-  dateRow.replaceChildren(
-    ...shown.map((date) => {
-      const { m, d, w } = day(date);
-      const b = el("button", `${date === data.date ? "on" : ""}${isRead(date) ? "" : " new"}`, `<b>${two(m)}-${two(d)}</b>周${w}`);
-      b.onclick = () => pick(date);
-      return b;
-    }),
-    allDates,
-  );
-  if (calendarOn) drawCalendar();
+  calendar.replaceChildren(...sections);
+  if (planOn) revealDate();
 }
 
 function fadeIn(box: HTMLElement, duration: number): void {
@@ -1119,24 +1101,25 @@ function setPlan(on: boolean): void {
     const cur = spots.findLast((q) => q.at <= V[tgt]!);
     for (const q of spots) q.b?.classList.toggle("here", q === cur);
     plan.hidden = false;
-    void plan.offsetWidth;
+    revealDate();
     markPart();
     sheet.focus({ preventScroll: true });
-  } else
-    planGone = window.setTimeout(
-      () => {
-        showCalendar(false);
-        plan.hidden = true;
-      },
-      reduce.matches ? 0 : PLAN_OUT_MS,
-    );
+  } else {
+    readingDate = data.date;
+    planGone = window.setTimeout(() => { plan.hidden = true; }, reduce.matches ? 0 : PLAN_OUT_MS);
+  }
   plan.classList.toggle("open", on);
 }
 
 const pb = el("button", "grid", "<i></i>");
 pb.title = "版面总览 (G)";
 pb.setAttribute("aria-label", "版面总览");
-pb.onclick = () => setPlan(!planOn);
+function togglePlan(): void {
+  const origin = dates.indexOf(readingDate);
+  setPlan(!planOn);
+  if (!planOn && origin >= 0 && origin !== issue) switchIssue(origin, false);
+}
+pb.onclick = togglePlan;
 dots.append(pb);
 const fullscreen = () => void (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen()).catch(() => {});
 if (document.fullscreenEnabled) {
@@ -1168,9 +1151,7 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Escape" && tipFor) hideTip();
-  else if (e.key === "Escape" && calendarOn) showCalendar(false);
-  else if (e.key === "Escape" && planOn) setPlan(false);
-  else if (e.key === "g" || e.key === "G") setPlan(!planOn);
+  else if ((e.key === "Escape" && planOn) || e.key === "g" || e.key === "G") togglePlan();
   else if (e.key === "[") switchIssue(issue - 1, false);
   else if (e.key === "]") switchIssue(issue + 1, false);
   else if (e.key === "F" && e.shiftKey && document.fullscreenEnabled) fullscreen();
@@ -1230,9 +1211,18 @@ fetch("/api/dates")
   })
   .catch(() => {});
 
-const fromHash = parseInt(location.hash.slice(1));
-const remembered = stored(POSITION + data.date);
-const start = Number.isFinite(fromHash) ? fromHash - 1 : remembered !== null ? Number(remembered) : 0;
+function linkedSpread(): number | null {
+  const ref = location.hash.slice(1);
+  const page = data.refs[ref];
+  if (page && page > 0) return spreadOf(page);
+  return /^[1-9]\d*$/.test(ref) ? Math.min(N, Number(ref)) - 1 : null;
+}
+
+addEventListener("hashchange", () => {
+  const spread = linkedSpread();
+  if (spread !== null) leap(spread);
+});
+const start = linkedSpread() ?? Number(stored(POSITION + data.date));
 let entered: Entry | null = null;
 try {
   entered = JSON.parse(sessionStorage.getItem(ENTER) ?? "null") as Entry | null;
@@ -1243,6 +1233,7 @@ issueOf(entered?.dates ?? []);
 jump(Math.max(0, Math.min(N - 1, start || 0)));
 if (entered) root.style.setProperty("--turn", String(entered.turn));
 if (entered?.plan) {
+  readingDate = entered.plan;
   plan.style.transition = "none";
   setPlan(true);
   void plan.offsetWidth;

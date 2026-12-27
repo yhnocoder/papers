@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { readEdition } from "@papers/press";
 import { measure, readDocument } from "@papers/press/driver";
 import { ENTRY } from "@papers/press/engine";
-import { buildPages, type Built } from "../build.ts";
+import { buildMagazine, buildPages, type Built } from "../build.ts";
 import { noteText } from "./notes.ts";
 
 const FIXTURE = new URL("../../../../packages/press/test/fixtures/edition-2026-12-10.json", import.meta.url);
@@ -232,4 +232,34 @@ test("building the same edition twice gives the same page", async () => {
   const first = await book();
   assert.equal(again.html, first.html);
   assert.deepEqual(again.extra, first.extra);
+});
+
+test("the 1211 magazine opens each guide at its article and preserves its figures and local definitions", async () => {
+  const raw = JSON.parse(readFileSync(new URL("../../test/fixtures/magazine-2026-12-11.json", import.meta.url), "utf8"));
+  const built = await buildMagazine(raw);
+  const shown = await readDocument(built.html, () => {
+    const pages = [...document.querySelectorAll(".page")];
+    const plan = JSON.parse(document.getElementById("book-data")!.textContent!);
+    const byline = (page: number) => [...pages[page - 1]!.querySelectorAll(".by .links a")].map((node) => node.textContent);
+    return {
+      sections: [...document.querySelectorAll(".opn h1")].map((node) => node.textContent),
+      brokenLinks: [...document.querySelectorAll<HTMLAnchorElement>("a[data-ref]")].filter((a) => a.hash !== "#" + a.dataset.ref).map((a) => a.textContent),
+      linked: [...document.querySelectorAll<HTMLAnchorElement>("a.pref")].map(({ dataset: { ref } }) => byline(plan.refs[ref!]).includes(ref!)),
+      caption: document.querySelector("figcaption")?.textContent,
+      figure: document.querySelector("figure img")?.getAttribute("src"),
+      context: document.querySelector<HTMLElement>(".term[data-context]")?.dataset.context,
+      revision: document.querySelector<HTMLElement>(".term[data-context]")?.dataset.revision,
+      shortTitles: document.querySelectorAll(".short-head").length,
+      related: document.querySelector(".rel p")?.textContent,
+    };
+  });
+  assert.deepEqual(shown.sections, ["Interested", "Skim", "Related"]);
+  assert.deepEqual(shown.brokenLinks, []);
+  assert.deepEqual(shown.linked, [true, true, true]);
+  assert.match(shown.caption!, /^图 8A 最先回来/);
+  assert.equal(shown.figure, "/" + Object.keys(raw.papers[0].figures)[0]);
+  assert.ok(shown.context);
+  assert.equal(shown.revision, raw.papers[0].revision);
+  assert.equal(shown.shortTitles, 2);
+  assert.equal(shown.related, raw.papers.at(-1).summary);
 });

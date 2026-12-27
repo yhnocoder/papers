@@ -1,6 +1,5 @@
 import AppKit
 
-@MainActor
 struct IssueCover {
     let date: String
 
@@ -9,7 +8,11 @@ struct IssueCover {
                 blue: CGFloat(rgb & 255)/255, alpha: 1)
     }
 
-    func draw(in rect: CGRect, reading: Bool, context ctx: CGContext) {
+    @MainActor func draw(in rect: CGRect, reading: Bool, context ctx: CGContext) {
+        draw(in: rect, reading: reading, context: ctx, font: Stationery.serif("Medium", size: 27.5, fallback: "Baskerville"))
+    }
+
+    func draw(in rect: CGRect, reading: Bool, context ctx: CGContext, font: NSFont, fullPage: Bool = false) {
         let seed = Int(date.filter(\.isNumber)) ?? 0
         let palette = [(0xe7c8ab, 0x4d382e, 0xb5331c), (0xd5dacc, 0x254e49, 0xc94725),
                        (0xcddbe0, 0x213e55, 0xcb5630), (0xe2d7ac, 0x4a492a, 0xad3e22),
@@ -21,22 +24,24 @@ struct IssueCover {
         defer { ctx.restoreGState() }
         ctx.translateBy(x: rect.minX, y: rect.minY)
         ctx.scaleBy(x: rect.width / 100, y: rect.height / 136)
-        let page = CGRect(x: 0, y: 0, width: 100, height: 134)
-        let edge = CGPath(roundedRect: page, cornerWidth: 1.8, cornerHeight: 1.8, transform: nil)
         ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -4), blur: 7, color: CGColor(gray: 0, alpha: 0.32))
-        ctx.setFillColor(color(0xae9f88).cgColor)
-        ctx.translateBy(x: 0, y: 2)
-        ctx.addPath(edge)
-        ctx.fillPath()
-        ctx.restoreGState()
-        ctx.saveGState()
-        ctx.addPath(edge)
-        ctx.clip()
-        Stationery.fill(page, in: ctx)
+        if !fullPage {
+            let page = CGRect(x: 0, y: 0, width: 100, height: 134)
+            let edge = CGPath(roundedRect: page, cornerWidth: 1.8, cornerHeight: 1.8, transform: nil)
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: -4), blur: 7, color: CGColor(gray: 0, alpha: 0.32))
+            ctx.setFillColor(color(0xae9f88).cgColor)
+            ctx.translateBy(x: 0, y: 2)
+            ctx.addPath(edge)
+            ctx.fillPath()
+            ctx.restoreGState()
+            ctx.addPath(edge)
+            ctx.clip()
+            Stationery.fill(page, in: ctx)
+        }
         ctx.setShouldSmoothFonts(false)
         let masthead = NSAttributedString(string: "Papers", attributes: [
-            .font: Stationery.serif("Medium", size: 27.5, fallback: "Baskerville"),
+            .font: font,
             .foregroundColor: ink, .kern: -1.3
         ])
         masthead.draw(at: CGPoint(x: 10, y: 9))
@@ -60,13 +65,15 @@ struct IssueCover {
         ctx.setFillColor(color(spot).cgColor)
         ctx.setLineWidth(1.25)
         let phase = CGFloat((seed / 5) % 13) * 0.18
-        patternArt(pattern, phase: phase, context: ctx)
+        Self.patternArt(pattern, phase: phase, context: ctx)
         ctx.restoreGState()
-        let shade = color(0x48300f)
-        let spine = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-                               colors: [0.32, 0.06, 0.15, 0.0].map { shade.withAlphaComponent($0).cgColor } as CFArray,
-                               locations: [0, 0.38, 0.6, 1])!
-        ctx.drawLinearGradient(spine, start: .zero, end: CGPoint(x: 8, y: 0), options: [])
+        if !fullPage {
+            let shade = color(0x48300f)
+            let spine = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                                   colors: [0.32, 0.06, 0.15, 0.0].map { shade.withAlphaComponent($0).cgColor } as CFArray,
+                                   locations: [0, 0.38, 0.6, 1])!
+            ctx.drawLinearGradient(spine, start: .zero, end: CGPoint(x: 8, y: 0), options: [])
+        }
         ctx.restoreGState()
         if reading {
             ctx.setFillColor(NSColor.paperAccent.cgColor)
@@ -77,7 +84,7 @@ struct IssueCover {
         }
     }
 
-    private func patternArt(_ pattern: Int, phase: CGFloat, context ctx: CGContext) {
+    static func patternArt(_ pattern: Int, phase: CGFloat, context ctx: CGContext) {
         func circle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) {
             ctx.fillEllipse(in: CGRect(x: x-r, y: y-r, width: r*2, height: r*2))
         }

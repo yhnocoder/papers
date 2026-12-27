@@ -17,6 +17,8 @@ const originalFetch = globalThis.fetch;
 
 before(async () => {
   platform = await getPlatformProxy<Env>({ configPath: join(import.meta.dirname, "../wrangler.jsonc"), persist: false });
+  const library = await readFile(join(import.meta.dirname, "../../../packages/axv2/src/axv2/publishing/migrations/0001_magazines.sql"), "utf8");
+  await platform.env.LIBRARY.prepare(library).run();
   const migration = await readFile(join(import.meta.dirname, "../migrations/0001_feedback.sql"), "utf8");
   for (const statement of migration.split(";").map((each) => each.replace(/\s+/g, " ").trim()).filter(Boolean)) {
     await platform.env.FEEDBACK.prepare(statement).run();
@@ -39,10 +41,11 @@ after(async () => {
 
 beforeEach(async () => {
   await platform.env.FEEDBACK.prepare("DELETE FROM feedback").run();
+  await platform.env.LIBRARY.prepare("DELETE FROM magazines").run();
 });
 
 afterEach(async () => {
-  for (const bucket of [platform.env.POOL, platform.env.TRANSLATIONS]) {
+  for (const bucket of [platform.env.POOL, platform.env.TRANSLATIONS, platform.env.ARCHIVE]) {
     const listed = await bucket.list();
     await bucket.delete(listed.objects.map((each) => each.key));
   }
@@ -222,4 +225,25 @@ test("a paper waits for a decision only while its last move, by the time of the 
 
   const waiting = (await (await ask("/api/feedback/undecided")).json()) as { feedback: { paper: string }[] };
   assert.deepEqual(waiting.feedback.map((each) => each.paper), ["2612.16829", "2612.17319"]);
+});
+
+test("the Mac can download the current magazine while Web serves its last complete build", async () => {
+  const { ARCHIVE, LIBRARY } = platform.env;
+  const day = "2026-12-11";
+  const revision = "c".repeat(64);
+  const image = "a".repeat(64);
+  const page = "b".repeat(64);
+  const counts = { interested: 31, skim: 35, related: 52 };
+  await LIBRARY.prepare("INSERT INTO magazines(day,revision,web_revision,web_counts) VALUES(?,?,?,?)")
+    .bind(day, revision, page, JSON.stringify(counts)).run();
+  await ARCHIVE.put(`magazines/${revision}/magazine.json`, JSON.stringify({ date: day }));
+  await ARCHIVE.put(`figures/${image}.png`, image);
+  await ARCHIVE.put(`web/${page}/index.html`, "published");
+  assert.deepEqual(await (await ask("/api/magazines")).json(), { issues: [{ date: day, revision }] });
+  assert.deepEqual(await (await ask(`/magazines/${revision}/magazine.json`)).json(), { date: day });
+  assert.equal(await (await ask(`/figures/${image}.png`)).text(), image);
+  assert.equal((await ask("/")).headers.get("Location"), `${site}/${day}`);
+  assert.equal(await (await ask(`/${day}`)).text(), "published");
+  assert.deepEqual(await (await ask("/api/dates")).json(), { dates: [day], counts: { [day]: counts } });
+  assert.equal((await ask(`/papers/2612.17319v1/${revision}.json`)).status, 404);
 });

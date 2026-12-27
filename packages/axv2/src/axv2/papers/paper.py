@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from .fetch import fetch, valid
-from .network import cache_root
+from .network import papers_dir
 from .text import SOURCES, ConversionError, Source, Text, convert
 
 ID = r"[0-9]{2}(?:0[1-9]|1[0-2])\.[0-9]{4,5}"
@@ -25,7 +25,7 @@ class Paper(BaseModel):
 
     @property
     def folder(self) -> Path:
-        return cache_root() / self.name
+        return papers_dir() / self.name
 
     def path(self, source: Source) -> Path:
         if source not in SOURCES:

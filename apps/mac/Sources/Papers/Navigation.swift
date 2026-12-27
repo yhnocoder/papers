@@ -110,7 +110,6 @@ struct Navigation {
     var previousDate: String?
     var hovered: Destination?
     var showingContents = false
-    var browsingEditions = false
     var trailingSpace: CGFloat = 0
     var selecting = false
 
@@ -153,7 +152,7 @@ struct Navigation {
     }
 
     func controls(in ctx: CGContext? = nil) -> [(CGRect, Destination)] {
-        if browsingEditions {
+        if showingContents {
             let title = "回到 \(issue.date.suffix(5))  ·  第 \(issue.rangeLabel(page)) 页    ⎋"
             let ink = NSColor(srgbRed: 244/255, green: 240/255, blue: 230/255,
                               alpha: hovered == .contents ? 1 : 0.82)
@@ -166,11 +165,11 @@ struct Navigation {
             return [(box.insetBy(dx: -9, dy: -5), .contents)]
         }
         let count = "\(issue.rangeLabel(page)) / \(issue.pages)"
-        if selecting && !showingContents { return pageControls(count, in: ctx) }
+        if selecting { return pageControls(count, in: ctx) }
         let sections = issue.sections.sorted { $0.value < $1.value }
-        let active = sections.last { $0.value <= page + 1 }?.key
+        let active = sections.last { $0.value <= page + 1 }?.value ?? 1
         var labels: [(String, Destination)] = [("", .contents), ("", .fullscreen)]
-        labels += sections.map { ($0.key, .page($0.value)) }
+        labels += sections.map { ($0.key == "目录" ? "Home" : $0.key, .page($0.value)) }
         if !issue.dropped.isEmpty { labels.append(("Dropped ↗", .dropped)) }
         labels.append((count, .jump))
         let width = 29 + labels.dropFirst(2).dropLast().reduce(CGFloat.zero) { $0 + CGFloat($1.0.count) * 6.65 }
@@ -204,7 +203,7 @@ struct Navigation {
             hits.append((CGRect(x: x - padding, y: y - 12, width: w + 2 * padding, height: 24), destination))
             guard let ctx else { continue }
             let highlight = hovered == destination
-            let selected = label == active || destination == .back || (destination == .contents && showingContents)
+            let selected = destination == .page(active) || destination == .back
             let alpha: CGFloat = highlight ? 1 : selected ? 0.95 : label.isEmpty ? 0.65 : 0.50
             let ink = NSColor(srgbRed: 244/255, green: 240/255, blue: 230/255, alpha: alpha)
             ctx.setFillColor(ink.cgColor)

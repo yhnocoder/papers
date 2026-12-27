@@ -1,9 +1,11 @@
 import re
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .network import cache_root, download
+from ..config import cache_dir
+from .network import download, papers_dir
 
 IMAGE = re.compile(
     r"https://arxiv\.org/html/(?P<paper>[0-9]{4}\.[0-9]{4,5}v[1-9][0-9]*)/"
@@ -37,18 +39,22 @@ def valid_image(path: Path, data: bytes) -> bool:
             return data.startswith(b"\xff\xd8") and b"\xff\xd9" in data[-32:]
 
 
-def preview(path: Path) -> Path:
+def render_svg(data: bytes) -> bytes:
     import resvg_py
 
+    return bytes(resvg_py.svg_to_bytes(svg_string=data.decode("utf-8"), background="#ffffff", dpi=96, width=1800))
+
+
+def preview(path: Path) -> Path:
     if not path.is_file():
         raise FileNotFoundError(path)
     if path.suffix.lower() != ".svg":
         return path
-    png = path.with_name(path.name + ".png")
-    if not png.is_symlink() and png.is_file() and png.stat().st_mtime_ns >= path.stat().st_mtime_ns:
+    data = path.read_bytes()
+    png = cache_dir() / "figures" / f"{sha256(data).hexdigest()}.png"
+    if png.is_file() and valid_image(png, png.read_bytes()):
         return png
-    data = resvg_py.svg_to_bytes(svg_string=path.read_text(encoding="utf-8"), background="#ffffff", dpi=96, width=1800)
-    write(png, bytes(data))
+    write(png, render_svg(data))
     return png
 
 
@@ -66,7 +72,7 @@ class Figure:
             match = IMAGE.fullmatch(url)
             if not match:
                 raise ValueError(f"Unsupported arXiv image: {url}")
-            paths.append(image_path(cache_root() / match["paper"], match["file"]))
+            paths.append(image_path(papers_dir() / match["paper"], match["file"]))
         return paths
 
     def fetch(self) -> list[Path]:
@@ -83,14 +89,14 @@ class Figure:
     def prepare(self, *, render: bool, output: Path | None = None) -> list[dict[str, str]]:
         files = []
         for path in self.fetch():
-            relative = Path(*path.relative_to(cache_root()).parts[1:])
+            relative = Path(*path.relative_to(papers_dir()).parts[1:])
             view = preview(path) if render else path
             if output:
                 target = image_path(output, str(relative.relative_to("figures")))
                 write(target, path.read_bytes())
                 if view != path:
-                    write(target.with_name(view.name), view.read_bytes())
-                view = target.with_name(view.name)
+                    write(target.with_name(target.name + ".png"), view.read_bytes())
+                view = target.with_name(target.name + ".png")
             files.append({"src": relative.as_posix(), "path": str(view)})
         return files
 

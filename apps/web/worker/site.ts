@@ -1,6 +1,7 @@
 import { cameThroughAccess } from "./access.ts";
 import { issues, publishedDates } from "./dates.ts";
 import { ofDate, record, undecided } from "./feedback.ts";
+import { library } from "../library.ts";
 import { notFound, revalidated, stored, unchanging } from "./stored.ts";
 
 const published = /^\/(\d{4}-\d{2}-\d{2}(?:\/[\w-][\w.-]*)*)\/?$/;
@@ -18,6 +19,12 @@ async function answer(request: Request, env: Env): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed\n", { status: 405, headers: { Allow: "GET, HEAD" } });
   }
+  const issue = await library(
+    url,
+    async <T>(sql: string, ...params: string[]) => (await env.LIBRARY.prepare(sql).bind(...params).all<T>()).results,
+    (key, immutable) => stored(request, env.ARCHIVE, key, immutable ? unchanging : revalidated),
+  );
+  if (issue) return issue;
   if (path === "/") {
     const latest = (await publishedDates(env.POOL)).at(-1);
     return latest ? Response.redirect(new URL(`/${latest}`, url).href, 302) : notFound();

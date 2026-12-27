@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import Field
 
 from ..papers import Paper
-from .models import Model, Note, PaperTerm, Reference, Snapshot, Term, TermId
+from .models import MARK, Definition, Model, Note, PaperTerm, Reference, Snapshot, Term, TermId
 from .search import GlossaryIndex
 
 type Decisions = dict[str, dict[TermId, Reference | None]]
@@ -14,6 +14,7 @@ type Relations = tuple[tuple[TermId, TermId], ...]
 
 
 class GlossaryResult(Model):
+    updates: dict[TermId, Definition] = Field(default_factory=dict)
     new_terms: tuple[Term, ...]
     relations: Relations
     paper_terms: tuple[PaperTerm, ...]
@@ -30,7 +31,38 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict:
     return result
 
 
+def rebind(note: Note, snapshot: Snapshot) -> tuple[Note, dict[str, str | None]]:
+    if not snapshot.reserved:
+        return note, {}
+    terms = note.mentions(note.body)
+    moves = {
+        key: snapshot.reserved[key].redirect_to
+        for key, ref in terms.items()
+        if key in snapshot.reserved and ref.candidate is None
+    }
+    if not moves:
+        return note, {}
+    for key, target in moves.items():
+        ref = terms.pop(key)
+        if target is not None:
+            current = terms.get(target)
+            if current and current.context and ref.context and current.context != ref.context:
+                raise ValueError(f"{note.paper.name}: conflicting contexts after merging {key} into {target}")
+            if current is None or (not current.context and ref.context):
+                terms[target] = ref
+
+    def replace(match):
+        key, label = match.groups()
+        if key not in moves:
+            return match[0]
+        text = label or snapshot.reserved[key].name
+        return f"[[{moves[key]}|{text}]]" if moves[key] else text
+
+    return note.model_copy(update={"body": MARK.sub(replace, note.body), "terms": terms}), moves
+
+
 class Review(Model):
+    updates: dict[TermId, Definition] = Field(default_factory=dict)
     new_terms: tuple[Term, ...] = ()
     decisions: Decisions = Field(default_factory=dict)
     relations: Relations = ()
@@ -59,7 +91,8 @@ class Review(Model):
             raise ValueError(f"Unknown papers in decisions: {sorted(extra)}")
 
         bodies, refs, mappings = {}, [], {}
-        for note in notes:
+        for original in notes:
+            note, moved = rebind(original, snapshot)
             name = note.paper.name
             if name in bodies:
                 raise ValueError(f"Duplicate paper: {name}")
@@ -76,17 +109,23 @@ class Review(Model):
             body, contexts = note.resolve(note.body, changes, known)
             bodies[name] = body
             refs.extend(PaperTerm(paper=note.paper, term_id=key, context=c) for key, c in contexts.items())
-            mappings[name] = {key: ref.id if ref else None for key, ref in changes.items()}
+            mappings[name] = moved | {key: ref.id if ref else None for key, ref in changes.items()}
 
         if unused := {t.id for t in self.new_terms} - {r.term_id for r in refs}:
             raise ValueError(f"Unreferenced new terms: {sorted(unused)}")
+        allowed = existing.intersection(r.term_id for r in refs) - set(snapshot.locked)
+        if forbidden := self.updates.keys() - allowed:
+            raise ValueError(f"Cannot revise locked, new or unreferenced terms: {sorted(forbidden)}")
         edges = set()
         for a, b in self.relations:
             if a == b or a not in known or b not in known:
                 raise ValueError(f"Invalid term relation: {a}, {b}")
+            if a in snapshot.locked or b in snapshot.locked:
+                raise ValueError(f"Cannot edit relations of a locked term: {a}, {b}")
             if b not in known[a].related_to:
                 edges.add((min(a, b), max(a, b)))
         return GlossaryResult(
+            updates=self.updates,
             new_terms=self.new_terms,
             relations=tuple(sorted(edges)),
             paper_terms=tuple(refs),
@@ -98,12 +137,14 @@ class Review(Model):
 def prepare(notes: Iterable[Note], snapshot: Snapshot) -> dict[str, str]:
     index = GlossaryIndex(snapshot.terms)
     papers, candidates, contexts = {}, [], {}
-    for note in notes:
+    for original in notes:
+        note, _ = rebind(original, snapshot)
         name = note.paper.name
         if name in papers:
             raise ValueError(f"Duplicate paper: {name}")
-        papers[name] = {"paper": name, "title": note.title, "summary": note.summary}
-        for key, mention in sorted(note.mentions(note.body).items()):
+        mentions = note.mentions(note.body)
+        papers[name] = {"paper": name, "title": note.title, "summary": note.summary, "terms": sorted(mentions)}
+        for key, mention in sorted(mentions.items()):
             if candidate := mention.candidate:
                 matches = dict.fromkeys(
                     match.term.id
@@ -121,7 +162,7 @@ def prepare(notes: Iterable[Note], snapshot: Snapshot) -> dict[str, str]:
             if mention.context:
                 contexts.setdefault(key, {"papers": {}})["papers"][name] = mention.context
 
-    if not candidates and not contexts:
+    if not candidates and not contexts and not any(set(p["terms"]) - set(snapshot.locked) for p in papers.values()):
         return {}
     return {
         "glossary.json": snapshot.model_dump_json(),
@@ -149,6 +190,8 @@ def check(folder: Path, files: dict[str, str] | None = None) -> Review:
         row = json.loads(line)
         name = row["paper"]
         identifier, version = name.split("v")
+        for key in row["terms"]:
+            terms.setdefault(name, {}).setdefault(key, {})
         notes.append(
             Note(
                 paper=Paper(id=identifier, version=int(version)), title=row["title"], body="", terms=terms.get(name, {})

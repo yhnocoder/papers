@@ -38,6 +38,41 @@ final class ReaderWindow: NSWindow {
         contentView?.needsLayout = true
     }
 
+    func showBook() {
+        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        animationBehavior = .none
+        alphaValue = animate ? 0 : 1
+        displayIfNeeded()
+        makeKeyAndOrderFront(nil)
+        makeFirstResponder(contentView)
+        guard animate else { return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.38
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            animator().alphaValue = 1
+        }
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        let contextClick = event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+        if contextClick, let reader = contentView as? Reader, reader.showPassageMenu(for: event) {
+            return
+        }
+        if event.type == .leftMouseDown, event.clickCount == 2, !isImmersive,
+           !styleMask.contains(.fullScreen), attachedSheet == nil, let reader = contentView as? Reader {
+            let point = reader.convert(event.locationInWindow, from: nil)
+            let controls: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+            let overControl = controls.compactMap { standardWindowButton($0) }.contains {
+                !$0.isHiddenOrHasHiddenAncestor && reader.convert($0.bounds, from: $0).insetBy(dx: -4, dy: -4).contains(point)
+            }
+            if point.y >= 0, point.y < reader.geometry.origin.y, !overControl {
+                zoom(nil)
+                return
+            }
+        }
+        super.sendEvent(event)
+    }
+
     func configureTitlebar() {
         titleVisibility = .hidden
         titlebarAppearsTransparent = true

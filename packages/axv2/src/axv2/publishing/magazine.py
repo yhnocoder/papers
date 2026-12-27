@@ -1,0 +1,149 @@
+import json
+import struct
+from datetime import UTC
+from hashlib import sha256
+from pathlib import Path
+
+from ..day import Day, save_file
+from ..notes import IMAGE, LINK, Note
+from ..papers.figures import render_svg
+from ..related import RelatedPaper
+from .storage import Row
+
+SCHEMA_VERSION = 1
+
+
+def encode(value: object) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def digest(value: object) -> str:
+    return sha256(encode(value).encode()).hexdigest()
+
+
+def documents(day: Day) -> tuple[dict[str, Row], dict[str, dict[str, bytes]]]:
+    rows = {}
+    objects = {}
+    for note in day.notes:
+        name = note.paper.name
+        files = {}
+        images = {}
+        for src, data in day.figures.get(name, {}).items():
+            key = f"figures/{sha256(data).hexdigest()}{Path(src).suffix.lower()}"
+            images[f"figures/{src}"] = key
+            files[key] = data
+        document = note.model_dump(mode="json", include={"paper", "title", "original_title", "body"})
+        document["figures"] = images
+        version = digest(document)
+        files[f"papers/{name}/{version}.json"] = encode(dict(document, annotations=[])).encode()
+        objects[name] = files
+        rows[name] = {
+            "paper": name,
+            "tier": note.kind,
+            "title": note.title,
+            "original_title": note.original_title,
+            "summary": None,
+            "revision": version,
+            "refs_hash": digest({k: m.context for k, m in note.terms.items()}),
+        }
+    for related in day.related:
+        name = related.paper.name
+        rows[name] = {
+            "paper": name,
+            "tier": "related",
+            "title": related.title,
+            "original_title": related.title,
+            "summary": related.summary,
+            "revision": None,
+            "refs_hash": digest({}),
+        }
+    for name, row in rows.items():
+        row.update(day=day.date.isoformat(), submitted_at=day.submitted[name].astimezone(UTC).isoformat())
+    return rows, objects
+
+
+def display_image(src: str, data: bytes) -> bytes:
+    match Path(src).suffix.lower():
+        case ".png":
+            return data
+        case ".svg":
+            return render_svg(data)
+        case _:
+            import pymupdf
+
+            return pymupdf.Pixmap(data).tobytes("png")
+
+
+def article(day: Day, item: Note | RelatedPaper, row: Row, images: dict[str, bytes]) -> Row:
+    name = item.paper.name
+    byline = day.bylines.get(name)
+    figures, paths, contexts = {}, {}, {}
+    body = None
+    if isinstance(item, Note):
+        for src, data in day.figures.get(name, {}).items():
+            png = display_image(src, data)
+            key = f"figures/{sha256(png).hexdigest()}.png"
+            images[key] = png
+            paths[f"figures/{src}"] = key
+            width, height = struct.unpack(">II", png[16:24])
+            figures[key] = {"width": width, "height": height}
+        body = IMAGE.sub(lambda m: f"![{m[1]}]({paths[m[2]]})", item.body)
+        contexts = {k: ref.context for k, ref in item.terms.items()}
+    return {
+        "id": item.paper.id,
+        "version": item.paper.version,
+        "authors": byline.authors if byline else "",
+        "directions": byline.directions if byline else [],
+        "tier": row["tier"],
+        "title": row["title"],
+        "original_title": row["original_title"],
+        "summary": row["summary"],
+        "revision": row["revision"],
+        "body": body,
+        "contexts": contexts,
+        "figures": figures,
+    }
+
+
+def magazine(day: Day, rows: dict[str, Row]) -> tuple[bytes, dict[str, bytes]]:
+    images = {}
+    guides = {}
+    priority = {}
+    for tier in ("interested", "skim"):
+        section = getattr(day.briefing, tier)
+        guides[tier] = None
+        if section:
+            for paper in section.papers:
+                priority.setdefault(paper.name, len(priority))
+            guides[tier] = LINK.sub(r"[[@\g<id>v\g<version>|\g<label>]]", section.body)
+
+    def order(item: Note | RelatedPaper):
+        name = item.paper.name
+        return priority.get(name, len(priority)), day.submitted[name], name
+
+    papers = [
+        article(day, item, rows[item.paper.name], images)
+        for tier in (day.interested, day.skim, day.related)
+        for item in sorted(tier, key=order)
+    ]
+    terms = {t.id: t.model_dump(include={"name", "english", "definition", "aliases"}) for t in day.glossary.terms}
+    content = {
+        "schema": SCHEMA_VERSION,
+        "date": day.date.isoformat(),
+        "guides": guides,
+        "terms": terms,
+        "relations": sorted(day.glossary.relations),
+        "papers": papers,
+    }
+    return encode(content).encode(), images
+
+
+def export(day: Day, folder: Path) -> Path:
+    day.validate()
+    rows, _ = documents(day)
+    content, images = magazine(day, rows)
+    for key, data in images.items():
+        save_file(folder / key, data)
+    path = folder / "magazine.json"
+    save_file(path, content)
+    return path

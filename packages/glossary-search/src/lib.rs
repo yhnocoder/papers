@@ -133,3 +133,6 @@ impl GlossaryIndex {
         hits
     }
 }
+
+#[cfg(feature = "swift")]
+mod swift;

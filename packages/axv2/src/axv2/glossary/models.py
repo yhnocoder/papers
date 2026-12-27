@@ -94,13 +94,23 @@ class PaperTerm(Model):
     context: Text | None = None
 
 
+class Retired(Model):
+    name: Text
+    redirect_to: TermId | None
+
+
 class Snapshot(Model):
     terms: tuple[Term, ...] = ()
-    reserved: tuple[TermId, ...] = ()
+    reserved: dict[TermId, Retired] = Field(default_factory=dict)
+    locked: tuple[TermId, ...] = ()
 
     @model_validator(mode="after")
     def check_ids(self) -> Self:
         ids = {term.id for term in self.terms}
+        if any(t.redirect_to and t.redirect_to not in ids for t in self.reserved.values()):
+            raise ValueError("Unknown redirect in glossary")
+        if not set(self.locked) <= ids:
+            raise ValueError("Unknown locked term")
         if len(ids) != len(self.terms) or ids.intersection(self.reserved):
             raise ValueError("Duplicate or reserved term ID in glossary")
         return self

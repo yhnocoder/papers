@@ -112,6 +112,7 @@ export interface BookRelated {
 export interface Counts {
   featured: number;
   interested: number;
+  skim: number;
   related: number;
   out: number;
 }
@@ -119,10 +120,11 @@ export interface Counts {
 export interface BookSource {
   day: string;
   label: string;
-  guide: string;
-  guides: { interested: string; related: string };
+  front: { cover: string } | { guide: string };
+  guides: { interested: string; skim: string; related: string };
   stories: BookStory[];
   notes: BookStory[];
+  shorts: BookStory[];
   related: BookRelated[];
   dropped: string[];
   droppedPage: string;
@@ -138,9 +140,12 @@ export interface Titled {
 }
 
 export interface BookPlan {
+  contents: string;
   pages: number;
   stories: Titled[];
   notes: Titled[];
+  shorts: Titled[];
+  skim: number | null;
   interested: number | null;
   related: number | null;
   last: number;

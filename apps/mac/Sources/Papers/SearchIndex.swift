@@ -105,24 +105,28 @@ func checkReadingTools(_ issue: Magazine, source: EditionSource) throws {
     guard let publication = issue.publication as? TypesetPages else { throw CocoaError(.fileReadCorruptFile) }
     var links = Set<String>()
     var terms = 0
+    var contexts = Set<String>()
     for (page, targets) in publication.targets {
         precondition((1...issue.pages).contains(page))
         for target in targets {
             precondition(!target.frame.isEmpty && SpreadGeometry.page.contains(target.frame))
             switch target.action {
-            case .term(let term):
-                precondition(!term.def.isEmpty && source.terms.values.contains(term))
+            case .term(let link):
+                if let context = link.context { contexts.insert(context) }
+                precondition(!link.entry.definition.isEmpty && source.terms[link.term] == link.entry)
                 terms += 1
             case .paper(let url):
                 precondition(url.scheme == "https" && url.host == "arxiv.org")
-                links.insert(url.path)
+                if url.path.hasPrefix("/abs/") || url.path.hasPrefix("/pdf/") { links.insert(url.path) }
             }
         }
     }
     let expected = source.papers.filter { $0.tier != "out" }.flatMap { paper in
-        ["abs", "pdf"].map { "/\($0)/\(paper.basic.id)v\(paper.basic.version)" }
+        ["abs", "pdf"].map { "/\($0)/\(paper.id)v\(paper.version)" }
     }
     precondition(links == Set(expected))
+    let expectedContexts = source.papers.flatMap { $0.contexts.values.compactMap { $0 } }
+    precondition(Set(expectedContexts) == contexts)
     var hits = 0
     for spread in stride(from: 1, through: issue.pages, by: 2) {
         let selection = publication.readingSelection(on: spread)
@@ -139,5 +143,5 @@ func checkReadingTools(_ issue: Magazine, source: EditionSource) throws {
             hits += 1
         }
     }
-    print("Verified reading tools", issue.date, terms, "term regions", links.count, "paper links", hits, "search selections")
+    print("Verified reading tools", issue.date, terms, "term regions", contexts.count, "contexts", links.count, "paper links", hits, "search selections")
 }

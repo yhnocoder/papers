@@ -14,14 +14,48 @@ final class InkRenderer {
         let printed: MTLTexture
     }
 
+    nonisolated private static let library: MTLLibrary? = {
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let source = try? String(contentsOf: asset("Ink.metal"), encoding: .utf8) else { return nil }
+        return try? device.makeLibrary(source: source, options: nil)
+    }()
+
+    @concurrent static func contentsMasks() async -> [CGImage]? {
+        guard let library, let shader = library.makeFunction(name: "contentsInk"),
+              let pipeline = try? await library.device.makeComputePipelineState(function: shader),
+              let command = library.device.makeCommandQueue()?.makeCommandBuffer(),
+              let encoder = command.makeComputeCommandEncoder() else { return nil }
+        let width = 576, height = 364
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false)
+        desc.textureType = .type2DArray
+        desc.arrayLength = 45
+        desc.storageMode = .shared
+        desc.usage = .shaderWrite
+        guard let mask = library.device.makeTexture(descriptor: desc) else { return nil }
+        encoder.setComputePipelineState(pipeline)
+        encoder.setTexture(mask, index: 0)
+        encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
+                                threadsPerThreadgroup: MTLSize(width: pipeline.threadExecutionWidth, height: 8, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        await command.completed()
+        guard command.status == .completed else { return nil }
+        return (0..<desc.arrayLength).compactMap { i in
+            guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return nil }
+            mask.getBytes(ctx.data!, bytesPerRow: width, bytesPerImage: width * height,
+                          from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, slice: i)
+            return ctx.makeImage()
+        }
+    }
+
     init() throws {
-        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
+        guard let library = Self.library, let queue = library.device.makeCommandQueue() else {
             throw TurnRenderer.Failure.unavailable
         }
-        self.device = device
+        device = library.device
         self.queue = queue
-        let source = try String(contentsOf: asset("Ink.metal"), encoding: .utf8)
-        let library = try device.makeLibrary(source: source, options: nil)
         guard let timing = library.makeFunction(name: "developMap"), let ink = library.makeFunction(name: "develop") else {
             throw TurnRenderer.Failure.render
         }

@@ -1,8 +1,9 @@
-import { blocks, esc, json, plain, type Edition, type Inline, type Note, type Paper } from "@papers/press";
+import { blocks, esc, inlines, json, plain, type Edition, type Inline, titleInlines, type Article, type Magazine, type Paper } from "@papers/press";
+import { cover } from "./cover.ts";
 import { shownNote } from "./content.ts";
 import { DIRECTION_NAME } from "./labels.ts";
 import { dateText, day } from "./masthead.ts";
-import { arxiv, figureSrc, links, Renderer } from "./render.ts";
+import { arxiv, figureSrc, links, Markup, paperLinks, Renderer } from "./render.ts";
 import type { BookItem, BookLayout, BookSource, BookStory, Counts } from "./layout/spec.ts";
 
 export const DROPPED = "dropped";
@@ -12,15 +13,15 @@ export const droppedPage = (date: string) => `/${date}/${DROPPED}`;
 
 const directions = (paper: Paper) => paper.basic.directions.map((direction) => DIRECTION_NAME[direction]);
 
-function items(renderer: Renderer, edition: Edition, note: Note | null): BookItem[] {
-  if (!note) return [];
-  const inline = (content: readonly Inline[]) => renderer.inline(content);
-  return blocks(note.body).map((block): BookItem => {
+type Picture = { width: number; height: number; src: string };
+
+function items(body: string, inline: (content: readonly Inline[]) => string, picture: (path: string) => Picture | undefined): BookItem[] {
+  return blocks(body).map((block): BookItem => {
     switch (block.type) {
       case "figure": {
-        const figure = note.figures[block.path];
+        const figure = picture(block.path);
         if (!figure) throw new Error(`笔记引用了不存在的图 ${block.path}`);
-        return { kind: "fig", src: figureSrc(edition.date, block.path, figure.sha256), width: figure.width, height: figure.height, alt: esc(plain(block.caption)), caption: inline(block.caption) };
+        return { kind: "fig", src: figure.src, width: figure.width, height: figure.height, alt: esc(plain(block.caption)), caption: inline(block.caption) };
       }
       case "heading":
         return { kind: "h", html: inline(block.content) };
@@ -42,13 +43,16 @@ function story(renderer: Renderer, edition: Edition, paper: Paper): BookStory {
     directions: directions(paper),
     summary: esc(paper.out.summary),
     links: links(paper),
-    items: items(renderer, edition, note),
+    items: note ? items(note.body, (text) => renderer.inline(text), (path) => {
+      const fig = note.figures[path];
+      return fig && { ...fig, src: figureSrc(edition.date, path, fig.sha256) };
+    }) : [],
   };
 }
 
 export function countsOf(edition: Edition): Counts {
   const count = (tier: Paper["tier"]) => edition.papers.filter((paper) => paper.tier === tier).length;
-  return { featured: count("featured"), interested: count("interested"), related: count("related"), out: count("out") };
+  return { skim: 0, featured: count("featured"), interested: count("interested"), related: count("related"), out: count("out") };
 }
 
 export function bookSource(edition: Edition, renderer: Renderer): BookSource {
@@ -58,8 +62,9 @@ export function bookSource(edition: Edition, renderer: Renderer): BookSource {
   return {
     day: `${m} 月 ${d} 日`,
     label: `arXiv Daily · ${m} 月 ${d} 日`,
-    guide: paragraphs(edition.guides.featured),
-    guides: { interested: paragraphs(edition.guides.interested), related: paragraphs(edition.guides.related) },
+    front: { guide: paragraphs(edition.guides.featured) },
+    shorts: [],
+    guides: { skim: "", interested: paragraphs(edition.guides.interested), related: paragraphs(edition.guides.related) },
     stories: of("featured").map((paper) => story(renderer, edition, paper)),
     notes: of("interested").map((paper) => story(renderer, edition, paper)),
     related: of("related").map((paper) => ({
@@ -75,6 +80,55 @@ export function bookSource(edition: Edition, renderer: Renderer): BookSource {
   };
 }
 
+export function magazineSource(issue: Magazine) {
+  const terms = Object.fromEntries(Object.entries(issue.terms).map(([id, term]) => [
+    id, { term: term.name, en: term.english, def: term.definition },
+  ]));
+  const name = (p: Article) => `${p.id}v${p.version}`;
+  const index = new Map(issue.papers.map((p) => [name(p), p]));
+  const markup = new Markup(terms, (id) => {
+    const paper = index.get(id);
+    if (!paper) throw new Error(`导读指向本期不存在的论文 ${id}`);
+    return { title: paper.title, href: `#${id}` };
+  });
+  const common = (p: Article) => ({
+    id: name(p),
+    en: markup.inline(titleInlines(p.original_title)),
+    directions: p.directions.map((d) => DIRECTION_NAME[d]),
+    links: paperLinks(name(p)),
+  });
+  const notesOf = (tier: Article["tier"]) => issue.papers.filter((p) => p.tier === tier).map((p) => ({
+    ...common(p),
+    authors: p.authors,
+    title: esc(p.title),
+    summary: esc(p.original_title),
+    items: items(p.body!, (text) => markup.inline(text, p), (src) => {
+      const image = p.figures[src];
+      return image && { ...image, src: "/" + src };
+    }),
+  }));
+  const notes = notesOf("interested");
+  const shorts = notesOf("skim");
+  const related = issue.papers.filter((p) => p.tier === "related").map((p) => ({
+    ...common(p),
+    summary: markup.inline(inlines(p.summary!)),
+  }));
+  const { m, d } = day(issue.date);
+  const source: BookSource = {
+    day: `${m} 月 ${d} 日`,
+    label: `arXiv Daily · ${m} 月 ${d} 日`,
+    front: { cover: cover(issue.date) },
+    guides: {
+      interested: markup.markdown(issue.guides.interested ?? ""),
+      skim: markup.markdown(issue.guides.skim ?? ""),
+      related: "",
+    },
+    stories: [], notes, shorts, related, dropped: [], droppedPage: "",
+    counts: { featured: 0, interested: notes.length, skim: shorts.length, related: related.length, out: 0 },
+  };
+  return { source, terms };
+}
+
 export function spreadsHTML(pages: readonly string[], first: boolean): string {
   const out: string[] = [];
   for (let i = 0; i < pages.length; i += 2) out.push(`<div class="spread${first && i === 0 ? " onL onR" : ""}">${pages[i]}${pages[i + 1] ?? ""}</div>`);
@@ -82,22 +136,25 @@ export function spreadsHTML(pages: readonly string[], first: boolean): string {
 }
 
 export interface BookPage {
-  edition: Edition;
+  date: string;
+  terms: Edition["terms"];
+  source: BookSource;
   layout: BookLayout;
   stylesheet: string;
   script: string;
   backdrop: string;
+  offline: string | null;
+  resources: string[];
 }
 
 const READY = "ready";
 
-export function bookHTML({ edition, layout, stylesheet, script, backdrop }: BookPage): string {
-  const counts = countsOf(edition);
-  const data = { date: edition.date, dropped: droppedPage(edition.date), backdrop, counts, ...layout.plan };
+export function bookHTML({ date, terms, source, layout, offline, resources, stylesheet, script, backdrop }: BookPage): string {
+  const data = { date, offline, dropped: source.droppedPage, backdrop, counts: source.counts, ...layout.plan };
   return `<!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<title>arXiv Daily · ${dateText(edition.date)}</title>
+<title>arXiv Daily · ${dateText(date)}</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <link rel="stylesheet" href="${stylesheet}">
@@ -106,10 +163,11 @@ export function bookHTML({ edition, layout, stylesheet, script, backdrop }: Book
 <main id="stage"><div id="book">${spreadsHTML(layout.pages, true)}</div></main>
 <canvas id="gl" content="drawable"></canvas>
 <nav id="dots" aria-label="版面"></nav>
-<script type="application/json" id="terms">${json(edition.terms)}</script>
+<script type="application/json" id="terms">${json(terms)}</script>
 <script type="application/json" id="book-data">${json(data)}</script>
+${offline ? `<script type="application/json" id="resources">${json(resources)}</script>` : ""}
+<div hidden id="${READY}"></div>
 <script src="${script}"></script>
-<template id="${READY}"></template>
 `;
 }
 

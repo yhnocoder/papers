@@ -23,8 +23,7 @@ enum NavigationChecks {
                     let bottom = geometry.rect(SpreadGeometry.page, side: 1).maxY + geometry.zoom * SpreadGeometry.stackDepth
                     precondition(bottom <= size.height - SpreadGeometry.footerHeight + 0.01)
                 }
-                checkOverview(issue, geometry, indexOpen: false)
-                checkOverview(issue, geometry, indexOpen: true)
+                checkOverview(issue, geometry)
             }
         }
         print("Verified page entry, history, issue switching, reading progress, footer and overview for \(issue.date)")
@@ -133,7 +132,7 @@ enum NavigationChecks {
             precondition(CGRect(origin: .zero, size: size).contains(control.0))
             precondition(!controls.prefix(index).contains { control.0.intersects($0.0) })
         }
-        let browsing = Navigation(issue: issue, page: 19, size: size, browsingEditions: true)
+        let browsing = Navigation(issue: issue, page: 19, size: size, showingContents: true)
         precondition(browsing.controls().map(\.1) == [.contents] && browsing.jumpRect.isEmpty)
         let selecting = Navigation(issue: issue, page: 19, size: size, selecting: true)
         let footer = CGRect(x: 0, y: size.height - SpreadGeometry.footerHeight, width: size.width,
@@ -143,18 +142,17 @@ enum NavigationChecks {
         }
     }
 
-    @MainActor static func checkOverview(_ issue: Magazine, _ geometry: SpreadGeometry, indexOpen: Bool) {
+    @MainActor static func checkOverview(_ issue: Magazine, _ geometry: SpreadGeometry) {
         let frame = OverviewLayout.frame(for: geometry)
         precondition(frame.minY >= 0 && frame.maxY <= geometry.size.height - 32)
-        let sheet = OverviewLayout(issue: issue, size: frame.size, indexOpen: indexOpen, resume: 20)
-        precondition(sheet.header.first?.destination == (indexOpen ? .resume : .editions))
-        let resumed = sheet.thumbnails(at: sheet.initialOffset(nil))
-        precondition(resumed.contains { sheet.items[$0.row].destination == .page(20) })
-        let top = sheet.thumbnails(at: sheet.initialOffset(0))
-        precondition(top.contains { sheet.items[$0.row].destination == .page(3) })
-        if indexOpen && geometry.size.width == 760 {
-            precondition(!resumed.contains { sheet.items[$0.row].destination == .page(3) })
-        }
+        let sheet = OverviewLayout(issue: issue, size: frame.size, resume: 20)
+        precondition(sheet.indexWidth > 0)
+        precondition(sheet.header.first?.destination == .resume)
+        let resumed = sheet.current.flatMap { sheet.previewRow(on: sheet.leaf(for: $0)) }
+        precondition(resumed.map { sheet.items[$0].destination } == .page(20))
+        let top = sheet.previewRow(on: 0)
+        precondition(top.map { sheet.items[$0].destination } == .page(3))
+        precondition(sheet.scrollFrame.maxX <= sheet.previewFrame.minX && sheet.previewFrame.maxX <= frame.width)
         for (i, button) in sheet.header.enumerated() {
             precondition(button.frame.minX >= sheet.indexWidth && button.frame.maxX <= frame.width)
             precondition(button.frame.minY >= 0 && button.frame.maxY <= sheet.scrollFrame.minY)
@@ -165,12 +163,12 @@ enum NavigationChecks {
             return nil
         }
         precondition(entries == [3, 9, 17, 19, 20, 22, 25, 27, 29, 31])
+        precondition(sheet.leaves.flatMap(\.rows) == Array(sheet.items.indices))
         for (index, item) in sheet.items.enumerated() {
-            precondition(item.frame.minX >= 0 && item.frame.maxX <= sheet.scrollFrame.width && item.frame.maxY <= sheet.height)
-            precondition(!sheet.items.prefix(index).contains { item.frame.intersects($0.frame) })
+            precondition(item.frame.minX >= 0 && item.frame.maxX <= sheet.scrollFrame.width && item.frame.maxY <= sheet.scrollFrame.height)
+            if item.frame.minY > 0 { precondition(sheet.items[index-1].frame.maxY <= item.frame.minY) }
             for text in item.texts {
                 precondition(text.rect.maxY <= item.frame.height && text.rect.maxX <= item.frame.width + 0.01)
-                if let bed = item.bed { precondition(!bed.intersects(text.rect)) }
             }
         }
     }

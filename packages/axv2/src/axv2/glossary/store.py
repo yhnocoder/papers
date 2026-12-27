@@ -1,28 +1,25 @@
 import json
-import os
 import sqlite3
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from ..config import library_dir
 from ..papers import Paper
 from ..papers.paper import parse
-from .models import PaperTerm, Snapshot, Term
+from .models import PaperTerm, Retired, Snapshot, Term
 from .search import GlossaryIndex, Match
 
 SCHEMA = Path(__file__).with_name("schema.sql")
+INSERT_REFERENCES = SCHEMA.with_name("references.sql").read_text()
+ADD_EDGES = SCHEMA.with_name("edges.sql").read_text()
 NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
 
 @contextmanager
 def connection(path: Path | None, *, write: bool = False) -> Iterator[sqlite3.Connection]:
     if path is None:
-        library = os.getenv("AXV2_PUBLISH_DIR")
-        path = (
-            Path(library) / "library.sqlite"
-            if library
-            else Path(os.getenv("AXV2_GLOSSARY_DB", Path.home() / ".local/share/axv2/glossary.sqlite"))
-        )
+        path = library_dir() / "library.sqlite"
     path = path.expanduser().resolve()
     if write:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -58,15 +55,31 @@ def _get(db: sqlite3.Connection, key: str, *, active: bool = False) -> Term:
     return term_from_row(row)
 
 
+def snapshot_query(locks: bool) -> str:
+    locked = "EXISTS(SELECT 1 FROM term_locks WHERE term_id=terms.id)" if locks else "0"
+    return f"SELECT *, {locked} AS locked FROM terms ORDER BY id"
+
+
+def snapshot_from_rows(rows: Iterable[sqlite3.Row | dict]) -> Snapshot:
+    active, reserved, locked = {}, {}, []
+    for row in rows:
+        if row["archived_at"]:
+            reserved[row["id"]] = row
+        else:
+            active[row["id"]] = term_from_row(row)
+            if row["locked"]:
+                locked.append(row["id"])
+    retired = {
+        key: Retired(name=row["name"], redirect_to=row["redirect_to"] if row["redirect_to"] in active else None)
+        for key, row in reserved.items()
+    }
+    return Snapshot(terms=tuple(active.values()), reserved=retired, locked=tuple(locked))
+
+
 def snapshot(*, path: Path | None = None) -> Snapshot:
     with connection(path) as db:
-        terms, reserved = [], []
-        for row in db.execute("SELECT * FROM terms ORDER BY id"):
-            if row["archived_at"]:
-                reserved.append(row["id"])
-            else:
-                terms.append(term_from_row(row))
-        return Snapshot(terms=tuple(terms), reserved=tuple(reserved))
+        locks = db.execute("SELECT 1 FROM sqlite_master WHERE name='term_locks'").fetchone() is not None
+        return snapshot_from_rows(db.execute(snapshot_query(locks)))
 
 
 def get(term_id: str, *, path: Path | None = None) -> Term:
@@ -110,11 +123,18 @@ def references(paper: Paper, *, path: Path | None = None) -> dict[str, str | Non
 def set_context(paper: Paper, term_id: str, context: str | None, *, path: Path | None = None) -> None:
     ref = PaperTerm(paper=paper, term_id=term_id, context=context)
     with connection(path, write=True) as db:
+        key = _get(db, term_id).id
         changed = db.execute(
-            "UPDATE paper_terms SET context=? WHERE paper=? AND term_id=?", (ref.context, paper.name, term_id)
+            "UPDATE paper_terms SET context=? WHERE paper=? AND term_id=?", (ref.context, paper.name, key)
         )
         if not changed.rowcount:
             raise KeyError(f"No reference from {paper.name} to {term_id}")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='papers'").fetchone():
+            db.execute(
+                """INSERT OR REPLACE INTO context_edits(paper, revision, term_id, context)
+                SELECT paper, revision, ?, ? FROM papers WHERE paper=? AND revision IS NOT NULL""",
+                (key, ref.context, paper.name),
+            )
 
 
 def replace_references(paper: Paper, refs: Mapping[str, str | None], *, path: Path | None = None) -> None:
@@ -126,18 +146,24 @@ def replace_references(paper: Paper, refs: Mapping[str, str | None], *, path: Pa
             db.execute("INSERT INTO paper_terms VALUES(?,?,?)", (paper.name, key, ref.context))
 
 
-def _edges(db: sqlite3.Connection, key: str, edges: set[str]) -> None:
-    db.execute(f"UPDATE terms SET related_to=?, updated_at={NOW} WHERE id=?", (json.dumps(sorted(edges)), key))
-
-
 def _link(db: sqlite3.Connection, key: str, edges: set[str]) -> None:
     if key in edges:
-        raise ValueError(f"Term cannot relate to itself: {key}")
-    previous = set(_get(db, key, active=True).related_to)
-    for other in edges ^ previous:
-        neighbors = set(_get(db, other, active=True).related_to)
-        _edges(db, other, neighbors | {key} if other in edges else neighbors - {key})
-    _edges(db, key, edges)
+        raise ValueError("A term cannot relate to itself")
+    for term_id in {key, *edges}:
+        _get(db, term_id, active=True)
+    db.execute(SCHEMA.with_name("neighbors.sql").read_text(), (key, json.dumps(sorted(edges))))
+
+
+def _protect(db: sqlite3.Connection, key: str, locked: bool = True) -> None:
+    for sql in SCHEMA.with_name("lock.sql" if locked else "unlock.sql").read_text().split(";"):
+        if sql.strip():
+            db.execute(sql, (key,))
+
+
+def set_locked(term_id: str, locked: bool, *, path: Path | None = None) -> None:
+    with connection(path, write=True) as db:
+        _get(db, term_id, active=True)
+        _protect(db, term_id, locked)
 
 
 def add(term: Term, *, path: Path | None = None) -> Term:
@@ -148,6 +174,7 @@ def add(term: Term, *, path: Path | None = None) -> Term:
         )
         if term.related_to:
             _link(db, term.id, set(term.related_to))
+        _protect(db, term.id)
         return _get(db, term.id)
 
 
@@ -162,6 +189,7 @@ def _update(db: sqlite3.Connection, key: str, changes: dict) -> Term:
     )
     if term.related_to != old.related_to:
         _link(db, key, set(term.related_to))
+    _protect(db, key)
     return _get(db, key)
 
 
@@ -173,6 +201,7 @@ def update(term_id: str, *, path: Path | None = None, **changes: object) -> Term
 def relate(a: str, b: str, *, path: Path | None = None) -> None:
     with connection(path, write=True) as db:
         _link(db, a, set(_get(db, a, active=True).related_to) | {b})
+        _protect(db, a)
 
 
 def _archive(db: sqlite3.Connection, key: str, redirect: str | None = None) -> None:
@@ -203,25 +232,12 @@ def merge(source: str, target: str, *, path: Path | None = None) -> Term:
         raise ValueError("Cannot merge a term with itself")
     with connection(path, write=True) as db:
         src, dst = (_get(db, k, active=True) for k in (source, target))
-        conflict = db.execute(
-            """
-            SELECT a.paper FROM paper_terms a JOIN paper_terms b USING(paper)
-            WHERE a.term_id=? AND b.term_id=? AND a.context <> b.context LIMIT 1
-            """,
-            (source, target),
-        ).fetchone()
+        conflict = db.execute(SCHEMA.with_name("conflicts.sql").read_text(), (source, target)).fetchone()
         if conflict:
             raise ValueError(f"Resolve conflicting contexts for {conflict[0]} before merging")
-        db.execute(
-            """
-            INSERT INTO paper_terms(paper,term_id,context)
-            SELECT paper,?,context FROM paper_terms WHERE term_id=?
-            ON CONFLICT(paper,term_id) DO UPDATE SET context=coalesce(paper_terms.context,excluded.context)
-            """,
-            (target, source),
-        )
-        db.execute("DELETE FROM paper_terms WHERE term_id=?", (source,))
-        db.execute(f"UPDATE terms SET redirect_to=?, updated_at={NOW} WHERE redirect_to=?", (target, source))
+        for statement in SCHEMA.with_name("merge.sql").read_text().split(";"):
+            if statement.strip():
+                db.execute(statement, {"source": source, "target": target})
         _archive(db, source, target)
         labels = [*dst.aliases, src.name, src.english, src.id, *src.aliases]
         return _update(
