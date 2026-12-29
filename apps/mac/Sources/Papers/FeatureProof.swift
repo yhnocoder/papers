@@ -1,6 +1,8 @@
 import AppKit
 
 struct FeatureProof: Sendable {
+    var content: FeatureContent?
+    var translation: FeatureTranslation?
     let article: Magazine.Article
     let plate: Magazine.Plate?
     let left: Data

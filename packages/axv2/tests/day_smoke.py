@@ -8,7 +8,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from axv2 import Briefing, BriefingSection, Day, Note, ReadingResult, RelatedPaper, glossary
+from axv2.day import image_names
+from axv2.featured import feature_glossary, save_featured
 from axv2.publishing import current_glossary
+from axv2.publishing.magazine import illustrated
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -36,6 +39,25 @@ def sample() -> Day:
 
 def smoke(root: Path):
     day = sample()
+    note = day.notes[0]
+    files = day.figures[note.paper.name]
+    src = "figures/" + next(iter(files))
+    plain, sizes = illustrated(note, files, {})
+    assert "display_width" not in next(iter(sizes.values()))
+    for width in (50, 60, 70, 80, 100):
+        marked = note.model_copy(update={"body": note.body.replace(src, f'{src} "width={width}%"')})
+        assert image_names(marked) == set(files)
+        rendered, figures = illustrated(marked, files, {})
+        assert rendered == plain
+        assert next(iter(figures.values()))["display_width"] == width
+    for marker in ("width=90%", "min-width=70%"):
+        invalid = note.model_copy(update={"body": note.body.replace(src, f'{src} "{marker}"')})
+        try:
+            image_names(invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"Unexpected figure width accepted: {marker}")
     path = day.save(root / "day")
     assert Day.load(path) == day
     assert day.publish().published
@@ -47,6 +69,20 @@ def smoke(root: Path):
     }
     assert not current_glossary().locked
     glossary.set_context(day.notes[0].paper, "opsd", "只改这版笔记里的用法。")
+    original = Note.model_validate(json.loads((FIXTURES / "day.json").read_text())["note"])
+    featured = original.model_copy(update={"kind": "featured"})
+    manifest = save_featured(
+        ReadingResult(featured, day.figures[featured.paper.name], featured.body), current_glossary()
+    )
+    revision = json.loads(manifest.read_text())["revision"]
+    result = feature_glossary([featured.paper])
+    assert not result.new_terms
+    assert json.loads(manifest.read_text())["revision"] == revision
+    assert glossary.references(featured.paper, revision=revision)["opsd"] == "只改这版笔记里的用法。"
+    chosen = day.with_featured({featured.paper.name: revision})
+    assert chosen.featured[0].kind == "featured" and not chosen.interested
+    assert chosen.publish(local=root / "featured").published
+    assert not day.featured
     assert not current_glossary().locked
     glossary.update("opsd", name="OPSD", path=db)
     assert current_glossary().locked == ("opsd",)
@@ -64,6 +100,7 @@ def smoke(root: Path):
         key = conn.execute("SELECT object_key FROM note_versions").fetchone()[0]
         old = library / "objects" / key
         data = json.loads(old.read_text())
+        assert article["source_body"] == data["body"]
         data["annotations"] = [data["body"].splitlines()[0]]
         old.write_text(json.dumps(data, ensure_ascii=False))
         assert day.briefing.interested

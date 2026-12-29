@@ -179,7 +179,12 @@ def to_markdown(html: str, base_url: str) -> Text:
         heading = section.find(re.compile("^h[1-6]$"), recursive=False)
         if heading:
             sections.append((str(section["id"]), " ".join(heading.stripped_strings)))
+    exhibits = tuple(
+        (str(fig["id"]), label.get_text(strip=True).rstrip(":"))
+        for fig in root.select("figure[id]")
+        if (label := fig.select_one(".ltx_tag_figure, .ltx_tag_table"))
+    )
     references = detach(root, "section.ltx_bibliography", slots)
     appendix = detach(root, "section.ltx_appendix", slots)
     body = tidy(slots.restore(to_text(root)))
-    return Text(body, appendix.strip(), references.strip(), figures, tuple(sections))
+    return Text(body, appendix.strip(), references.strip(), figures, tuple(sections), exhibits)

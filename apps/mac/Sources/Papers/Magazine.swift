@@ -3,7 +3,7 @@ import Foundation
 import ImageIO
 
 struct Magazine: Decodable, Sendable {
-    struct Note: Decodable {
+    struct Note: Codable {
         let heading: CGRect
         let english: String
         let authors: String
@@ -11,7 +11,7 @@ struct Magazine: Decodable, Sendable {
         let body: [String]
         var version: Int?
     }
-    struct Article: Decodable {
+    struct Article: Codable {
         let id: String?
         let title: String
         var page: Int
@@ -23,13 +23,13 @@ struct Magazine: Decodable, Sendable {
         let id: String
         let title: String
     }
-    struct Plate: Decodable {
+    struct Plate: Codable {
         let file: String
         let frame: CGRect
         let label: String
         let caption: String
     }
-    struct Link: Decodable {
+    struct Link: Codable {
         let frame: CGRect
         let target: Int
     }
@@ -60,6 +60,8 @@ struct Magazine: Decodable, Sendable {
     var featuredPages = [String: ClosedRange<Int>]()
     var insert: FeaturedInsert?
     var publication: (any NativePublication)?
+    var readingAnchors = [Int: [ReadingAnchor]]()
+    var spacedParagraphs = false
 
     func featuredID(on page: Int) -> String? {
         featuredPages.first { $0.value.contains(page) }?.key

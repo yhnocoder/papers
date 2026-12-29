@@ -204,7 +204,7 @@ struct GlossaryPanel: View {
                     }
                 }
                 rule.frame(height: 1).padding(.top, 10)
-                Text("相关论文  ·  \(refs.count)").font(.system(size: 13, weight: .medium)).foregroundStyle(muted)
+                Text("相关笔记  ·  \(refs.count)").font(.system(size: 13, weight: .medium)).foregroundStyle(muted)
                 ForEach(refs) { ref in
                     VStack(alignment: .leading, spacing: 8) {
                         Button { finish(ref) } label: {
@@ -215,9 +215,9 @@ struct GlossaryPanel: View {
                             Text(context).font(.custom("Songti SC", size: 15)).lineSpacing(5).textSelection(.enabled)
                         }
                         HStack {
-                            Text("\(ref.date)   ·   \(ref.id)")
+                            Text("\(ref.date)   ·   \(ref.paper)   ·   \(ref.tier.capitalized)")
                             Spacer()
-                            if !entry.archived && ref.revision != nil {
+                            if !entry.archived {
                                 Button(ref.context == nil ? "添加本文解释" : "编辑本文解释") { editor = .context(entry, ref) }
                                     .buttonStyle(.plain).foregroundStyle(accent)
                             }
@@ -275,8 +275,7 @@ private struct GlossaryEditor: View {
                 try store.merge(draft.id, into: target)
                 try reload(target)
             case .context(_, let ref):
-                guard let revision = ref.revision else { throw MagazineError("缺少笔记版本。") }
-                try store.editContext(context, paper: ref.id, revision: revision, term: draft.id)
+                try store.editContext(context, paper: ref.paper, revision: ref.revision, term: draft.id)
                 try reload(draft.id)
             }
         } catch { self.error = String(describing: error) }

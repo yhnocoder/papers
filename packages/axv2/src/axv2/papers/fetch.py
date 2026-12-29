@@ -28,7 +28,10 @@ def valid(path: Path, source: Source) -> bool:
                 return False
             file.seek(max(0, path.stat().st_size - 4096))
             return b"%%EOF" in file.read()
-    classes = {c for names in re.findall(rb"""class=["']([^"']*)["']""", path.read_bytes()) for c in names.split()}
+    content = path.read_bytes()
+    if b"</html>" not in content[-4096:].lower():
+        return False
+    classes = {c for names in re.findall(rb"""class=["']([^"']*)["']""", content) for c in names.split()}
     return b"ltx_document" in classes and (b"ltx_cite" not in classes or b"ltx_bibliography" in classes)
 
 

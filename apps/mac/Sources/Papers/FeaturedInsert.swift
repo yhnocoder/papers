@@ -207,6 +207,7 @@ extension Magazine {
     }
 
     func remap(_ page: Int, from old: Magazine) -> Int {
+        if let anchor = old.readingAnchors[page]?.first, let target = self.page(containing: anchor) { return target }
         if let id = old.featuredID(on: page), let previous = old.featuredPages[id], let current = featuredPages[id] {
             return min(current.lowerBound + page - previous.lowerBound, current.upperBound)
         }

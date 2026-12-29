@@ -1,14 +1,13 @@
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import cast
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from prefect import flow, task
 from prefect.cache_policies import INPUTS, NO_CACHE
 from prefect.runtime import flow_run
 
 from .. import glossary
-from ..agent import Skill, agent_sessions, run_agent
+from ..agent import Model, Skill, agent_sessions, batch_task, ensure_limit, run_agent, run_with_fallback
 from ..catalog import lookup
 from ..full_text import prepare_paper
 from ..glossary import Snapshot
@@ -17,10 +16,13 @@ from ..judgments import SKILLS
 from ..main_text import MainTextRun
 from ..notes import ReadingResult
 from ..papers import ConversionError, Paper, PaperUnavailable, paper_names
-from .models import INTERESTED, SKIM, Kind, ReadingPaper, ReadingRun, ReadingTaskConfig
+from ..usage import measured
+from .models import FEATURED, INTERESTED, READING_FALLBACKS, SKIM, Kind, ReadingPaper, ReadingRun, ReadingTaskConfig
 from .workspace import prepare, result, serve_figure
 
 type Inputs = list[str] | list[Paper] | list[ReadingPaper] | MainTextRun
+
+READING_LIMITS = {"skim": 2, "interested": 4}
 
 
 @task(cache_policy=NO_CACHE, retries=0)
@@ -29,7 +31,7 @@ def prepare_reading(names: list[str], kind: Kind) -> tuple[list[ReadingPaper], d
     missing = {}
     for record in lookup(names):
         try:
-            p = prepare_paper(record.paper, record.title)
+            p, _ = prepare_paper(record.paper, record.title)
             prepared.append(ReadingPaper(**dict(p), kind=kind, abstract=record.abstract))
         except (PaperUnavailable, ConversionError) as exc:
             missing[record.id] = str(exc)
@@ -42,48 +44,65 @@ def freeze(kind: Kind, config: ReadingTaskConfig) -> Skill:
     root = SKILLS / "reading"
     files = Skill.load(root / kind).files
     for name in ("taste.md", "reader.md", "search.py"):
-        files[name] = (root / name).read_text(encoding="utf-8")
+        if name not in files:
+            files[name] = (root / name).read_text(encoding="utf-8")
     return Skill(files=files)
 
 
-@task(
-    task_run_name="reading-{batch[0].kind}-{batch[0].id}",
-    persist_result=True,
-    cache_policy=INPUTS - "snapshot" - "timeout",
-    retries=0,
-)
+def writing_key(context, inputs):
+    model = inputs["model"]
+    params = dict(inputs, runtime=model.runtime, model=model.name, reviewer=model.reader)
+    if model.effort:
+        params["effort"] = model.effort
+    if roles := {k: v for k, v in model.roles if k != "reader"}:
+        params["roles"] = roles
+    return (INPUTS - "snapshot" - "timeout" - "fallbacks").compute_key(context, params, {})
+
+
+@task(persist_result=True, cache_key_fn=writing_key, retries=0)
 def write_batch(
     batch: list[ReadingPaper],
     skill: Skill,
-    model: str,
-    reviewer: str | None,
+    model: Model,
+    fallbacks: tuple[Model, ...],
     timeout: int,
     snapshot: Snapshot,
-    experiment: UUID | None,
+    experiment: str | None,
     input_format: str,
 ) -> list[ReadingResult]:
     if input_format != "reading-v1":
         raise ValueError("Unsupported reading input format")
-    with TemporaryDirectory() as tmp:
-        folder = Path(tmp).resolve()
+
+    def attempt(folder: Path, selected: Model):
+        reviewer = selected.reader
         figures = prepare(folder, batch, snapshot, reviewer)
+        files = ["note.md", "draft.md", "terms.json"]
+        if reviewer:
+            files.append("reader-report.md")
+        if batch[0].kind == "interested":
+            files.append("process.md")
         run_agent(
             folder,
             skill,
-            model,
+            selected,
             timeout,
-            allow_subagents=reviewer is not None,
+            expect=[f"notes/{paper.id}/{file}" for paper in batch for file in files],
+            allow_web=batch[0].kind == "featured",
             on_tick=(lambda: serve_figure(folder, figures)) if figures else None,
         )
         return [result(folder, p, snapshot, reviewer) for p in batch]
 
+    return run_with_fallback(model, fallbacks, attempt)
+
 
 @flow(persist_result=False, retries=0)
+@measured
 def reading_flow(
     papers: list[ReadingPaper] | list[str],
     configs: dict[Kind, ReadingTaskConfig],
     snapshot: Snapshot,
-    experiment: UUID | None,
+    experiment: str | None,
+    force: bool = False,
 ) -> ReadingRun:
     missing = {}
     if papers and isinstance(papers[0], str):
@@ -99,6 +118,11 @@ def reading_flow(
             items = [p for p in inputs if p.kind == kind]
             if not items:
                 continue
+            writer = write_batch
+            if kind in READING_LIMITS:
+                tag = f"axv2-reading-{kind}"
+                ensure_limit(f"tag:{tag}", READING_LIMITS[kind])
+                writer = write_batch.with_options(tags=[tag])
             lengths = None
             if cfg.grouping.max_chars:
                 lengths = {}
@@ -106,12 +130,20 @@ def reading_flow(
                     p.paper.fetch(p.source)
                     lengths[p.id] = len(p.text.body)
             skill = freeze(kind, cfg)
-            for batch in group(items, cfg.grouping, lengths):
+            batches = group(items, cfg.grouping, lengths)
+            for i, batch in enumerate(batches, 1):
                 excluded = tuple(f"examples/{p.id}." for p in batch)
                 selected = Skill(files={k: v for k, v in skill.files.items() if not k.startswith(excluded)})
                 futures.append(
-                    write_batch.submit(
-                        batch, selected, cfg.model, cfg.reviewer, cfg.timeout, snapshot, experiment, "reading-v1"
+                    batch_task(writer, cfg.model, kind.title(), i, len(batches), len(batch), force=force).submit(
+                        batch,
+                        selected,
+                        cfg.model,
+                        cfg.fallbacks,
+                        cfg.timeout,
+                        snapshot,
+                        experiment,
+                        "reading-v1",
                     )
                 )
         for f in futures:
@@ -121,8 +153,15 @@ def reading_flow(
 
 
 def launch(
-    papers: Inputs, configs: dict[Kind, ReadingTaskConfig], force: bool, snapshot: Snapshot | None
+    papers: Inputs,
+    configs: dict[Kind, ReadingTaskConfig],
+    force: bool,
+    snapshot: Snapshot | None,
+    fallback: bool,
+    experiment: str | None,
 ) -> ReadingRun:
+    if not fallback:
+        configs = {k: c.with_(fallbacks=()) for k, c in configs.items()}
     inputs: list[ReadingPaper] | list[str]
     if isinstance(papers, MainTextRun):
         selected = [r for r in papers if r.judgment.tier in configs]
@@ -155,7 +194,7 @@ def launch(
             raise TypeError("Do not mix ReadingPaper and other inputs")
         inputs = paper_names(cast(list[str] | list[Paper], papers))
     return reading_flow(
-        inputs, configs, snapshot if snapshot is not None else glossary.snapshot(), uuid4() if force else None
+        inputs, configs, snapshot if snapshot is not None else glossary.snapshot(), experiment, force=force
     )
 
 
@@ -165,21 +204,25 @@ def reading(
     skim: ReadingTaskConfig = SKIM,
     interested: ReadingTaskConfig = INTERESTED,
     force: bool = False,
+    experiment: str | None = None,
+    fallback: bool = True,
     snapshot: Snapshot | None = None,
 ) -> ReadingRun:
-    return launch(papers, {"skim": skim, "interested": interested}, force, snapshot)
+    return launch(papers, {"skim": skim, "interested": interested}, force, snapshot, fallback, experiment)
 
 
 def write_skim_note(
     papers: Inputs,
     *,
-    model: str = SKIM.model,
+    model: Model = SKIM.model,
     skill: Skill | None = None,
     grouping: Grouping = SKIM.grouping,
     timeout: int = SKIM.timeout,
-    reviewer: str | None = SKIM.reviewer,
+    fallbacks: tuple[Model, ...] = READING_FALLBACKS,
     include_judgment: bool = SKIM.include_judgment,
     force: bool = False,
+    experiment: str | None = None,
+    fallback: bool = True,
     snapshot: Snapshot | None = None,
 ) -> ReadingRun:
     config = ReadingTaskConfig(
@@ -187,22 +230,24 @@ def write_skim_note(
         skill=skill,
         grouping=grouping,
         timeout=timeout,
-        reviewer=reviewer,
+        fallbacks=fallbacks,
         include_judgment=include_judgment,
     )
-    return launch(papers, {"skim": config}, force, snapshot)
+    return launch(papers, {"skim": config}, force, snapshot, fallback, experiment)
 
 
 def write_interested_note(
     papers: Inputs,
     *,
-    model: str = INTERESTED.model,
+    model: Model = INTERESTED.model,
     skill: Skill | None = None,
     grouping: Grouping = INTERESTED.grouping,
     timeout: int = INTERESTED.timeout,
-    reviewer: str | None = INTERESTED.reviewer,
+    fallbacks: tuple[Model, ...] = READING_FALLBACKS,
     include_judgment: bool = INTERESTED.include_judgment,
     force: bool = False,
+    experiment: str | None = None,
+    fallback: bool = True,
     snapshot: Snapshot | None = None,
 ) -> ReadingRun:
     config = ReadingTaskConfig(
@@ -210,7 +255,23 @@ def write_interested_note(
         skill=skill,
         grouping=grouping,
         timeout=timeout,
-        reviewer=reviewer,
+        fallbacks=fallbacks,
         include_judgment=include_judgment,
     )
-    return launch(papers, {"interested": config}, force, snapshot)
+    return launch(papers, {"interested": config}, force, snapshot, fallback, experiment)
+
+
+def write_featured_note(
+    paper: Paper | str,
+    *,
+    config: ReadingTaskConfig = FEATURED,
+    force: bool = False,
+    experiment: str | None = None,
+    fallback: bool = True,
+    snapshot: Snapshot | None = None,
+) -> ReadingResult:
+    inputs = [paper.name if isinstance(paper, Paper) else paper]
+    run = launch(inputs, {"featured": config}, force, snapshot, fallback, experiment)
+    if run.missing:
+        raise PaperUnavailable(next(iter(run.missing.values())))
+    return run.results[0]

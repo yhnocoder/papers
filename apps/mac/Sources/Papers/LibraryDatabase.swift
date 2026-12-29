@@ -3,9 +3,11 @@ import SQLite3
 
 final class LibraryDatabase {
     typealias Row = [String: String]
+    let root: URL
     private let db: OpaquePointer
 
     init(_ root: URL) throws {
+        self.root = root
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         var connection: OpaquePointer?
         let file = root.appending(path: "library.sqlite")
@@ -19,9 +21,13 @@ final class LibraryDatabase {
         try execute("PRAGMA foreign_keys=ON")
         let tables = try rows("SELECT name FROM sqlite_master WHERE type='table'")
         let present = Set(tables.compactMap { $0["name"] })
+        if !present.isSuperset(of: ["feature_selections", "reading_progress", "personal_notes", "annotations"]) {
+            try transaction { try script("reader") }
+        }
         if !present.isSuperset(of: ["terms", "term_locks", "paper_terms", "context_edits", "magazines", "editions", "papers"]) {
             try transaction {
-                for name in ["schema", "publication", "0001_magazines"] {
+                let scripts = ["glossary/schema", "publication", "migrations/library/0001_magazines"]
+                for name in scripts {
                     guard sqlite3_exec(db, try sql(name), nil, nil, nil) == SQLITE_OK else { throw error }
                 }
             }
@@ -31,7 +37,7 @@ final class LibraryDatabase {
     deinit { sqlite3_close(db) }
 
     func sql(_ name: String) throws -> String {
-        try String(contentsOf: asset("Glossary/\(name).sql"), encoding: .utf8)
+        try String(contentsOf: asset("SQL/\(name).sql"), encoding: .utf8)
     }
 
     private var error: MagazineError {

@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -208,3 +209,29 @@ def figures(
         print(json.dumps({"paper": paper.name, "figures": rows}, ensure_ascii=False))
     else:
         show_figures(paper.name, rows)
+
+
+@commands.command("translate", help="Translate one paper with Tongtu and print the local Chinese PDF path.")
+def translate_paper(paper: str):
+    from ..translation import translate
+
+    previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        print(translate(paper))
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+@commands.command("feature", help="Write a Featured note for one paper and print its local manifest path.")
+def feature_paper(paper: str, force: bool = False):
+    from ..featured import feature
+
+    print(feature(paper, force=force))
+
+
+@commands.command("feature-glossary", help="Index one selection of saved Featured notes, reviewing new terms together.")
+def feature_glossary_command(papers: list[str]):
+    from ..featured import feature_glossary
+
+    result = feature_glossary(resolve_many(papers))
+    print(result.model_dump_json(indent=2))

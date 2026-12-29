@@ -49,8 +49,8 @@ html.grab{cursor:grab}html.dragging,html.dragging *{cursor:grabbing!important;us
 .st-head .by a:hover{border-color:var(--accent)}
 .fig{flex:none;margin:0 0 14px}
 .plate{display:grid;place-items:center;background:rgb(120 100 70 / .09);border-radius:5px;padding:10px 12px}
-.plate img{cursor:zoom-in;display:block;max-width:100%;height:auto;mix-blend-mode:multiply;filter:saturate(.86)}
-.fig figcaption{font:400 13.5px/1.65 var(--serif);color:var(--mute);margin-top:8px;text-wrap:pretty}
+.plate img{cursor:zoom-in;display:block;max-width:100%;max-height:480px;height:auto;object-fit:contain;mix-blend-mode:multiply;filter:saturate(.86)}
+.fig figcaption{font:400 12px/1.5 var(--serif);color:var(--mute);margin-top:8px;text-wrap:pretty}
 .fig figcaption b{font:500 12px/1 var(--sans);letter-spacing:.08em;color:var(--accent);margin-right:.7em}
 .cols{flex:1 1 0;min-height:0;display:flex;gap:30px;font-size:14.5px;line-height:1.74}
 .col{flex:1 1 0;min-width:0;overflow:hidden;position:relative}

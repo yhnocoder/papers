@@ -190,7 +190,7 @@ body{overflow-x:clip}
 .plate{display:grid;place-items:center;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
 .plate img{display:block;mix-blend-mode:multiply;filter:saturate(.86);transition:filter .4s}
 .plate:hover img{filter:none}
-.fig figcaption{font:400 13.5px/1.65 var(--serif);color:var(--mute);margin-top:8px;text-wrap:pretty}
+.fig figcaption{font:400 12px/1.5 var(--serif);color:var(--mute);margin-top:8px;text-wrap:pretty}
 .fig.beside{display:grid;align-items:end}
 .fig.beside figcaption{margin:0;padding-bottom:2px}
 

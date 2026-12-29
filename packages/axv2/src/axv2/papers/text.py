@@ -41,6 +41,7 @@ class Text:
     figures: tuple[Figure, ...] = ()
 
     sections: tuple[tuple[str, str], ...] = ()
+    exhibits: tuple[tuple[str, str], ...] = ()
 
     def figure_index(self) -> str:
         if not self.figures:

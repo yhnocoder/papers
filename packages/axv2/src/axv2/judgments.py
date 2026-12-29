@@ -5,11 +5,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from prefect.cache_policies import INPUTS
+from prefect.futures import wait
 
-from .agent import Skill, run_agent
+from .agent import MissingOutput, Model, Skill, run_agent
 
 SKILLS = Path(__file__).parent / "skills"
-JUDGMENT_CACHE = INPUTS - "timeout"
+JUDGMENT_CACHE = INPUTS - "timeout" - "fallback"
 
 
 def check(folder: Path, *args: str) -> None:
@@ -36,11 +37,13 @@ def freeze(skill: Skill | None, stage: str) -> Skill:
     return chosen
 
 
-def judge(folder: Path, rows: list[dict], skill: Skill, model: str, timeout: int) -> list[dict]:
+def judge(folder: Path, rows: list[dict], skill: Skill, model: Model, timeout: int) -> list[dict]:
     papers = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
     (folder / "papers.jsonl").write_text(papers, encoding="utf-8")
-    run_agent(folder, skill, model, timeout)
+    run_agent(folder, skill, model, timeout, expect=["judged.jsonl"])
     result = folder / "judged.jsonl"
+    if not result.is_symlink() and (not result.exists() or result.stat().st_size == 0):
+        raise MissingOutput("Missing or empty judged.jsonl")
     if result.is_symlink() or not result.is_file():
         raise ValueError("Expected a regular judged.jsonl from agentrun")
     output = result.read_text(encoding="utf-8")
@@ -59,5 +62,5 @@ def check_input_format(saved: str, current: str) -> None:
 
 
 def collect(futures):
-    futures.wait()
-    return {r.id: r for batch in futures.result() for r in batch}
+    wait(futures)
+    return {r.id: r for future in futures for r in future.result()}

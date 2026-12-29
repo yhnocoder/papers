@@ -46,15 +46,10 @@ extension NavigationChecks {
         let ids = issue.articles.compactMap { $0.note == nil ? nil : $0.id }
         var pending = FeatureRecord()
         pending.candidates = [ids[0], ids[1], ids[2]]
-        var durations: [TimeInterval] = [180, 60, 75]
-        pending.confirm(at: Date().addingTimeInterval(-90)) { durations.removeFirst() }
+        pending.confirm()
+        pending.complete(ids[2])
+        pending.complete(ids[1])
         let draft = FeatureDraft(issue, record: pending)
-        draft.resume()
-        draft.resume()
-        let deadline = ContinuousClock.now + .seconds(5)
-        while draft.record.completed.count < 2 && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
         precondition(draft.ids(.active) == [ids[0]] && draft.counter == "2/3")
         precondition(draft.proofs.compactMap(\.article.id) == [ids[1], ids[2]])
         draft.toggle(ids[3])
@@ -101,54 +96,36 @@ extension NavigationChecks {
         precondition(draft.counter == "0/1" && draft.ids(.active) == [first.id!] && draft.ids(.candidates) == [second.id!])
         draft.generate()
         precondition(draft.counter == "0/2" && draft.ids(.active) == [first.id!, second.id!])
-        precondition(draft.record.batch[0] == firstJob && draft.record.batch.allSatisfy { $0.interval != nil })
+        precondition(draft.record.batch[0] == firstJob)
         draft.cancel()
         precondition(!draft.generating && draft.remaining == 2)
 
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let journal = folder.appending(path: "featured.json")
-        let archive = FeatureArchive(file: journal)
+        let archive = try FeatureArchive(LibraryDatabase(folder))
         var record = draft.record
-        let now = Date(timeIntervalSinceReferenceDate: 1000)
-        record.confirm(at: now)
-        precondition(record.batch.allSatisfy { $0.interval?.start == now && (60...180).contains($0.interval!.duration) })
-        let intervals = record.batch.compactMap(\.interval)
-        let midpoint = now.addingTimeInterval(30)
-        let expected = intervals.reduce(0.0) { $0 + 30 / $1.duration } / 2
-        precondition(abs(record.batchProgress(at: midpoint)! - expected) < 1e-6)
+        record.confirm()
         record.complete(second.id!)
         record.complete(second.id!)
         precondition(record.active == [first.id!] && record.completed == [second.id!])
-        precondition(record.batch[0].interval == intervals[0] && record.batch[1].interval == nil)
-        precondition(abs(record.batchProgress(at: midpoint)! - (0.5 + 15 / intervals[0].duration)) < 1e-6)
         var filtered = record
         filtered.retain([second.id!])
         precondition(!filtered.generating && filtered.completed == [second.id!])
         record.candidates = [notes[3].id!]
-        record.confirm(at: midpoint)
-        precondition(record.batch[0].interval == intervals[0] && record.batch[2].interval?.start == midpoint)
+        record.confirm()
         record.candidates = [notes[4].id!]
         archive[issue.date] = record
         archive.flush()
-        let reopened = FeatureArchive(file: journal)
+        let reopened = try FeatureArchive(LibraryDatabase(folder))
         precondition(reopened[other.date].selected.isEmpty)
-        let restoredBook = reopened.restoring([issue, other], at: midpoint)[0]
-        precondition(restoredBook.insert?.articleID(on: 3) == second.id && restoredBook.pages == issue.pages + 2)
-        let restoredDraft = FeatureDraft(restoredBook, record: reopened[issue.date])
-        precondition(restoredDraft.counter == "1/3" && restoredDraft.record == record && restoredDraft.ready)
-        precondition(restoredDraft.ids(.active) == [first.id!, notes[3].id!] && restoredDraft.ids(.completed) == [second.id!])
-        precondition(restoredDraft.ids(.candidates) == [notes[4].id!])
-        let elapsedBook = reopened.restoring([issue], at: midpoint.addingTimeInterval(181))[0]
-        reopened.flush()
-        let elapsed = FeatureArchive(file: journal)[issue.date]
-        precondition(!elapsed.generating && elapsed.completed == [first.id!, second.id!, notes[3].id!])
-        precondition(elapsedBook.insert?.proofs.compactMap(\.article.id) == elapsed.completed)
-        precondition(elapsed.candidates == [notes[4].id!])
+        let restored = reopened[issue.date]
+        precondition(restored.completed == [second.id!] && !restored.generating)
+        precondition(restored.candidates == [first.id!, notes[3].id!, notes[4].id!])
+        precondition(reopened.restoring([issue])[0].insert == nil)
+        precondition(reopened[issue.date].completed.isEmpty)
         record.complete(first.id!)
         precondition(record.completed == [first.id!, second.id!] && record.active == [notes[3].id!])
         record.stop()
-        precondition(record.batchProgress(at: midpoint) == nil)
         precondition(record.candidates == [notes[3].id!, notes[4].id!] && record.completed == [first.id!, second.id!])
         let done = FeatureDraft(issue, record: record)
         precondition(done.proofs.map(\.article.id) == [first.id!, second.id!] && done.record.unread.count == 2)
@@ -159,16 +136,6 @@ extension NavigationChecks {
         done.removeCompleted(second.id!)
         precondition(done.edition() == nil && done.remaining == 2)
 
-        // A pre-parallel archive may have completed, running and queued papers together.
-        let legacy = """
-        {"candidates":["\(notes[4].id!)"],"batches":[
-          {"papers":["\(first.id!)","\(second.id!)"],"finished":1},
-          {"papers":["\(notes[3].id!)"],"finished":0}],"mockInterval":{"start":1000,"duration":90}}
-        """
-        let migrated = try JSONDecoder().decode(FeatureRecord.self, from: Data(legacy.utf8))
-        precondition(migrated.active == [second.id!, notes[3].id!] && migrated.completed == [first.id!])
-        precondition(migrated.batch[0].interval == DateInterval(start: now, duration: 90))
-        precondition(migrated.batch[1].interval != nil && migrated.candidates == [notes[4].id!])
         let plates = issue.plates.values.flatMap { $0 }
         let proofs = [second, first].map { article in
             FeatureProof(article: article, note: article.note!, source: plates.first { $0.file == article.figure })
@@ -230,23 +197,22 @@ extension NavigationChecks {
         precondition(history.issue.date == other.date && history.positions[issue.date] == 24)
         history.move(.back)
         precondition(history.issue.insert === printed.insert && history.focus == 24)
-        let file = folder.appending(path: "progress.json")
-        let progress = ReadingProgress(file: file)
+        let progress = try ReadingProgress(LibraryDatabase(folder))
         for page in [4, 6, 23, 29, 37] {
             progress.remember(ReadingPath(printed, at: page))
             progress.flush()
-            let restored = ReadingProgress(file: file).restore(primary: issue, editions: [issue])
+            let restored = try ReadingProgress(LibraryDatabase(folder)).restore(primary: issue, editions: [issue])
             precondition(restored.focus == printed.originalPage(page))
-            let reopened = ReadingProgress(file: file).restore(primary: printed, editions: [printed])
+            let reopened = try ReadingProgress(LibraryDatabase(folder)).restore(primary: printed, editions: [printed])
             precondition(reopened.focus == page)
-            let changed = ReadingProgress(file: file).restore(primary: replacement, editions: [replacement])
+            let changed = try ReadingProgress(LibraryDatabase(folder)).restore(primary: replacement, editions: [replacement])
             precondition(changed.focus == replacement.remap(page, from: printed))
         }
         // Old progress files store a page relative to the original issue.
         progress.remember(ReadingPath(issue, at: 13))
         progress.flush()
-        let previous = ReadingProgress(file: file).restore(primary: printed, editions: [printed])
+        let previous = try ReadingProgress(LibraryDatabase(folder)).restore(primary: printed, editions: [printed])
         precondition(previous.focus == 17)
-        print("Verified selection bar transitions, per-title selection, parallel generation, legacy archives, Featured pages, navigation and progress")
+        print("Verified selection bar transitions, per-title selection, completion order, interrupted jobs, Featured pages, navigation and progress")
     }
 }

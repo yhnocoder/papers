@@ -60,14 +60,15 @@ if [[ ! -d "$serif" ]] || ! cmp -s Tools/fonts/package-lock.json .build/fonts/pa
 fi
 mkdir -p "$resources/Serif"
 cp "$serif"/files/*-{400,600,700,900}-normal.woff2 "$serif/LICENSE" "$resources/Serif/"
-cp ../web/site/{paper,oil,crease}.webp Resources/{Calendar.png,Edges.bin,Desk.metal,Turn.metal,Ink.metal} "$resources/"
+cp ../web/site/{paper,oil,crease}.webp Resources/{Edges.bin,Desk.metal,Turn.metal,Ink.metal} "$resources/"
 ditto "$ref/Pages" "$resources/Pages"
 if [[ -d "$ref/Issues" ]]; then ditto "$ref/Issues" "$resources/Issues"; fi
 node Tools/import-edition.mjs ../../packages/press/test/fixtures/edition-2026-12-10.json "$ref/Pages" "$resources/Pages"
 axv=../../packages/axv2/src/axv2
-mkdir -p "$resources/Glossary"
-cp "$axv"/glossary/*.sql "$axv"/publishing/migrations/0001_magazines.sql "$resources/Glossary/"
-cp "$axv"/publishing/schema.sql "$resources/Glossary/publication.sql"
+if [[ -x ../../packages/axv2/.venv/bin/axv2 ]]; then
+  echo "$(cd ../../packages/axv2 && pwd)/.venv/bin/axv2" > "$resources/axv2.path"
+fi
+cp -R "$axv/sql/" "$resources/SQL"
 cargo rustc --locked --manifest-path ../../packages/glossary-search/Cargo.toml --lib --release --features swift --crate-type staticlib
 swift build -c release --product Papers
 products=$(swift build -c release --show-bin-path)
@@ -77,7 +78,9 @@ mv "$app/Contents/MacOS/Papers.new" "$app/Contents/MacOS/Papers"
 codesign --force --sign - "$app"
 if [[ "${1:-}" == "--check-navigation" ]]; then
   cp "$ref/Newsreader.woff2" .build/
-  swiftc -swift-version 6 -module-cache-path .build/modules Sources/Papers/{EditionSource,Magazine,Navigation,ReadingProgress,Stack,OverviewLayout,FeaturedInsert,FeatureProof,FeatureDraft,FeatureArchive,TitleMark}.swift Tests/{NavigationChecks,FeatureChecks}.swift -o .build/NavigationChecks
+  cp -R "$resources/SQL" .build/
+  swiftc -swift-version 6 -module-cache-path .build/modules -I "$products" "$products"/{MarkdownUI,MarkdownCore,CodeUI,CodeCore,TypesetCore,TestGuard}.o \
+    Sources/Papers/{ArticleResources,TitleLayout,EditionSource,Magazine,Navigation,LibraryDatabase,ReadingProgress,Stack,OverviewLayout,FeaturedInsert,FeatureProof,FeatureDraft,FeatureJob,FeatureArchive,TitleMark}.swift Tests/{NavigationChecks,FeatureChecks}.swift -o .build/NavigationChecks
   .build/NavigationChecks "$resources/Pages/issue.json"
 fi
 if [[ "${1:-}" == "--compare" ]]; then

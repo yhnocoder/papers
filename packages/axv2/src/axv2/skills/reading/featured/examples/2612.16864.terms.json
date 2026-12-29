@@ -1,0 +1,43 @@
+{
+  "terms": {
+    "rope": {
+      "context": "按附录 A 从零计数。块长为 128 时，F 的存储起点是 640，计算位置编码时从 384 开始。",
+      "candidate": {
+        "name": "RoPE",
+        "english": "Rotary Position Embedding",
+        "aliases": [
+          "旋转位置编码"
+        ],
+        "definition": "按位置旋转查询向量和键向量的各对分量，让两者的内积携带相对位置信息。"
+      }
+    },
+    "context-parallelism": {
+      "context": "各卡分到同样多的 token，所需的激活显存和主注意力的工作量都比较接近。索引器则还要考虑每个位置能看到多长的历史。",
+      "candidate": {
+        "name": "上下文并行",
+        "english": "Context Parallelism",
+        "aliases": [
+          "CP"
+        ],
+        "definition": "沿序列维度把同一个样本分到多张卡上，每张卡计算其中一部分位置，并交换注意力计算需要的历史信息。"
+      }
+    },
+    "prefix-tree": {
+      "candidate": {
+        "name": "前缀树",
+        "english": "Prefix Tree",
+        "definition": "把多条序列从起点起相同的部分存成公共路径，在首次不同的位置分支的树形结构。",
+        "aliases": [
+          "Trie"
+        ]
+      },
+      "context": "图像输入不能只比较占位符，还要核对具体是哪幅图、覆盖哪些位置、各个图像特征放在哪里。"
+    },
+    "block-sparse-attention": {
+      "context": "这里以 MiniMax-M3.1 的 MSA 为例。换成 MiniMax-M4 的 MSA2，每个 KV 块只有 16 个 token。"
+    },
+    "sparse-attention-indexer": {
+      "context": "这里的候选单位是 KV 块。每层都要重新打分，建树时可以预先确定哪些位置参与打分。"
+    }
+  }
+}

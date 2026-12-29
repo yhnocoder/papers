@@ -286,6 +286,7 @@ export function compose(src: BookSource, book: HTMLElement): BookLayout {
   const stories = src.stories.map((s) => titled(s, c.lay(s, "Featured", false)));
   let interested: number | null = null;
   let notes: Titled[] = [];
+  if (!src.notes.length && src.guides.interested) c.flow("Interested", "", children(src.guides.interested));
   if (src.notes.length) {
     interested = c.opener("Interested", src.day, src.notes);
     if (src.guides.interested) c.flow("Interested", "cover" in src.front ? "" : "Interested 导读", children(src.guides.interested));
@@ -353,7 +354,7 @@ function sample(src: BookSource): string[] {
   const story = (s: BookStory, label: Label) =>
     `<section class="page left">${head(s, label).outerHTML}<div class="cols"><div class="col">${s.items.map((item) => (item.kind === "fig" ? `<figure class="fig"><figcaption><b>图 0123456789</b>${item.caption}</figcaption></figure>` : item.kind === "h" ? `<h4>${item.html}</h4>` : `<p>${item.html}</p>`)).join("")}</div></div></section>`;
   const folio = `<div class="folio"><span>0123456789</span><span>${esc(src.label)}目录本期 Featured Interested Skim Related Dropped</span></div>`;
-  const named = [...new Set([...src.notes, ...src.shorts, ...src.related].flatMap((q) => q.directions))].join("");
+  const named = [...new Set([...src.stories, ...src.notes, ...src.shorts, ...src.related].flatMap((q) => q.directions))].join("");
   const firsts = `${src.notes[0]?.title ?? ""}<em>等 0123456789 篇</em><span lang="en">${src.related[0]?.en ?? ""}</span>`;
   return [
     `<section class="page left">${folio}<h2 class="kick">今日导读目 录本 期 Interested 导读本版篇 Related · Dropped</h2><div class="cols"><div class="col">${"guide" in src.front ? src.front.guide : src.front.cover}${src.guides.interested}${src.guides.skim}${src.guides.related}</div></div><ol class="toc"><li class="tier-featured"><small>Featured</small><a>0123456789 篇</a><i>0123456789</i></li><li class="sec"><small>Interested Related Dropped</small><a>篇${firsts}</a></li></ol><p class="big">0123456789<small>篇新论文</small></p><div class="end"><p class="fin">本期完</p></div><div class="opn"><h1 lang="en">Interested Related</h1><div class="n"><span>${esc(src.day)}0123456789</span><b><i>0123456789</i> 篇</b></div><ul><li><span>${esc(named)}</span><b>0123456789</b></li></ul></div></section>`,

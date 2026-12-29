@@ -47,7 +47,7 @@ def image_names(note: Note) -> set[str]:
     if len(matches) != note.body.count("!["):
         raise ValueError(f"Invalid image in {note.paper.name}")
     names = set()
-    for caption, src in matches:
+    for caption, src, _ in matches:
         path = Path(src)
         if not caption.strip() or not src.startswith("figures/") or ".." in path.parts or src != path.as_posix():
             raise ValueError(f"Invalid image link: {src}")
@@ -127,6 +127,38 @@ class Day:
         return result
 
     @property
+    def featured(self) -> list[Note]:
+        return [n for n in self.notes if n.kind == "featured"]
+
+    def with_featured(self, selections: dict[str, str] | None = None) -> Self:
+        from . import featured, glossary
+        from .publishing.magazine import load_version
+
+        if selections is None:
+            selections = featured.selections(self.date.isoformat())
+        current = glossary.snapshot()
+
+        available = {n.paper.name: n for n in self.interested + self.featured}
+        if missing := selections.keys() - available.keys():
+            raise ValueError(f"Not in Interested or Featured: {sorted(missing)}")
+        notes = [n for n in self.notes if n.paper.name not in selections]
+        figures = self.figures.copy()
+        definitions = {t.id: t for t in self.glossary.terms}
+        for name, revision in selections.items():
+            note, files = load_version(available[name].paper, revision, "featured")
+            if note.terms.keys() != note.mentions(note.body).keys():
+                raise ValueError(f"Unresolved references in {name}. Run feature-glossary before publishing.")
+            notes.append(note)
+            figures.pop(name, None)
+            if files:
+                figures[name] = files
+        definitions.update({t.id: t for t in current.terms})
+        terms = vocabulary(notes, definitions.values(), self.glossary.relations, {}, self.glossary.previous)
+        edition = replace(self, notes=notes, figures=figures, glossary=terms, path=None, created=datetime.now(UTC))
+        edition.validate()
+        return edition
+
+    @property
     def interested(self) -> list[Note]:
         return [n for n in self.notes if n.kind == "interested"]
 
@@ -190,7 +222,8 @@ class Day:
         for kind in ("interested", "skim"):
             section = getattr(self.briefing, kind)
             papers = {n.paper.name for n in self.notes if n.kind == kind}
-            if bool(section) != bool(papers) or (section and any(p.name not in papers for p in section.papers)):
+            allowed = papers | ({n.paper.name for n in self.featured} if kind == "interested" else set())
+            if (papers and not section) or (section and any(p.name not in allowed for p in section.papers)):
                 raise ValueError(f"Missing or mismatched {kind} briefing")
 
     def save(self, path: Path | str | None = None) -> Path:

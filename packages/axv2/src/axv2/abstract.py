@@ -1,21 +1,21 @@
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from prefect import flow, task, unmapped
+from prefect import flow, task
 from prefect.cache_policies import INPUTS, RUN_ID
 from prefect.runtime import flow_run
 from pydantic import BaseModel, PositiveInt
 
-from .agent import Skill, agent_sessions
+from .agent import FALLBACKS, Model, Skill, agent_sessions, batch_task, run_with_fallback
 from .catalog import Record, announced, lookup
 from .grouping import Grouping, group
 from .judgments import JUDGMENT_CACHE, check_input_format, collect, freeze, judge
 from .papers import Paper, paper_names
 from .skills.abstract.schema import JUDGMENT
 from .skills.abstract.schema import AnyJudgment as AbstractJudgment
+from .usage import measured
 
 DEFAULT_GROUPING = Grouping(max_papers=100)
 INPUT_FORMAT_VERSION = "abstract-v1"
@@ -33,7 +33,7 @@ class AbstractRun:
     papers: list[Paper]
     results: list[AbstractResult]
     grouping: Grouping
-    model: str
+    model: str | Model
 
     @property
     def passed(self) -> list[Paper]:
@@ -75,39 +75,47 @@ def prepare_abstract(papers: date | list[str]) -> list[Record]:
     return announced(papers) if isinstance(papers, date) else lookup(papers)
 
 
-@task(task_run_name="abstract-{batch[0].id}", persist_result=True, cache_policy=JUDGMENT_CACHE, retries=0)
+@task(persist_result=True, cache_policy=JUDGMENT_CACHE, retries=0)
 def judge_abstract(
-    batch: list[Record], skill: Skill, model: str, timeout: int, experiment: UUID | None, input_format: str
+    batch: list[Record],
+    skill: Skill,
+    model: str | Model,
+    timeout: int,
+    experiment: str | None,
+    input_format: str,
+    fallback: bool = True,
 ) -> list[AbstractJudgment]:
-    with TemporaryDirectory() as tmp:
-        folder = Path(tmp)
-        rows = judge(folder, prepare(folder, batch), skill, model, timeout)
+    def attempt(folder: Path, selected: Model):
+        rows = judge(folder, prepare(folder, batch), skill, selected, timeout)
         return [JUDGMENT.validate_python(row) for row in rows]
+
+    return run_with_fallback(model, FALLBACKS if fallback else (), attempt)
 
 
 @flow(persist_result=True, retries=0)
+@measured
 def abstract_flow(
     papers: date | list[str],
     skill: Skill,
-    model: str,
+    model: str | Model,
     grouping: Grouping,
     timeout: PositiveInt,
-    experiment: UUID | None,
+    experiment: str | None,
     input_format: str,
+    fallback: bool = True,
+    force: bool = False,
 ) -> AbstractRun:
     check_input_format(input_format, INPUT_FORMAT_VERSION)
     with agent_sessions(model):
         records = prepare_abstract(papers)
         lengths = {p.id: len(paper_text(p)) for p in records} if grouping.max_chars else None
         batches = group(records, grouping, lengths)
-        futures = judge_abstract.map(
-            batches,
-            skill=unmapped(skill),
-            model=model,
-            timeout=timeout,
-            experiment=experiment,
-            input_format=input_format,
-        )
+        futures = [
+            batch_task(judge_abstract, model, "Abstract", i, len(batches), len(batch), force=force).submit(
+                batch, skill, model, timeout, experiment, input_format, fallback
+            )
+            for i, batch in enumerate(batches, 1)
+        ]
         judged = collect(futures)
         inputs = [p.paper for p in records]
         return AbstractRun(
@@ -123,10 +131,12 @@ def abstract(
     papers: date | str | list[str] | list[Paper],
     *,
     skill: Skill | None = None,
-    model: str = "sonnet",
+    model: str | Model = "sonnet",
     grouping: Grouping = DEFAULT_GROUPING,
     timeout: int = 900,
     force: bool = False,
+    experiment: str | None = None,
+    fallback: bool = True,
 ) -> AbstractRun:
     if isinstance(papers, str):
         papers = date.fromisoformat(papers)
@@ -137,6 +147,8 @@ def abstract(
         model=model,
         grouping=grouping,
         timeout=timeout,
-        experiment=uuid4() if force else None,
+        experiment=experiment,
+        force=force,
         input_format=INPUT_FORMAT_VERSION,
+        fallback=fallback,
     )

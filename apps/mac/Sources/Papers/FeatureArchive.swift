@@ -1,20 +1,16 @@
 import Foundation
 
 struct FeatureRecord: Codable, Equatable, Sendable {
-    struct Job: Codable, Equatable {
-        let id: String
-        // A finished paper keeps its place until the whole batch settles.
-        var interval: DateInterval?
-    }
-
     var candidates = [String]()
-    private var finished = [String]()
-    private(set) var batch = [Job]()
+    private(set) var batch = [String]()
+    private(set) var completed = [String]()
     private(set) var unread = Set<String>()
+    private(set) var versions = [String: Int]()
 
-    var active: [String] { batch.compactMap { $0.interval == nil ? nil : $0.id } }
-    var completed: [String] { finished + batch.compactMap { $0.interval == nil ? $0.id : nil } }
-    var selected: [String] { finished + batch.map(\.id) + candidates }
+    private(set) var revisions = [String: String]()
+
+    var active: [String] { batch.filter { !completed.contains($0) } }
+    var selected: [String] { completed + active + candidates }
     var generating: Bool { !batch.isEmpty }
 
     init() {}
@@ -22,130 +18,118 @@ struct FeatureRecord: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let data = try decoder.container(keyedBy: CodingKeys.self)
         candidates = try data.decode([String].self, forKey: .candidates)
-        if data.contains(.batch) {
-            finished = try data.decode([String].self, forKey: .finished)
-            batch = try data.decode([Job].self, forKey: .batch)
-            unread = try data.decode(Set<String>.self, forKey: .unread)
-        } else {
-            // Older archives tracked a completed prefix and a single running timer.
-            enum OldKey: CodingKey { case batches, mockInterval }
-            struct OldBatch: Decodable { let papers: [String]; let finished: Int }
-            let old = try decoder.container(keyedBy: OldKey.self)
-            let groups = try old.decode([OldBatch].self, forKey: .batches)
-            var first = try old.decodeIfPresent(DateInterval.self, forKey: .mockInterval)
-            let now = Date()
-            for group in groups {
-                let count = min(group.papers.count, max(0, group.finished))
-                finished += group.papers.prefix(count)
-                for id in group.papers.dropFirst(count) {
-                    let interval = first ?? DateInterval(start: now, duration: Self.mockDuration())
-                    batch.append(Job(id: id, interval: interval))
-                    first = nil
-                }
-            }
-        }
+        completed = try data.decode([String].self, forKey: .completed)
+        batch = try data.decode([String].self, forKey: .batch)
+        unread = try data.decode(Set<String>.self, forKey: .unread)
+        versions = try data.decode([String: Int].self, forKey: .versions)
+        revisions = try data.decodeIfPresent([String: String].self, forKey: .revisions) ?? [:]
+        stop()
     }
 
-    static func mockDuration() -> TimeInterval { .random(in: 60...180) }
-
-    mutating func confirm(at now: Date = Date(), duration: () -> TimeInterval = Self.mockDuration) {
-        for id in candidates {
-            batch.append(Job(id: id, interval: DateInterval(start: now, duration: duration())))
-        }
+    mutating func confirm() {
+        batch += candidates
         candidates.removeAll()
     }
 
-    func batchProgress(at now: Date) -> Double? {
-        guard generating else { return nil }
-        let total = batch.reduce(0.0) { sum, job in
-            guard let interval = job.interval, interval.duration > 0 else { return sum + 1 }
-            return sum + min(1, max(0, now.timeIntervalSince(interval.start) / interval.duration))
-        }
-        return total / Double(batch.count)
-    }
-
-    mutating func complete(_ id: String) {
-        guard let index = batch.firstIndex(where: { $0.id == id && $0.interval != nil }) else { return }
-        batch[index].interval = nil
+    mutating func complete(_ id: String, version: Int? = nil, revision: String? = nil) {
+        guard active.contains(id) else { return }
+        revisions[id] = revision
+        versions[id] = version
+        let done = Set(completed + [id])
+        completed = completed.filter { !batch.contains($0) } + batch.filter { done.contains($0) }
         unread.insert(id)
-        settle()
+        if active.isEmpty { batch.removeAll() }
     }
 
-    mutating func finishElapsed(at now: Date) {
-        for job in batch {
-            if let end = job.interval?.end, end <= now { complete(job.id) }
-        }
+    mutating func include(_ paper: EditionSource.Paper) {
+        completed.append(paper.id)
+        versions[paper.id] = paper.version
+        revisions[paper.id] = paper.revision
+    }
+
+    mutating func pin(_ id: String, revision: String) {
+        if completed.contains(id) { revisions[id] = revision }
+    }
+
+    mutating func retry(_ id: String) {
+        batch.removeAll { $0 == id }
+        completed.removeAll { $0 == id }
+        unread.remove(id)
+        revisions[id] = nil
+        versions[id] = nil
+        if !candidates.contains(id) { candidates.append(id) }
+        if active.isEmpty { batch.removeAll() }
     }
 
     mutating func markRead() { unread.removeAll() }
 
     mutating func stop() {
         candidates = active + candidates
-        finished = completed
         batch.removeAll()
     }
 
-    private mutating func settle() {
-        if batch.allSatisfy({ $0.interval == nil }) {
-            finished += batch.map(\.id)
-            batch.removeAll()
-        }
-    }
-
     mutating func retain(_ ids: Set<String>) {
-        var available = ids
-        finished = finished.filter { available.remove($0) != nil }
-        batch = batch.filter { available.remove($0.id) != nil }
-        candidates = candidates.filter { available.remove($0) != nil }
+        completed.removeAll { !ids.contains($0) }
+        batch.removeAll { !ids.contains($0) }
+        candidates.removeAll { !ids.contains($0) }
+        revisions = revisions.filter { ids.contains($0.key) }
+        versions = versions.filter { ids.contains($0.key) }
         unread.formIntersection(completed)
-        settle()
+        if active.isEmpty { batch.removeAll() }
     }
 }
 
 @MainActor
 final class FeatureArchive {
-    private let file: URL
+    let root: URL
     private let writer = DispatchQueue(label: "Papers.FeatureArchive", qos: .utility)
-    private var records: [String: FeatureRecord]
+    private var records = [String: FeatureRecord]()
+    private var published = [String: [EditionSource.Paper]]()
 
-    init(file: URL) {
-        self.file = file
-        records = (try? JSONDecoder().decode([String: FeatureRecord].self, from: Data(contentsOf: file))) ?? [:]
+    init(_ db: LibraryDatabase) throws {
+        root = db.root
+        for row in try db.rows("SELECT day, record FROM feature_selections") {
+            guard let day = row["day"], let json = row["record"] else { continue }
+            records[day] = try JSONDecoder().decode(FeatureRecord.self, from: Data(json.utf8))
+        }
     }
 
-    func restoring(_ editions: [Magazine], at now: Date = Date()) -> [Magazine] {
-        var resuming = false
-        let restored = editions.map { issue in
-            guard var record = records[issue.date] else { return issue }
-            if record.generating {
-                record.finishElapsed(at: now)
-                records[issue.date] = record
-                resuming = true
+    func restoring(_ editions: [Magazine]) -> [Magazine] {
+        editions.map { issue in
+            guard let record = records[issue.date] else { return issue }
+            published[issue.date] = issue.source?.papers.filter {
+                $0.tier == "featured" && record.versions[$0.id] == $0.version && record.revisions[$0.id] == $0.revision
             }
-            guard !record.completed.isEmpty else { return issue }
-            return FeatureDraft(issue, record: record).edition() ?? issue
+            let draft = FeatureDraft(issue, record: record, root: root)
+            self[issue.date] = draft.record
+            return draft.edition() ?? issue
         }
-        // Persist elapsed jobs and the new deadlines assigned to legacy queued papers.
-        if resuming { save() }
-        return restored
     }
 
     subscript(date: String) -> FeatureRecord {
         get { records[date] ?? FeatureRecord() }
         set {
-            guard records[date] != newValue else { return }
-            records[date] = newValue.selected.isEmpty ? nil : newValue
-            save()
-        }
-    }
-
-    private func save() {
-        writer.async { [file, records] in
-            do {
-                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try JSONEncoder().encode(records).write(to: file, options: .atomic)
-            } catch {
-                NSLog("无法保存选稿：%@", error.localizedDescription)
+            var saved = newValue
+            for paper in published[date] ?? [] where !saved.completed.contains(paper.id) {
+                saved.include(paper)
+            }
+            guard records[date] != saved else { return }
+            records[date] = saved.selected.isEmpty ? nil : saved
+            writer.async { [root, record = records[date]] in
+                do {
+                    let db = try LibraryDatabase(root)
+                    if let record {
+                        let value = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+                        try db.execute("""
+                            INSERT INTO feature_selections(day, record) VALUES (?, ?)
+                            ON CONFLICT(day) DO UPDATE SET record=excluded.record
+                            """, [date, value])
+                    } else {
+                        try db.execute("DELETE FROM feature_selections WHERE day=?", [date])
+                    }
+                } catch {
+                    NSLog("无法保存选稿：%@", error.localizedDescription)
+                }
             }
         }
     }

@@ -17,15 +17,16 @@ CREATE TABLE IF NOT EXISTS note_versions (
 );
 
 CREATE TABLE IF NOT EXISTS papers (
-    paper TEXT PRIMARY KEY NOT NULL,
+    paper TEXT NOT NULL,
     day TEXT NOT NULL REFERENCES editions(day),
     submitted_at TEXT NOT NULL,
-    tier TEXT NOT NULL CHECK (tier IN ('interested','skim','related')),
+    tier TEXT NOT NULL CHECK (tier IN ('featured','interested','skim','related')),
     title TEXT NOT NULL,
     original_title TEXT NOT NULL,
     summary TEXT,
     revision TEXT,
     refs_hash TEXT NOT NULL,
+    PRIMARY KEY (day, paper),
     FOREIGN KEY (paper, revision) REFERENCES note_versions(paper, revision),
     CHECK ((tier='related') = (revision IS NULL)),
     CHECK ((tier='related') = (summary IS NOT NULL))

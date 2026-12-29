@@ -107,6 +107,7 @@ export function magazineSource(issue: Magazine) {
       return image && { ...image, src: "/" + src };
     }),
   }));
+  const stories = notesOf("featured");
   const notes = notesOf("interested");
   const shorts = notesOf("skim");
   const related = issue.papers.filter((p) => p.tier === "related").map((p) => ({
@@ -123,8 +124,8 @@ export function magazineSource(issue: Magazine) {
       skim: markup.markdown(issue.guides.skim ?? ""),
       related: "",
     },
-    stories: [], notes, shorts, related, dropped: [], droppedPage: "",
-    counts: { featured: 0, interested: notes.length, skim: shorts.length, related: related.length, out: 0 },
+    stories, notes, shorts, related, dropped: [], droppedPage: "",
+    counts: { featured: stories.length, interested: notes.length, skim: shorts.length, related: related.length, out: 0 },
   };
   return { source, terms };
 }

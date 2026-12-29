@@ -5,21 +5,26 @@ import MarkdownUI
 struct ReadingRun {
     let frames: [CGRect]
     let source: NSString
+    let mapping: SourceMap
     let visible: Range<Int>
     let flow: MarkdownFlow?
     let document: MarkdownDocument?
     let hit: (CGPoint, Int) -> Int
     let rects: (Range<Int>) -> [CGRect]
 
-    init?(_ fragment: MarkdownFragment, document: MarkdownDocument, x: CGFloat, y: CGFloat, flow: MarkdownFlow? = nil) {
-        guard let span = fragment.sourceRange, !fragment.lines.isEmpty else { return nil }
+    init?(_ fragment: MarkdownFragment, document: MarkdownDocument, x: CGFloat, y: CGFloat, flow: MarkdownFlow? = nil,
+          blocks: Range<Int>? = nil, mapping: SourceMap) {
+        let lines = blocks.map { range in fragment.lines.filter { range.contains($0.block) } } ?? fragment.lines
+        let ranges = lines.filter { !$0.isRepeated }.map(\.source)
+        guard let first = ranges.map(\.lowerBound).min(), let last = ranges.map(\.upperBound).max() else { return nil }
+        self.mapping = mapping
         self.document = document
         self.flow = flow
         source = document.source as NSString
-        visible = span
-        frames = fragment.lines.map { $0.frame.offsetBy(dx: x, dy: y) }
+        visible = first..<last
+        frames = lines.map { $0.frame.offsetBy(dx: x, dy: y) }
         hit = { point, index in
-            let line = fragment.lines[index]
+            let line = lines[index]
             let local = CGPoint(x: point.x - x, y: line.frame.midY)
             if case .text(let offset) = fragment.hit(local) {
                 return min(line.source.upperBound, max(line.source.lowerBound, offset))
@@ -57,6 +62,11 @@ struct ReadingRun {
     }
 
     init?(_ label: OverviewLayout.Text, x: CGFloat) {
+        if let rich = label.rich {
+            self.init(rich.fragment, document: rich.flow.document, x: x + label.rect.minX, y: label.rect.minY,
+                      flow: rich.flow, mapping: .identity("label", rich.flow.document.source))
+            return
+        }
         let setter = CTFramesetterCreateWithAttributedString(label.string)
         let box = CGRect(origin: .zero, size: label.rect.size).insetBy(dx: 0, dy: -4)
         let frame = CTFramesetterCreateFrame(setter, CFRange(), CGPath(rect: box, transform: nil), nil)
@@ -65,6 +75,7 @@ struct ReadingRun {
 
     private init?(_ text: String, lines: [Line]) {
         guard let first = lines.first, let last = lines.last else { return nil }
+        mapping = .identity("label", text)
         source = text as NSString
         document = nil
         flow = nil
@@ -96,11 +107,56 @@ struct ReadingRun {
 
     static func plain(_ document: MarkdownDocument, _ range: Range<Int>? = nil) -> String {
         let span = range ?? 0..<document.source.utf16.count
-        let result = NSMutableString(string: (document.source as NSString).substring(with: NSRange(span)))
-        for cut in hidden(in: document, span: span) {
+        return projection(document, span).text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func projection(_ document: MarkdownDocument, _ span: Range<Int>) -> (text: String, cuts: [Range<Int>]) {
+        let value = (document.source as NSString).substring(with: NSRange(span))
+        let result = NSMutableString(string: value)
+        var cuts = hidden(in: document, span: span)
+        for match in value.matches(of: /\$([\^_])(?:\{([0-9]+)\}|([0-9]))\$/) {
+            guard let number = match.2 ?? match.3 else { continue }
+            let full = NSRange(match.range, in: value)
+            let part = NSRange(number.startIndex..<number.endIndex, in: value)
+            let start = span.lowerBound + full.location
+            let end = start + full.length
+            guard !cuts.contains(where: { $0.overlaps(start..<end) }) else { continue }
+            let digits = Array(match.1 == "^" ? "⁰¹²³⁴⁵⁶⁷⁸⁹" : "₀₁₂₃₄₅₆₇₈₉")
+            let replacement = String(number.compactMap { $0.wholeNumberValue.map { digits[$0] } })
+            result.replaceCharacters(in: full, with: replacement + String(repeating: " ", count: full.length - part.length))
+            cuts.append((start + part.length)..<end)
+        }
+        cuts.sort { $0.lowerBound < $1.lowerBound }
+        for cut in cuts.reversed() {
             result.deleteCharacters(in: NSRange(location: cut.lowerBound - span.lowerBound, length: cut.count))
         }
-        return (result as String).trimmingCharacters(in: .whitespacesAndNewlines)
+        return (result as String, cuts)
+    }
+
+    static func markdown(_ document: MarkdownDocument, _ span: Range<Int>) -> String {
+        let source = document.source as NSString
+        func slice(_ range: Range<Int>) -> String { source.substring(with: NSRange(range)) }
+        var prefix = "", suffix = ""
+        func visit(_ nodes: [MDInline]) {
+            for node in nodes where node.range.overlaps(span) {
+                guard let inner = node.inner, inner.overlaps(span) else { continue }
+                if node.range.lowerBound < span.lowerBound {
+                    prefix += slice(node.range.lowerBound..<min(inner.lowerBound, span.lowerBound))
+                }
+                if node.range.upperBound > span.upperBound {
+                    suffix = slice(max(inner.upperBound, span.upperBound)..<node.range.upperBound) + suffix
+                }
+                visit(node.children)
+            }
+        }
+        for block in document.blocks where block.range.overlaps(span) {
+            let runs = MarkdownEditing.runs(of: block, in: document)
+            if case .heading = block.kind, let first = runs.first, span.lowerBound == first.first {
+                prefix += slice(block.range.lowerBound..<first.first)
+            }
+            for run in runs { visit(run.inlines) }
+        }
+        return (prefix + slice(span) + suffix).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static func hidden(in document: MarkdownDocument, span: Range<Int>) -> [Range<Int>] {
@@ -139,10 +195,10 @@ final class ReadingSelection {
     private var clicks = 1
 
     let areas: [ArticleArea]
-    private let fullText: (String) -> String
+    private let fullText: (String, Bool) -> String
     private var whole: String?
 
-    init(_ runs: [ReadingRun], areas: [ArticleArea], fullText: @escaping (String) -> String) {
+    init(_ runs: [ReadingRun], areas: [ArticleArea], fullText: @escaping (String, Bool) -> String) {
         self.runs = runs
         self.areas = areas
         self.fullText = fullText
@@ -258,13 +314,14 @@ final class ReadingSelection {
     }
 
     struct Passage: Equatable {
-        struct Span: Equatable {
-            let source: NSString
-            let range: Range<Int>
+        struct Anchor: Codable {
+            let encoding: String
+            let spans: [SourceMap.Span]
         }
         let article: String?
         let quote: String
-        let spans: [Span]
+        let spans: [SourceMap.Span]
+        var anchor: Anchor { Anchor(encoding: "utf16", spans: spans) }
     }
 
     var passage: Passage? {
@@ -272,9 +329,12 @@ final class ReadingSelection {
         guard let first = selected.first else { return nil }
         let id = article(for: first.0)
         guard selected.allSatisfy({ article(for: $0.0) == id }) else { return nil }
-        let quote = text
+        let quote = selected.contains { $0.0.mapping.expandingTerms($0.1) != $0.1 }
+            ? selected.map { $0.0.plain($0.0.mapping.expandingTerms($0.1)) }.joined(separator: "\n\n")
+            : text
         guard !quote.isEmpty else { return nil }
-        let spans = selected.map { Passage.Span(source: $0.0.source, range: $0.1) }
+        let spans = selected.flatMap { $0.0.mapping.spans($0.1) }
+        guard !spans.isEmpty else { return nil }
         return Passage(article: id, quote: quote, spans: spans)
     }
 
@@ -282,26 +342,34 @@ final class ReadingSelection {
         runs.flatMap { run -> [CGRect] in
             guard article(for: run) == passage.article else { return [] }
             return passage.spans.flatMap { span -> [CGRect] in
-                guard run.source == span.source, run.visible.overlaps(span.range) else { return [] }
-                return run.rects(span.range.clamped(to: run.visible))
+                run.mapping.ranges(span).filter { run.visible.overlaps($0) }.flatMap {
+                    run.rects($0.clamped(to: run.visible))
+                }
             }
         }
     }
 
     var rects: [CGRect] { pieces.flatMap { $0.rects($1) } }
-    var text: String {
-        if let whole { return fullText(whole) }
+    var text: String { selectedText(markdown: false) }
+
+    func selectedText(markdown: Bool) -> String {
+        if let whole { return fullText(whole, markdown) }
         var groups = [(ReadingRun, Range<Int>)]()
         for (run, span) in pieces {
-            if let (prior, range) = groups.last, let flow = run.flow, flow === prior.flow {
+            if let (prior, range) = groups.last, let flow = run.flow, flow === prior.flow,
+               range.upperBound >= span.lowerBound ||
+               run.source.substring(with: NSRange(range.upperBound..<span.lowerBound)).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 groups[groups.count - 1].1 = range.lowerBound..<max(range.upperBound, span.upperBound)
             } else { groups.append((run, span)) }
         }
-        return groups.map { $0.plain($1) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return groups.map { run, span in
+            if markdown, let document = run.document { return ReadingRun.markdown(document, span) }
+            return run.plain(span)
+        }.filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
-    func copy(to board: NSPasteboard, article: String? = nil) {
-        let value = article.map(fullText) ?? text
+    func copy(to board: NSPasteboard, article: String? = nil, markdown: Bool = false) {
+        let value = article.map { fullText($0, markdown) } ?? selectedText(markdown: markdown)
         guard !value.isEmpty else { return }
         board.clearContents()
         board.setString(value, forType: .string)
@@ -310,6 +378,9 @@ final class ReadingSelection {
 
 func checkSelection(_ issue: Magazine, sample: Bool = false) throws {
     guard let publication = issue.publication as? TypesetPages else { throw CocoaError(.fileReadCorruptFile) }
+    let excerpt = MarkdownDocument("**初始化** [TTT 层](https://arxiv.org)\n\n第二段")
+    precondition(ReadingRun.markdown(excerpt, 3..<11) == "**始化** [TT](https://arxiv.org)")
+    precondition(ReadingRun.markdown(excerpt, 9..<excerpt.source.utf16.count) == "[TTT 层](https://arxiv.org)\n\n第二段")
     var checked = 0
     var articles = [String: String]()
     for spread in stride(from: sample ? 3 : 1, through: sample ? 3 : issue.pages, by: 2) {
@@ -322,7 +393,7 @@ func checkSelection(_ issue: Magazine, sample: Bool = false) throws {
             let value = selection.text
             precondition(!value.isEmpty && !selection.rects.isEmpty)
             if let title = issue.articles.first(where: { $0.id == area.id })?.title {
-                precondition(value.hasPrefix(title))
+                precondition(value.hasPrefix(ReadingRun.plain(MarkdownDocument(title))))
             }
             if let previous = articles.updateValue(value, forKey: area.id) { precondition(previous == value) }
             for box in selection.rects where box.width > 0 {
@@ -342,13 +413,25 @@ func checkSelection(_ issue: Magazine, sample: Bool = false) throws {
             precondition(selection.begin(b, clicks: 1, extending: false))
             selection.extend(a)
             precondition(selection.text == value)
-            if !value.isEmpty && !selection.rects.isEmpty { checked += 1 }
+            if !value.isEmpty && !selection.rects.isEmpty {
+                checked += 1
+                if let passage = selection.passage {
+                    let anchor = try JSONDecoder().decode(ReadingSelection.Passage.Anchor.self, from: JSONEncoder().encode(passage.anchor))
+                    let restored = ReadingSelection.Passage(article: passage.article, quote: passage.quote, spans: anchor.spans)
+                    precondition(!selection.rects(for: restored).isEmpty)
+                }
+            }
             if let flow = run.flow, let next = runs.last(where: { $0.flow === flow }),
                next.visible.lowerBound > run.visible.lowerBound, let end = next.frames.last {
                 precondition(selection.begin(a, clicks: 1, extending: false))
                 selection.extend(CGPoint(x: end.maxX - 1, y: end.midY))
                 let rects = selection.rects
-                precondition(rects.contains { $0.midX < 728 } && rects.contains { $0.midX > 728 })
+                precondition(rects.contains { $0.intersects(first) })
+                precondition(rects.contains { $0.intersects(end) })
+                if first.midX < 728 && end.midX > 728 {
+                    precondition(rects.contains { $0.midX < 728 } && rects.contains { $0.midX > 728 })
+                }
+                precondition(!selection.text.contains("![](figures/"))
             }
         }
     }

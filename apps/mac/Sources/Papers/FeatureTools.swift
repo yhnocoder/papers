@@ -14,7 +14,6 @@ final class FeatureTools {
     }
     private var bar: FeatureBar?
     private var tray: FeatureTray?
-    private var progressTask: Task<Void, Never>?
     private var dock: FeatureDock?
     private var slips: [ProofSlip] { reader.subviews.compactMap { $0 as? ProofSlip } }
     private var pending = [String: Magazine]()
@@ -35,7 +34,7 @@ final class FeatureTools {
     private func draft(for issue: Magazine) -> FeatureDraft {
         let date = issue.date
         if let draft = drafts[date] { return draft }
-        let draft = FeatureDraft(issue, record: reader.archive?[date] ?? FeatureRecord())
+        let draft = FeatureDraft(issue, record: reader.archive?[date] ?? FeatureRecord(), root: reader.archive?.root)
         drafts[date] = draft
         var bound = issue.insert?.proofs.compactMap(\.article.id) ?? []
         draft.onChange = { [weak self, weak draft] in
@@ -46,6 +45,10 @@ final class FeatureTools {
                 publish(draft)
             }
             if reader.issue.date == date { update() } else { sync() }
+        }
+        draft.onError = { [weak reader] error in reader?.presentError(error) }
+        draft.onProofChange = { [weak self, weak draft] in
+            if let draft { self?.publish(draft) }
         }
         draft.onPrint = { [weak self] article, number, image in
             guard let self, reader.issue.date == date, tray == nil, reader.showsEditingTools else { return }
@@ -175,32 +178,12 @@ final class FeatureTools {
         } else {
             dismissDetails()
         }
-        trackProgress()
         reader.footer.install(bar: bar, dock: dock, nav: reader.nav, showingTools: reader.showsEditingTools)
         reader.window?.invalidateCursorRects(for: reader)
         sync()
     }
 
-    private func trackProgress() {
-        progressTask?.cancel()
-        guard draft.generating, !expanded || state.group == .active else { return }
-        let jobs = draft.record.batch.compactMap(\.interval)
-        guard let end = jobs.map(\.end).max() else { return }
-        let interval = max(1, (jobs.map(\.duration).min() ?? 60) / (expanded ? 42 : 120))
-        progressTask = Task { [weak self] in
-            while Date() < end {
-                do { try await Task.sleep(for: .seconds(interval), tolerance: .milliseconds(200)) }
-                catch { return }
-                guard let self else { return }
-                if reader.showsEditingTools {
-                    if let bar {
-                        bar.needsDisplay = true
-                        tray?.redrawProgress()
-                    } else { dock?.needsDisplay = true }
-                }
-            }
-        }
-    }
+    func translate(_ id: String) { draft.translate(id) }
 
     private func placeMarks() {
         let targets = reader.interactiveSpread.map {
@@ -326,6 +309,12 @@ final class FeatureTools {
         }
     }
 
+    func rebase(_ book: Magazine) {
+        guard let draft = drafts[book.date] else { return }
+        draft.original = book
+        if publishing[book.date] != nil || pending[book.date] != nil { publish(draft) }
+    }
+
     func discard(_ date: String) {
         publishing.removeValue(forKey: date)?.cancel()
         drafts.removeValue(forKey: date)?.suspend()
@@ -336,7 +325,6 @@ final class FeatureTools {
     }
 
     func stop() {
-        progressTask?.cancel()
         for task in publishing.values { task.cancel() }
         for draft in drafts.values { draft.suspend() }
         hideSlips()

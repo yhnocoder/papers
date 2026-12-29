@@ -26,11 +26,12 @@ actor SearchIndex {
             self.run = index
             self.title = title
             start = item.visible.lowerBound
-            let hidden = item.document.map { ReadingRun.hidden(in: $0, span: item.visible) } ?? []
-            cuts = hidden.reversed()
-            let value = NSMutableString(string: item.source.substring(with: NSRange(item.visible)))
-            for cut in hidden { value.deleteCharacters(in: NSRange(location: cut.lowerBound - start, length: cut.count)) }
-            text = value as String
+            if let document = item.document {
+                (text, cuts) = ReadingRun.projection(document, item.visible)
+            } else {
+                text = item.source.substring(with: NSRange(item.visible))
+                cuts = []
+            }
             if let i = item.frames.firstIndex(where: { $0.midX >= 728 }) {
                 let frame = item.frames[i]
                 right = i == 0 ? start : item.hit(CGPoint(x: frame.minX, y: frame.midY), i)
@@ -57,7 +58,7 @@ actor SearchIndex {
                 let excerpt = value.substring(with: range).replacingOccurrences(of: "\n", with: " ")
                 let offset = source(hit.location)
                 output.append(SearchMatch(date: date, page: spread + (offset >= right ? 1 : 0), run: run,
-                    range: offset..<(source(cursor - 1) + 1), title: title, headline: text == title && start == 0 && cuts.isEmpty, excerpt: excerpt,
+                    range: offset..<source(cursor), title: title, headline: text == title && start == 0 && cuts.isEmpty, excerpt: excerpt,
                     emphasis: NSRange(location: hit.location - range.location, length: hit.length)))
             }
         }
@@ -106,17 +107,19 @@ func checkReadingTools(_ issue: Magazine, source: EditionSource) throws {
     var links = Set<String>()
     var terms = 0
     var contexts = Set<String>()
-    for (page, targets) in publication.targets {
-        precondition((1...issue.pages).contains(page))
-        for target in targets {
+    for page in 1...issue.pages {
+        for target in publication.targets(on: page) {
             precondition(!target.frame.isEmpty && SpreadGeometry.page.contains(target.frame))
             switch target.action {
             case .term(let link):
                 if let context = link.context { contexts.insert(context) }
                 precondition(!link.entry.definition.isEmpty && source.terms[link.term] == link.entry)
                 terms += 1
+            case .translate: continue
             case .paper(let url):
-                precondition(url.scheme == "https" && url.host == "arxiv.org")
+                if url.isFileURL { continue }
+                precondition(url.scheme?.lowercased() == "https" && url.host?.isEmpty == false)
+                guard url.host == "arxiv.org" else { continue }
                 if url.path.hasPrefix("/abs/") || url.path.hasPrefix("/pdf/") { links.insert(url.path) }
             }
         }
@@ -124,7 +127,10 @@ func checkReadingTools(_ issue: Magazine, source: EditionSource) throws {
     let expected = source.papers.filter { $0.tier != "out" }.flatMap { paper in
         ["abs", "pdf"].map { "/\($0)/\(paper.id)v\(paper.version)" }
     }
-    precondition(links == Set(expected))
+    let citations = source.papers.flatMap { paper in
+        (paper.body ?? "").matches(of: #/\]\(https://arxiv\.org(/(?:abs|pdf)/[^)\s?#]+)/#).map { String($0.1) }
+    }
+    precondition(links == Set(expected).union(citations))
     let expectedContexts = source.papers.flatMap { $0.contexts.values.compactMap { $0 } }
     precondition(Set(expectedContexts) == contexts)
     var hits = 0

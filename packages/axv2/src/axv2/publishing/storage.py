@@ -7,7 +7,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, Protocol
 
 from ..config import library_dir
-from ..glossary.store import SCHEMA
+from ..glossary.store import schema_sql
 
 type Row = dict[str, Any]
 type Statement = tuple[str, list[str]]
@@ -20,13 +20,17 @@ class Storage(Protocol):
     def keys(self, prefix: str) -> set[str]: ...
 
 
-def schema() -> list[Statement]:
-    root = Path(__file__).parent
-    tables = "\n".join(
-        path.read_text(encoding="utf-8")
-        for path in (SCHEMA, root / "schema.sql", root / "migrations/0001_magazines.sql")
+def ensure_schema(storage: Storage) -> None:
+    (tables,) = storage.batch(
+        [
+            (
+                "SELECT name FROM sqlite_master WHERE name IN ('editions','magazines','context_edits','term_locks','paper_terms')",
+                [],
+            )
+        ]
     )
-    return [(query.strip(), []) for query in tables.split(";") if query.strip()]
+    if len(tables) != 5:
+        storage.batch([(sql, []) for sql in schema_sql()])
 
 
 class Local:

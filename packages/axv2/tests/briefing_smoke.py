@@ -15,10 +15,11 @@ def smoke(saved: Path):
     notes = [Note.model_validate(row) for row in data["notes"]]
     original = Skill.load(saved / "interested" / "skill")
 
-    def replay(folder, skill, model, timeout):
+    def replay(folder, skill, model, timeout, *, expect):
+        assert expect == ["briefing.md"]
         kind = (folder / "notes.md").read_text().splitlines()[0].removeprefix("# ").lower()
         session = saved / kind
-        assert model == data["model"] and skill == Skill.load(session / "skill")
+        assert model.name == data["model"] and skill == Skill.load(session / "skill")
         for path in folder.rglob("*"):
             if path.is_file():
                 assert path.read_bytes() == (session / path.relative_to(folder)).read_bytes()

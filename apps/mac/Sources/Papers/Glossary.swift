@@ -108,8 +108,8 @@ struct GlossaryStore {
                                      [paper, revision, entry.id]).first {
                 context = row["context"]
             } else if entry.id != link.term, let row = try db.rows("""
-                SELECT context FROM paper_terms LEFT JOIN papers USING(paper)
-                WHERE paper=? AND term_id=? AND (papers.paper IS NULL OR revision=?)
+                SELECT context FROM paper_terms
+                WHERE paper=? AND term_id=? AND revision=?
                 """, [paper, entry.id, revision]).first {
                 context = row["context"]
             }
@@ -127,12 +127,9 @@ struct GlossaryStore {
         let context = value.isEmpty ? nil : value
         try db.transaction {
             _ = try active(term)
-            if let row = try db.rows("SELECT revision FROM papers WHERE paper=?", [paper]).first,
-               row["revision"] != revision {
-                throw MagazineError("笔记已经更新，请刷新书库后再编辑。")
-            }
-            let updated = try db.rows("UPDATE paper_terms SET context=? WHERE paper=? AND term_id=? RETURNING paper",
-                                      [context, paper, term])
+            let updated = try db.rows("""
+                UPDATE paper_terms SET context=? WHERE paper=? AND revision=? AND term_id=? RETURNING paper
+                """, [context, paper, revision, term])
             guard !updated.isEmpty else { throw MagazineError("词条引用已变化，请重新打开词典。") }
             try db.execute("INSERT OR REPLACE INTO context_edits(paper,revision,term_id,context) VALUES(?,?,?,?)",
                            [paper, revision, term, context])
@@ -142,13 +139,13 @@ struct GlossaryStore {
     private func link(_ key: String, _ neighbors: [String]) throws {
         guard !neighbors.contains(key) else { throw MagazineError("不能关联词条自身。") }
         for neighbor in neighbors { _ = try active(neighbor) }
-        try db.execute(db.sql("neighbors"), [key, jsonText(neighbors)])
+        try db.execute(db.sql("glossary/neighbors"), [key, jsonText(neighbors)])
     }
 
     func setLocked(_ locked: Bool, for term: GlossaryTerm) throws {
         try db.transaction {
             guard try active(term.id) == term else { throw MagazineError("词条已有变化，请刷新后再操作。") }
-            try db.script(locked ? "lock" : "unlock", [term.id])
+            try db.script(locked ? "glossary/lock" : "glossary/unlock", [term.id])
         }
     }
 
@@ -170,7 +167,7 @@ struct GlossaryStore {
                 try db.execute("INSERT INTO terms(name,english,definition,aliases,id) VALUES(?,?,?,?,?)", fields)
             }
             if entry.related != (original?.related ?? []) { try link(entry.id, entry.related) }
-            try db.script("lock", [entry.id])
+            try db.script("glossary/lock", [entry.id])
             return try active(entry.id)
         }
     }
@@ -202,17 +199,17 @@ struct GlossaryStore {
         try db.transaction {
             let source = try active(id)
             var destination = try active(target)
-            if let paper = try db.rows(db.sql("conflicts"), [id, target]).first?["paper"] {
+            if let paper = try db.rows(db.sql("glossary/conflicts"), [id, target]).first?["paper"] {
                 throw MagazineError("\(paper) 中的两条本文解释不同，请先处理分歧再合并。")
             }
-            try db.script("merge", named: [":source": id, ":target": target])
+            try db.script("glossary/merge", named: [":source": id, ":target": target])
             try retire(id, redirect: target)
             destination.aliases += [source.name, source.english, id] + source.aliases
             destination.related = Array(Set(destination.related + source.related).subtracting([id, target]))
             destination = try destination.normalized()
             try db.execute("UPDATE terms SET aliases=? WHERE id=?", [jsonText(destination.aliases), target])
             try link(target, destination.related)
-            try db.script("lock", [target])
+            try db.script("glossary/lock", [target])
         }
     }
 }
@@ -227,25 +224,29 @@ extension GlossaryStore {
                 """, [id, term.name, term.english, term.definition, jsonText(term.aliases ?? [])])
         }
         if let edges = source.relations, !edges.isEmpty {
-            try db.execute(db.sql("edges"), [jsonText(edges)])
+            try db.execute(db.sql("glossary/edges"), [jsonText(edges)])
         }
         var refs = [[String?]]()
         for paper in source.papers {
+            guard let revision = paper.revision else { continue }
+            try db.execute("DELETE FROM paper_terms WHERE paper=? AND revision=?", [paper.reference, revision])
             for (key, context) in paper.contexts {
                 guard source.terms[key] != nil else { throw MagazineError("引用了未知词条 " + key) }
                 refs.append([paper.reference, key, paper.revision, context])
             }
         }
-        if !refs.isEmpty { try db.execute(db.sql("references"), [jsonText(refs)]) }
+        if !refs.isEmpty { try db.execute(db.sql("glossary/references"), [jsonText(refs)]) }
     }
 }
 
 struct GlossaryCitation: Identifiable {
-    let id: String
+    let paper: String
+    let tier: String
+    var id: String { date + "/" + paper + "/" + revision }
     let date: String
     let page: Int
     let title: String
-    let revision: String?
+    let revision: String
     let context: String?
 }
 
@@ -261,19 +262,23 @@ struct GlossaryShelf {
         entries = all.filter { $0.redirect == nil }
         search = try GlossarySearch(entries)
         let refs = try store.db.rows("""
-            SELECT r.paper, r.term_id, p.revision,
+            SELECT r.paper, r.term_id, r.revision,
                 CASE WHEN e.revision IS NULL THEN r.context ELSE e.context END AS context
-            FROM paper_terms r LEFT JOIN papers p USING(paper)
-            LEFT JOIN context_edits e ON e.paper=r.paper AND e.revision=p.revision AND e.term_id=r.term_id
+            FROM paper_terms r
+            LEFT JOIN context_edits e ON e.paper=r.paper AND e.revision=r.revision AND e.term_id=r.term_id
             """)
         let byPaper = Dictionary(grouping: refs) { $0["paper"]! }
         for book in books.sorted(by: { $0.date > $1.date }) {
-            for p in book.source?.papers ?? [] {
-                guard let page = book.paperPages?[p.id] else { continue }
-                for row in byPaper[p.reference] ?? [] where row["revision"] == nil || row["revision"] == p.revision {
-                    let link = GlossaryCitation(id: p.reference, date: book.date, page: page, title: p.title,
-                                                revision: p.revision, context: row["context"])
-                    citations[row["term_id"]!, default: []].append(link)
+            var seen = Set<String>()
+            for edition in book.insert == nil ? [book] : [book, book.original] {
+                for p in edition.source?.papers ?? [] {
+                    guard let revision = p.revision, seen.insert(revision).inserted,
+                          let page = edition.paperPages?[p.id] else { continue }
+                    for row in byPaper[p.reference] ?? [] where row["revision"] == revision {
+                        let link = GlossaryCitation(paper: p.reference, tier: p.tier, date: edition.date, page: page,
+                                                    title: p.title, revision: revision, context: row["context"])
+                        citations[row["term_id"]!, default: []].append(link)
+                    }
                 }
             }
         }

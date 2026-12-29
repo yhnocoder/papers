@@ -1,11 +1,16 @@
+import os
 from typing import TYPE_CHECKING
 
 from .grouping import Grouping, group
 from .papers import Paper
 
+os.environ.setdefault("PREFECT_SERVER_CONCURRENCY_LEASE_STORAGE", "prefect.server.concurrency.lease_storage.filesystem")
+os.environ.setdefault("DO_NOT_TRACK", "1")
+os.environ.setdefault("PREFECT_SERVER_ANALYTICS_ENABLED", "false")
+
 if TYPE_CHECKING:
     from .abstract import AbstractJudgment, AbstractResult, AbstractRun, abstract
-    from .agent import Skill
+    from .agent import ASTRA, FLASH, OPUS, SONNET, Model, Skill
     from .briefing import write_briefing
     from .day import Day
     from .full_text import FullTextPaper
@@ -14,20 +19,28 @@ if TYPE_CHECKING:
     from .production import daily
     from .publishing import PublishReport, publish_web
     from .related import RelatedPaper, related_papers
+    from .translation import translate
     from .writing import (
+        FEATURED,
         INTERESTED,
         SKIM,
         ReadingPaper,
         ReadingRun,
         ReadingTaskConfig,
         reading,
+        write_featured_note,
         write_interested_note,
         write_skim_note,
     )
 
 __all__ = [
+    "ASTRA",
+    "FEATURED",
+    "FLASH",
     "INTERESTED",
+    "OPUS",
     "SKIM",
+    "SONNET",
     "AbstractJudgment",
     "AbstractResult",
     "AbstractRun",
@@ -40,6 +53,7 @@ __all__ = [
     "MainTextPaper",
     "MainTextResult",
     "MainTextRun",
+    "Model",
     "Note",
     "Paper",
     "PublishReport",
@@ -57,7 +71,9 @@ __all__ = [
     "publish_web",
     "reading",
     "related_papers",
+    "translate",
     "write_briefing",
+    "write_featured_note",
     "write_interested_note",
     "write_skim_note",
 ]
@@ -79,12 +95,14 @@ def __getattr__(name: str):
             "writing",
             (
                 "SKIM",
+                "FEATURED",
                 "INTERESTED",
                 "ReadingTaskConfig",
                 "ReadingRun",
                 "ReadingPaper",
                 "reading",
                 "write_skim_note",
+                "write_featured_note",
                 "write_interested_note",
             ),
         ),
@@ -93,8 +111,9 @@ def __getattr__(name: str):
             "main_text",
             ("MainTextPaper", "MainTextJudgment", "MainTextResult", "MainTextRun", "main_text", "prepare_main_text"),
         ),
-        ("agent", ("Skill",)),
+        ("agent", ("ASTRA", "FLASH", "OPUS", "SONNET", "Model", "Skill")),
         ("briefing", ("write_briefing",)),
+        ("translation", ("translate",)),
         ("production", ("daily",)),
     ):
         if name in exports:

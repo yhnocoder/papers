@@ -24,7 +24,7 @@
     { "binding": "TRANSLATIONS", "bucket_name": "dailypapers-zh" }
   ],
   "d1_databases": [
-    { "binding": "LIBRARY", "database_name": "papers-library", "migrations_dir": "../../packages/axv2/src/axv2/publishing/migrations" },
-    { "binding": "FEEDBACK", "database_name": "papers-feedback", "migrations_dir": "migrations" }
+    { "binding": "LIBRARY", "database_name": "papers-library", "migrations_dir": "../../packages/axv2/src/axv2/sql/migrations/library" },
+    { "binding": "FEEDBACK", "database_name": "papers-feedback", "migrations_dir": "../../packages/axv2/src/axv2/sql/migrations/feedback" }
   ]
 }

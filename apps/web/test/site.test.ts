@@ -17,9 +17,9 @@ const originalFetch = globalThis.fetch;
 
 before(async () => {
   platform = await getPlatformProxy<Env>({ configPath: join(import.meta.dirname, "../wrangler.jsonc"), persist: false });
-  const library = await readFile(join(import.meta.dirname, "../../../packages/axv2/src/axv2/publishing/migrations/0001_magazines.sql"), "utf8");
+  const library = await readFile(join(import.meta.dirname, "../../../packages/axv2/src/axv2/sql/migrations/library/0001_magazines.sql"), "utf8");
   await platform.env.LIBRARY.prepare(library).run();
-  const migration = await readFile(join(import.meta.dirname, "../migrations/0001_feedback.sql"), "utf8");
+  const migration = await readFile(join(import.meta.dirname, "../../../packages/axv2/src/axv2/sql/migrations/feedback/0001_feedback.sql"), "utf8");
   for (const statement of migration.split(";").map((each) => each.replace(/\s+/g, " ").trim()).filter(Boolean)) {
     await platform.env.FEEDBACK.prepare(statement).run();
   }

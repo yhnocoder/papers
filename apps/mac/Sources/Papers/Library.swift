@@ -20,6 +20,7 @@ struct Library: Sendable {
     private let server: URL?
     private let token: String?
 
+    var paginationFolder: URL { folder.appending(path: "cache/pagination") }
     var objects: URL { folder.appending(path: "objects") }
 
     static func configured() throws -> Library {
@@ -37,12 +38,8 @@ struct Library: Sendable {
         }
         let root = path.map { URL(filePath: NSString(string: $0).expandingTildeInPath) }
             ?? home.appending(path: ".local/share/axv")
-        let library = Library(folder: root.standardizedFileURL, server: address.flatMap { URL(string: $0) },
+        return Library(folder: root.standardizedFileURL, server: address.flatMap { URL(string: $0) },
                               token: env["PAPERS_SERVER_URL"] == nil ? nil : env["PAPERS_ACCESS_TOKEN"])
-        if path == nil {
-            try library.migrate(from: URL.applicationSupportDirectory.appending(path: "net.yhnocoder.papers"))
-        }
-        return library
     }
 
     init(folder: URL, server: URL? = nil, token: String? = nil) {
@@ -56,43 +53,13 @@ struct Library: Sendable {
         return objects.appending(path: "magazines/\(revision)/magazine.json")
     }
 
-    func migrate(from previous: URL) throws {
-        let files = FileManager.default
-        guard files.fileExists(atPath: previous.path) else { return }
-        let db = try LibraryDatabase(folder)
-        for name in ["ReadingProgress.json", "Featured.json"] {
-            let source = previous.appending(path: name), target = folder.appending(path: name)
-            if files.fileExists(atPath: source.path), !files.fileExists(atPath: target.path) {
-                try files.copyItem(at: source, to: target)
-            }
-        }
-        let legacy = previous.appending(path: "Library")
-        guard files.fileExists(atPath: legacy.path) else { return }
-        let installed = Set(try db.rows("SELECT day FROM magazines").compactMap { $0["day"] })
-        for url in try files.contentsOfDirectory(at: legacy, includingPropertiesForKeys: nil) where url.pathExtension == "json" {
-            if installed.contains(url.deletingPathExtension().lastPathComponent) { continue }
-            let data = try Data(contentsOf: url)
-            let source = try decode(data)
-            try files.createDirectory(at: objects.appending(path: "figures"), withIntermediateDirectories: true)
-            for file in Set(source.papers.flatMap { $0.figures.keys }) {
-                let target = objects.appending(path: file)
-                if cachedFigure(target) != nil { continue }
-                guard let bytes = cachedFigure(legacy.appending(path: file)) else {
-                    throw MagazineError("旧书库的插图损坏，无法迁入 \(source.date)。")
-                }
-                try bytes.write(to: target, options: .atomic)
-            }
-            try register(source, data: data)
-        }
-    }
-
     private func decode(_ data: Data) throws -> EditionSource {
         let source = try EditionSource.decode(data)
         for paper in source.papers {
             guard paper.id.wholeMatch(of: /[0-9]{4}\.[0-9]{4,5}/) != nil, paper.version > 0 else {
                 throw MagazineError("论文编号或版本无效")
             }
-            guard ["interested", "skim", "related"].contains(paper.tier) else {
+            guard ["featured", "interested", "skim", "related"].contains(paper.tier) else {
                 throw MagazineError("不支持的版面 \(paper.tier)")
             }
             guard paper.figures.keys.allSatisfy({ $0.wholeMatch(of: #/figures/[a-f0-9]{64}\.png/#) != nil }) else {
@@ -104,6 +71,8 @@ struct Library: Sendable {
 
     func installed(skipping loaded: [String: String] = [:]) throws -> [Magazine] {
         let db = try LibraryDatabase(folder)
+        let unversioned = try db.rows("SELECT DISTINCT paper FROM paper_terms WHERE revision=''")
+        let pending = Set(unversioned.compactMap { $0["paper"] })
         let rows = try db.rows("SELECT day,revision FROM magazines ORDER BY day DESC")
         return rows.compactMap { row in
             guard let date = row["day"], let revision = row["revision"], loaded[date] != revision else { return nil }
@@ -111,6 +80,14 @@ struct Library: Sendable {
                 let data = try Data(contentsOf: manifest(revision))
                 let source = try decode(data)
                 guard source.date == date, digest(data) == revision else { throw CocoaError(.fileReadCorruptFile) }
+                if !pending.isEmpty {
+                    try db.transaction {
+                        for paper in source.papers where pending.contains(paper.reference) {
+                            guard let version = paper.revision else { continue }
+                            try db.execute("UPDATE paper_terms SET revision=? WHERE paper=? AND revision=''", [version, paper.reference])
+                        }
+                    }
+                }
                 var book = Magazine.open(source, in: objects)
                 book.revision = revision
                 return book
@@ -130,13 +107,10 @@ struct Library: Sendable {
         try db.transaction {
             let old = try db.rows("SELECT revision FROM magazines WHERE day=?", [source.date]).first?["revision"]
             if old == revision { return }
-            if let old {
+            if old != nil {
                 guard try db.rows("SELECT day FROM editions WHERE day=?", [source.date]).isEmpty else {
                     throw MagazineError("\(source.date) 已由本机发布，请通过 axv 更新该期。")
                 }
-                let previous = try decode(Data(contentsOf: manifest(old)))
-                try db.execute("DELETE FROM paper_terms WHERE paper IN (SELECT value FROM json_each(?))",
-                               [jsonText(previous.papers.map(\.reference))])
             }
             try GlossaryStore(db: db).include(source)
             try db.execute("""
@@ -197,11 +171,11 @@ struct Library: Sendable {
         if let expected, source.date != expected.date || digest(data) != expected.revision {
             throw MagazineError("刊期或文件校验失败，保留本地版本。")
         }
-        var book = try Magazine.open(source, in: objects).typeset()
+        var book = try Magazine.open(source, in: objects).typeset(cache: paginationFolder)
         book.revision = digest(data)
         try FileManager.default.createDirectory(at: objects.appending(path: "figures"), withIntermediateDirectories: true)
         let figures = try Dictionary(source.papers.flatMap { $0.figures }, uniquingKeysWith: { a, b in
-            guard a == b else { throw MagazineError("同一插图的尺寸不一致") }
+            guard a.width == b.width, a.height == b.height else { throw MagazineError("同一插图的尺寸不一致") }
             return a
         })
         try await withThrowingTaskGroup(of: Void.self) { group in
@@ -224,7 +198,7 @@ struct Library: Sendable {
     }
 
     @concurrent func synchronize(skipping loaded: [String:String] = [:], _ receive: @MainActor @Sendable (Magazine) -> Void) async throws {
-        for book in try installed(skipping: loaded) { try await receive(book.typeset()) }
+        for book in try installed(skipping: loaded) { try await receive(book.typeset(cache: paginationFolder)) }
         guard let server else { return }
         let db = try LibraryDatabase(folder)
         let localRevisions = Dictionary(uniqueKeysWithValues: try db.rows("SELECT day,revision FROM magazines").map { ($0["day"]!, $0["revision"]!) })

@@ -89,6 +89,7 @@ class Note(ReadingTerms):
 
 
 class PaperTerm(Model):
+    revision: str | None = None
     paper: Paper
     term_id: TermId
     context: Text | None = None

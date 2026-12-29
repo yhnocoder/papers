@@ -24,12 +24,11 @@ final class IssueIndex: NSView {
     private var next = CGRect.zero
     private var hovered: Int?
     private var tracking: NSTrackingArea?
-    private static let pad = try? image("Calendar.png", limit: 1024)
     private let calendar = Calendar(identifier: .gregorian)
     var onSelect: ((Magazine) -> Void)?
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
-    private var scale: CGFloat { bounds.width / 264 }
+    private var scale: CGFloat { bounds.width / 276 }
 
     init(editions: [Magazine], reading: String) {
         self.editions = editions
@@ -45,11 +44,7 @@ final class IssueIndex: NSView {
     required init?(coder: NSCoder) { nil }
 
     func fit(width: CGFloat, height: CGFloat) {
-        let w = width * 0.845
-        let h = w * 1.32
-        frameCenterRotation = 0
-        frame = CGRect(x: width*0.02, y: 0.16 * height, width: w, height: h)
-        frameCenterRotation = -3
+        frame = CGRect(x: 0, y: 0, width: width, height: height)
         update()
     }
 
@@ -60,15 +55,15 @@ final class IssueIndex: NSView {
               let days = calendar.range(of: .day, in: .month, for: date) else { return }
         let offset = (calendar.component(.weekday, from: date)+5) % 7
         let k = scale
-        previous = CGRect(x: 5*k, y: 32*k, width: 42*k, height: 42*k)
-        next = previous.offsetBy(dx: 212*k, dy: 0)
+        previous = CGRect(x: 190*k, y: 17*k, width: 32*k, height: 40*k)
+        next = previous.offsetBy(dx: 32*k, dy: 0)
         let available = Dictionary(uniqueKeysWithValues: editions.enumerated().compactMap { i, issue -> (Int, Int)? in
             guard issue.date.hasPrefix(month), let day = Int(issue.date.suffix(2)) else { return nil }
             return (day, i)
         })
         cells = days.map { day in
             let i = day - 1 + offset
-            return (day, available[day], CGRect(x: (20 + CGFloat(i%7)*32)*k, y: (168+CGFloat(i/7)*26)*k, width: 32*k, height: 26*k))
+            return (day, available[day], CGRect(x: (21 + CGFloat(i%7)*33.4)*k, y: (90+CGFloat(i/7)*28)*k, width: 33.4*k, height: 28*k))
         }
         superview?.needsDisplay = true
         needsDisplay = true
@@ -80,42 +75,38 @@ final class IssueIndex: NSView {
         let k = scale
         ctx.scaleBy(x: k, y: k)
         ctx.setShouldSmoothFonts(false)
-        if let pad = Self.pad {
-            ctx.interpolationQuality = .high
-            ctx.paint(pad, at: CGRect(x: -8, y: -4, width: 280, height: 356))
-        } else {
-            Stationery.fill(CGRect(x: 0, y: 0, width: 264, height: 348), in: ctx)
-        }
+        ctx.setFillColor(NSColor.plateTone.withAlphaComponent(0.04).cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: 276, height: bounds.height/k))
+        ctx.setFillColor(NSColor.paperLine.cgColor)
+        ctx.fill(CGRect(x: 275, y: 0, width: 1, height: bounds.height/k))
+        ctx.fill(CGRect(x: 21, y: 59, width: 234, height: 1))
         let ink = NSColor.paperInk, muted = NSColor.paperMuted
         func label(_ s: String, _ center: CGFloat, _ y: CGFloat, _ font: NSFont, _ color: NSColor) {
             let line = NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: color])
             line.draw(at: CGPoint(x: center-line.size().width/2, y: y))
         }
-        let face = Stationery.serif("Medium", size: 17.5)
+        let face = NSFont.systemFont(ofSize: max(13, 9/k))
         let year = month.prefix(4)
         let number = Int(month.suffix(2)) ?? 0
-        let day = editions[selected].date.suffix(2)
-        label("\(year) 年 \(number) 月", 132, 47, .systemFont(ofSize: 15, weight: .medium), ink)
-        if months.first != month { label("‹", 26, 40, Stationery.serif("Regular", size: 27), muted) }
-        if months.last != month { label("›", 238, 40, Stationery.serif("Regular", size: 27), muted) }
-        let active = editions[selected].date.hasPrefix(month)
-        label(active ? String(day) : String(number), 132, 70, Stationery.serif("Regular", size: 69), .paperAccent)
-        ctx.setFillColor(muted.cgColor)
-        ctx.fill(CGRect(x: 21, y: 138, width: 222, height: 1.3))
+        let title = Stationery.serif("SemiBold", size: max(16, 10/k), fallback: "Songti SC Bold")
+        NSAttributedString(string: "\(year) 年 \(number) 月", attributes: [.font: title, .foregroundColor: ink])
+            .draw(at: CGPoint(x: 21, y: 26))
+        if months.first != month { label("‹", 206, 22, Stationery.serif("Regular", size: 24), muted) }
+        if months.last != month { label("›", 238, 22, Stationery.serif("Regular", size: 24), muted) }
         for (i, d) in "一二三四五六日".enumerated() {
-            label(String(d), 36+CGFloat(i)*32, 145, .systemFont(ofSize: 13, weight: .medium), muted)
+            label(String(d), 37.7+CGFloat(i)*33.4, 73, .systemFont(ofSize: max(10, 8/k)), muted.withAlphaComponent(0.6))
         }
         for (day, index, box) in cells {
             let x = box.midX/k, y = box.midY/k
             if index == selected {
-                ctx.setFillColor(NSColor.paperAccent.cgColor)
-                ctx.fillEllipse(in: CGRect(x: x-12.5, y: y-13, width: 25, height: 25))
-            } else if index != nil {
-                ctx.setFillColor(NSColor.paperAccent.cgColor)
-                ctx.fillEllipse(in: CGRect(x: x-1.7, y: y+8, width: 3.4, height: 3.4))
+                ctx.setStrokeColor(NSColor.paperAccent.cgColor)
+                ctx.setLineWidth(1.5)
+                ctx.addPath(CGPath(roundedRect: CGRect(x: x-16, y: y-13, width: 32, height: 26),
+                                   cornerWidth: 3, cornerHeight: 3, transform: nil))
+                ctx.strokePath()
             }
-            let color = index == nil ? muted.withAlphaComponent(0.52) : index == selected ? NSColor.white : index == hovered ? .paperAccent : ink
-            label(String(day), x, y-9, face, color)
+            let color = index == nil ? muted.withAlphaComponent(0.36) : index == selected || index == hovered ? .paperAccent : ink
+            label(String(day), x, y-face.pointSize*0.6, face, color)
         }
     }
 

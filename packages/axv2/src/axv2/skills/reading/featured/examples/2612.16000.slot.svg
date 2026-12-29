@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="860" height="284" viewBox="0 0 860 284" font-family="Helvetica Neue, PingFang SC, sans-serif">
+<defs></defs>
+<text x="258" y="35" fill="#262825" font-size="22" font-weight="600" text-anchor="middle">At snapshot</text>
+<text x="503" y="35" fill="#262825" font-size="22" font-weight="600" text-anchor="middle">During serving</text>
+<text x="748" y="35" fill="#262825" font-size="22" font-weight="600" text-anchor="middle">At takeover</text>
+<text x="12" y="100" fill="#706e64" font-size="23" font-weight="400" text-anchor="start">Saved index</text>
+<text x="12" y="193" fill="#706e64" font-size="23" font-weight="400" text-anchor="start">Slot 17</text>
+<rect x="175" y="66" width="166" height="54" fill="#e9e4d9"/>
+<text x="258" y="101" fill="#262825" font-size="22" font-weight="500" text-anchor="middle">Prefix A → 17</text>
+<path d="M258 120L258 159" stroke="#706e64" stroke-width="2"/>
+<rect x="175" y="159" width="166" height="54" fill="#d4e5e5"/>
+<text x="258" y="194" fill="#255f70" font-size="22" font-weight="500" text-anchor="middle">KV for A</text>
+<text x="258" y="258" fill="#706e64" font-size="21" font-weight="500" text-anchor="middle">Fingerprint saved</text>
+<rect x="420" y="66" width="166" height="54" fill="#e9e4d9"/>
+<text x="503" y="101" fill="#262825" font-size="22" font-weight="500" text-anchor="middle">Prefix A → 17</text>
+<path d="M503 120L503 159" stroke="#706e64" stroke-width="2"/>
+<rect x="420" y="159" width="166" height="54" fill="#f2dacf"/>
+<text x="503" y="194" fill="#a33f25" font-size="22" font-weight="500" text-anchor="middle">KV for B</text>
+<text x="503" y="258" fill="#706e64" font-size="21" font-weight="500" text-anchor="middle">Slot reused</text>
+<rect x="665" y="66" width="166" height="54" fill="#e9e4d9"/>
+<text x="748" y="101" fill="#262825" font-size="22" font-weight="500" text-anchor="middle">Prefix A → 17</text>
+<path d="M748 120L748 159" stroke="#706e64" stroke-width="2"/>
+<rect x="665" y="159" width="166" height="54" fill="#f2dacf"/>
+<text x="748" y="194" fill="#a33f25" font-size="22" font-weight="500" text-anchor="middle">KV for B</text>
+<text x="748" y="258" fill="#a33f25" font-size="21" font-weight="500" text-anchor="middle">Mismatch: reject</text></svg>

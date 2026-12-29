@@ -25,7 +25,7 @@ struct ReadingPath {
 
     var spread: Int { issue.spread(focus) }
     private var last: Position? {
-        history.last { $0.issue.date != issue.date || $0.spread != spread }
+        history.last { !$0.issue.sameLayout(as: issue) || $0.spread != spread }
     }
     var previous: Int? { last?.spread }
     var previousDate: String? {
@@ -35,7 +35,7 @@ struct ReadingPath {
 
     private mutating func jump(to target: Magazine, page: Int) {
         guard (1...target.pages).contains(page) else { return }
-        if issue.date != target.date || spread != target.spread(page) {
+        if !issue.sameLayout(as: target) || spread != target.spread(page) {
             history.append(Position(issue: issue, focus: focus))
             if history.count > 30 { history.removeFirst() }
         }
@@ -47,18 +47,18 @@ struct ReadingPath {
         if positions[date] == nil { positions[date] = page }
     }
 
-    mutating func replaceIssue(_ updated: Magazine, replacing previous: Magazine? = nil) {
+    mutating func replaceIssue(_ updated: Magazine, replacing previous: Magazine? = nil, restored: Int? = nil) {
         history = history.map { entry in
             guard entry.issue.date == updated.date else { return entry }
             return Position(issue: updated, focus: updated.remap(entry.focus, from: entry.issue))
         }
         guard updated.date == issue.date else {
             if let previous, let focus = positions[updated.date] {
-                positions[updated.date] = updated.remap(focus, from: previous)
+                positions[updated.date] = restored ?? updated.remap(focus, from: previous)
             }
             return
         }
-        focus = updated.remap(focus, from: issue)
+        focus = restored ?? updated.remap(focus, from: issue)
         positions[updated.date] = focus
         issue = updated
     }
@@ -72,7 +72,7 @@ struct ReadingPath {
         case .open(let target, let page): jump(to: target, page: page)
         case .back:
             while let target = history.popLast() {
-                if target.issue.date != issue.date || target.spread != spread {
+                if !target.issue.sameLayout(as: issue) || target.spread != spread {
                     issue = target.issue
                     focus = target.focus
                     break
@@ -84,6 +84,11 @@ struct ReadingPath {
 }
 
 extension Magazine {
+    func sameLayout(as other: Magazine) -> Bool {
+        date == other.date && publication === other.publication
+    }
+
+
     func rangeLabel(_ page: Int) -> String {
         let start = spread(page)
         return start == pages ? String(start) : "\(start)–\(start + 1)"

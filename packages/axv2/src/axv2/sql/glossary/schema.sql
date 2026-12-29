@@ -16,9 +16,10 @@ CREATE INDEX IF NOT EXISTS term_redirects ON terms(redirect_to) WHERE redirect_t
 
 CREATE TABLE IF NOT EXISTS paper_terms (
     paper TEXT NOT NULL,
+    revision TEXT NOT NULL,
     term_id TEXT NOT NULL REFERENCES terms(id),
     context TEXT,
-    PRIMARY KEY (paper, term_id)
+    PRIMARY KEY (paper, revision, term_id)
 );
 
 CREATE INDEX IF NOT EXISTS terms_by_paper ON paper_terms(term_id, paper);

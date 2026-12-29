@@ -34,17 +34,23 @@ final class FeatureDraft {
         case completed = "已完成"
     }
 
-    let original: Magazine
+    var original: Magazine
     private let articles: [String: Magazine.Article]
     private let plates: [Magazine.Plate]
     private(set) var record: FeatureRecord
     private var layouts = [String: FeatureProof]()
-    private var tasks = [String: Task<Void, Never>]()
+    private var tasks = [String: Task<String?, Never>]()
+    private var reviews = [UUID: Task<Void, Never>]()
+    private var translations = [String: Task<Void, Never>]()
+    private let job: FeatureJob?
+    var onError: ((Error) -> Void)?
+    var onProofChange: (() -> Void)?
     private var printing: Task<Void, Never>?
     var onChange: (() -> Void)?
     var onPrint: ((Magazine.Article, Int, CGImage?) -> Void)?
 
-    init(_ issue: Magazine, record: FeatureRecord = FeatureRecord()) {
+    init(_ issue: Magazine, record: FeatureRecord = FeatureRecord(), root: URL? = nil) {
+        job = root.map(FeatureJob.init)
         original = issue.original
         plates = original.plates.values.flatMap { $0 }
         var notes = [String: Magazine.Article]()
@@ -59,7 +65,18 @@ final class FeatureDraft {
         }
         for id in self.record.completed where layouts[id] == nil {
             guard let article = articles[id], let note = article.note else { continue }
-            layouts[id] = FeatureProof(article: article, note: note, source: picture(for: article))
+            var proof = FeatureProof(article: article, note: note, source: picture(for: article))
+            if let root {
+                guard let version = note.version, record.versions[id] == version,
+                      let content = try? FeatureContent.read("\(id)v\(version)", in: root, revision: record.revisions[id]) else {
+                    self.record.retry(id)
+                    continue
+                }
+                self.record.pin(id, revision: content.revision)
+                proof.content = content
+                proof.translation = .saved(content.reference, in: root)
+            }
+            layouts[id] = proof
         }
     }
 
@@ -98,6 +115,7 @@ final class FeatureDraft {
     func removeCompleted(_ id: String) {
         guard !generating, record.completed.contains(id) else { return }
         record.retain(selected.subtracting([id]))
+        translations.removeValue(forKey: id)?.cancel()
         layouts[id] = nil
         onChange?()
     }
@@ -118,23 +136,92 @@ final class FeatureDraft {
     }
 
     func resume() {
-        for job in record.batch where tasks[job.id] == nil {
-            let id = job.id
-            guard let interval = job.interval, let article = articles[id], let note = article.note else { continue }
-            let picture = picture(for: article)
-            tasks[id] = Task { [weak self] in
-                let remaining = interval.end.timeIntervalSinceNow
-                if remaining > 0 {
-                    do { try await Task.sleep(for: .seconds(remaining)) }
-                    catch { return }
-                }
-                guard !Task.isCancelled else { return }
-                let proof = await Self.prepare(article, note: note, picture: picture)
-                guard let self, !Task.isCancelled else { return }
-                tasks[id] = nil
-                layouts[id] = proof
-                record.complete(id)
+        guard let job else { return }
+        let selection = record.active.filter { tasks[$0] == nil }
+        for id in selection {
+            guard let article = articles[id], let note = article.note, let version = note.version else {
+                record.retry(id)
+                onError?(MagazineError("找不到 \(id) 的论文版本"))
                 onChange?()
+                continue
+            }
+            let reference = "\(id)v\(version)"
+            let picture = picture(for: article)
+            translate(id)
+            tasks[id] = Task { [weak self] in
+                defer {
+                    if !Task.isCancelled {
+                        self?.tasks[id] = nil
+                        self?.onChange?()
+                    }
+                }
+                do {
+                    try await job.run("feature", references: [reference])
+                    let content = try FeatureContent.read(reference, in: job.root)
+                    var proof = await Self.prepare(article, note: note, picture: picture)
+                    guard let self, !Task.isCancelled else { return nil }
+                    proof.content = content
+                    proof.translation = translations[id] == nil ? .saved(reference, in: job.root) : .working
+                    layouts[id] = proof
+                    record.complete(id, version: version, revision: content.revision)
+                    return id
+                } catch {
+                    guard let self, !Task.isCancelled else { return nil }
+                    record.retry(id)
+                    onError?(error)
+                    return nil
+                }
+            }
+        }
+        let writers = selection.compactMap { tasks[$0] }
+        guard !writers.isEmpty else { return }
+        let batch = UUID()
+        reviews[batch] = Task { [weak self] in
+            var finished = [String]()
+            for writer in writers {
+                if let id = await writer.value { finished.append(id) }
+            }
+            guard let self, !Task.isCancelled else { return }
+            defer { reviews[batch] = nil }
+            let references = finished.compactMap { layouts[$0]?.content?.reference }
+            guard !references.isEmpty else { return }
+            do {
+                try await job.run("feature-glossary", references: references)
+                var changed = false
+                for id in finished {
+                    guard let old = layouts[id]?.content else { continue }
+                    let content = try FeatureContent.read(old.reference, in: job.root)
+                    if content.revision != old.revision || content.contexts != old.contexts || content.terms != old.terms {
+                        record.pin(id, revision: content.revision)
+                        layouts[id]?.content = content
+                        changed = true
+                    }
+                }
+                if changed { onChange?(); onProofChange?() }
+            } catch {
+                if !Task.isCancelled { onError?(MagazineError("词典整理失败，深读稿仍可阅读。\(error.localizedDescription)")) }
+            }
+        }
+    }
+
+    func translate(_ id: String) {
+        guard let job, translations[id] == nil, let version = articles[id]?.note?.version else { return }
+        let reference = "\(id)v\(version)"
+        if layouts[id] != nil {
+            layouts[id]?.translation = .working
+            onProofChange?()
+        }
+        translations[id] = Task { [weak self] in
+            do {
+                try await job.run("translate", references: [reference])
+            } catch {
+                if !Task.isCancelled { self?.onError?(MagazineError("中文全译失败，深读稿可独立阅读。\(error.localizedDescription)")) }
+            }
+            guard let self, !Task.isCancelled else { return }
+            translations[id] = nil
+            if layouts[id] != nil {
+                layouts[id]?.translation = .saved(reference, in: job.root)
+                onProofChange?()
             }
         }
     }
@@ -161,10 +248,18 @@ final class FeatureDraft {
         printing = nil
         for task in tasks.values { task.cancel() }
         tasks.removeAll()
+        for task in translations.values { task.cancel() }
+        translations.removeAll()
+        for review in reviews.values { review.cancel() }
+        reviews.removeAll()
     }
 
     func cancel() {
-        suspend()
+        for id in record.active {
+            tasks.removeValue(forKey: id)?.cancel()
+            translations.removeValue(forKey: id)?.cancel()
+        }
+        printing?.cancel()
         record.stop()
         onChange?()
     }

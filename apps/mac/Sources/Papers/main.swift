@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private var window: ReaderWindow?
+    private var notebook: Notebook?
     private var library: Library!
     private var progress: ReadingProgress!
     private var archive: FeatureArchive!
@@ -13,7 +14,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first else { return }
-        if window == nil { pendingImport = url } else { open(url) }
+        if !(window?.contentView is Reader) { pendingImport = url } else { open(url) }
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -106,16 +107,28 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSApp.activate(ignoringOtherApps: true)
             return
         }
+        Task { await launch() }
+    }
+
+    private func launch() async {
         do {
             library = try Library.configured()
-            progress = ReadingProgress(file: library.folder.appending(path: "ReadingProgress.json"))
-            archive = FeatureArchive(file: library.folder.appending(path: "Featured.json"))
+            let db = try LibraryDatabase(library.folder)
+            progress = try ReadingProgress(db)
+            archive = try FeatureArchive(db)
             let installed = try library.installed()
             let editions = try installed.isEmpty ? Magazine.load().library() : installed
             let initial = editions.first { $0.date == progress.lastIssue } ?? editions[0]
-            let issue = try initial.typeset()
-            let reader = Reader(issue, editions: [issue], progress: progress, archive: archive)
-            reader.glossary = try GlossaryStore(db: LibraryDatabase(library.folder))
+            let cache = library.paginationFolder
+            Overview.prepareInk()
+            let studio = Studio()
+            let preview = OpeningBook(frame: .zero)
+            let cover = initial.source.map { progress.opensAtCover($0) } == true && archive[initial.date].completed.isEmpty
+            let pagination = Task.detached(priority: .userInitiated) {
+                try initial.typeset(cache: cache) {
+                    Task { @MainActor in preview.prepare(studio, date: initial.date, cover: cover) }
+                }
+            }
             let screen = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1512, height: 982)
             let size = CGSize(width: min(1600, screen.width - 32), height: min(1030, screen.height - 32))
             let frame = CGRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2,
@@ -125,21 +138,32 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 backing: .buffered, defer: false)
             self.window = window
             window.minSize = CGSize(width: 760, height: 520)
-            window.title = "Papers · \(reader.issue.date)"
+            window.title = "Papers · \(initial.date)"
             window.configureTitlebar()
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: .darkAqua)
             window.backgroundColor = NSColor(srgbRed: 0.22, green: 0.18, blue: 0.10, alpha: 1)
+            window.contentView = preview
+            let issue = try await pagination.value
+            preview.finishPreview()
+            let notebook = Notebook(db: db)
+            self.notebook = notebook
+            let reader = Reader(issue, editions: [issue], progress: progress, notebook: notebook, archive: archive,
+                                studio: studio, preview: preview.visible ? preview : nil)
+            reader.glossary = GlossaryStore(db: db)
             window.contentView = reader
             window.delegate = reader
+            if window.isVisible { window.makeFirstResponder(reader) }
             let menu = NSMenu()
             let app = NSMenu(title: "Papers")
             menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = app
-            app.addItem(withTitle: "隐藏 Papers", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+            app.addItem(withTitle: "设置…", action: #selector(Reader.showReadingSettings(_:)), keyEquivalent: ",").target = reader
+            app.addItem(.separator())
+            app.addItem(withTitle: "隐藏 Papers", action: #selector(NSApplication.hide(_:)), keyEquivalent: "")
             app.addItem(withTitle: "退出 Papers", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             let file = NSMenu(title: "文件")
             menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = file
-            file.addItem(withTitle: "打开杂志…", action: #selector(chooseIssue(_:)), keyEquivalent: "o").target = self
+            file.addItem(withTitle: "打开杂志…", action: #selector(chooseIssue(_:)), keyEquivalent: "").target = self
             file.addItem(withTitle: "刷新书库", action: #selector(refreshLibrary(_:)), keyEquivalent: "r").target = self
             let reading = NSMenu(title: "阅读")
             menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = reading
@@ -148,8 +172,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             overview.target = reader
             reading.addItem(withTitle: "搜索全部刊期…", action: #selector(Reader.findInLibrary(_:)), keyEquivalent: "f").target = reader
             reading.addItem(withTitle: "个人笔记…", action: #selector(Reader.personalNotes(_:)), keyEquivalent: "n").target = reader
-            reading.addItem(withTitle: "高亮选区", action: #selector(Reader.markPassage(_:)), keyEquivalent: "H").target = reader
-            reading.addItem(withTitle: "添加批注…", action: #selector(Reader.annotatePassage(_:)), keyEquivalent: "M").target = reader
+            reading.addItem(withTitle: "高亮选区", action: #selector(Reader.markPassage(_:)), keyEquivalent: "").target = reader
+            reading.addItem(withTitle: "添加批注…", action: #selector(Reader.annotatePassage(_:)), keyEquivalent: "").target = reader
             reading.addItem(withTitle: "词典…", action: #selector(Reader.openGlossary(_:)), keyEquivalent: "d").target = reader
             reading.addItem(withTitle: "前往页码…", action: #selector(Reader.promptForPage(_:)), keyEquivalent: "g").target = reader
             reading.addItem(withTitle: "选稿条", action: #selector(Reader.toggleFeatureTray(_:)), keyEquivalent: "").target = reader
@@ -164,6 +188,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
             edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
             edit.addItem(withTitle: "复制", action: #selector(Reader.copy(_:)), keyEquivalent: "c")
+            edit.addItem(withTitle: "复制 Markdown", action: #selector(Reader.copyMarkdown(_:)), keyEquivalent: "c")
+                .keyEquivalentModifierMask = [.command, .shift]
             edit.addItem(withTitle: "全选", action: #selector(Reader.selectAll(_:)), keyEquivalent: "a")
             let picture = NSMenu(title: "图片")
             menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = picture
@@ -173,11 +199,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let view = NSMenu(title: "窗口")
             menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = view
             view.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-            view.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-            let fullScreen = view.addItem(withTitle: "进入全屏", action: #selector(NSWindow.toggleFullScreen(_:)),
-                                          keyEquivalent: "f")
-            fullScreen.keyEquivalentModifierMask = [.command, .control]
-            fullScreen.target = window
+            view.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "")
+            view.addItem(withTitle: "进入全屏", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "").target = window
             let debug = view.addItem(withTitle: "翻页调试盘", action: #selector(Reader.toggleTurnPanel(_:)), keyEquivalent: "t")
             debug.keyEquivalentModifierMask = [.command, .option]
             debug.target = reader
@@ -197,7 +220,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 for other in editions where other.date != initial.date {
                     guard reader != nil else { return }
                     do {
-                        let book = try await Task.detached(priority: .utility) { try other.typeset() }.value
+                        var book = try await Task.detached(priority: .utility) { try other.typeset(cache: cache) }.value
+                        while other.source != nil && book.spacedParagraphs != UserDefaults.standard.bool(forKey: "spacedParagraphs") {
+                            book = try await Task.detached(priority: .utility) { try other.typeset(cache: cache) }.value
+                        }
                         reader?.addEdition(book)
                     } catch { NSLog("Could not load %@: %@", other.date, String(describing: error)) }
                 }
@@ -206,6 +232,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSAlert(error: error).runModal()
             NSApp.terminate(nil)
         }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        notebook?.flush() == false ? .terminateCancel : .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -217,46 +247,15 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 }
 
 @MainActor
-func drawOverviewReference(_ issue: Magazine, frame: Frame, paper: CGImage, in ctx: CGContext) throws {
-    let rect = OverviewLayout.frame(for: frame.geometry)
-    let layout = OverviewLayout(issue: issue, size: rect.size, resume: frame.page)
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+func drawOverviewReference(_ issue: Magazine, frame: Frame, in ctx: CGContext) {
+    let view = Overview(issue: issue, focus: frame.page, geometry: frame.geometry, row: nil, editions: [issue])
     ctx.saveGState()
-    defer {
-        ctx.restoreGState()
-        NSGraphicsContext.restoreGraphicsState()
-    }
-    ctx.translateBy(x: rect.minX, y: rect.minY)
-    let factor = layout.scale / frame.geometry.zoom
-    ctx.paint(paper, at: CGRect(x: layout.indexWidth - frame.geometry.origin.x*factor, y: -frame.geometry.origin.y*factor,
-                                width: frame.size.width*factor, height: frame.size.height*factor))
-    layout.drawSheet(in: ctx)
-    let index = IssueIndex(editions: [issue], reading: issue.date)
-    index.fit(width: layout.indexWidth, height: rect.height)
-    ctx.saveGState()
-    ctx.translateBy(x: index.frame.minX, y: index.frame.minY)
-    index.displayIgnoringOpacity(index.bounds, in: NSGraphicsContext(cgContext: ctx, flipped: true))
+    ctx.translateBy(x: view.frame.minX, y: view.frame.minY)
+    ctx.addPath(PaperStack.outline(view.bounds))
+    ctx.clip()
+    view.layoutSubtreeIfNeeded()
+    view.displayIgnoringOpacity(view.bounds, in: NSGraphicsContext(cgContext: ctx, flipped: true))
     ctx.restoreGState()
-    func draw(_ item: OverviewLayout.Item, active: Bool, selected: Bool = false) {
-        ctx.saveGState()
-        ctx.translateBy(x: item.frame.minX, y: item.frame.minY)
-        item.draw(in: ctx, current: active, selected: selected, hover: false)
-        ctx.restoreGState()
-    }
-    guard let first = layout.leaves.first else { return }
-    for item in layout.header + layout.foot(of: 0) { draw(item, active: item.destination == .section(first.section)) }
-    let row = layout.previewRow(on: 0)
-    if let row, let story = layout.items[row].story {
-        ctx.saveGState()
-        ctx.translateBy(x: layout.previewFrame.minX, y: layout.previewFrame.minY)
-        let picture = try story.plate.map { try image(issue.resource($0.file), limit: 1728) }
-        OverviewPreview(story, size: layout.previewFrame.size).draw(in: ctx, image: picture)
-        ctx.restoreGState()
-    }
-    ctx.clip(to: layout.scrollFrame)
-    ctx.translateBy(x: layout.scrollFrame.minX, y: layout.scrollFrame.minY)
-    for i in first.rows { draw(layout.items[i], active: i == layout.current, selected: i == row) }
 }
 
 @MainActor
@@ -270,7 +269,7 @@ func exportSpreads(to folder: URL) throws {
         let context = CGContext.canvas(frame.size, scale: frame.scale)
         context.paint(scene, at: CGRect(origin: .zero, size: frame.size))
         _ = Navigation(issue: issue, page: frame.page, size: frame.size, showingContents: overview).controls(in: context)
-        if overview { try drawOverviewReference(issue, frame: frame, paper: press.endpaper(frame), in: context) }
+        if overview { drawOverviewReference(issue, frame: frame, in: context) }
         let path = folder.appending(path: name + ".png")
         guard let output = CGImageDestinationCreateWithURL(path as CFURL, UTType.png.identifier as CFString, 1, nil),
               let image = context.makeImage() else { throw CocoaError(.fileWriteUnknown) }
@@ -301,12 +300,94 @@ func exportSpreads(to folder: URL) throws {
 }
 
 @MainActor
+func checkReflow(_ issue: Magazine) throws {
+    let other = try issue.typeset(spaced: !issue.spacedParagraphs)
+    guard let pages = other.publication as? TypesetPages else { throw CocoaError(.fileReadCorruptFile) }
+    precondition(!pages.restoredPagination)
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let db = try LibraryDatabase(folder)
+    let progress = try ReadingProgress(db)
+    var moved = 0
+    for page in 1...issue.pages {
+        guard let anchor = issue.readingAnchors[page]?.first, let digest = anchor.digest else { continue }
+        let target = other.remap(page, from: issue)
+        guard pages.readingRuns(on: target).contains(where: { run in
+            run.frames[0].minX < 728 && run.mapping.digest == digest &&
+            run.mapping.spans(run.visible).contains { $0.start <= anchor.offset && anchor.offset < $0.end }
+        }) else { throw MagazineError("Reflow lost \(anchor) on \(page) → \(target)") }
+        guard page != target else { continue }
+        moved += 1
+        progress.remember(ReadingPath(issue, at: page))
+        progress.flush()
+        let saved = try ReadingProgress(db)
+        var path = saved.restore(primary: other, editions: [other])
+        precondition(path.focus == target)
+        saved.remember(path)
+        saved.flush()
+        let reopened = try ReadingProgress(db)
+        path.replaceIssue(issue, replacing: other, restored: reopened.relocate(path.focus, from: other, to: issue))
+        precondition(path.focus == page)
+    }
+    print("Verified reflow", issue.date, issue.pages, other.pages, moved, "relocated pages")
+}
+
+@MainActor
+func checkPagination(_ baseline: Magazine, folder: URL) throws -> Magazine {
+    let fresh = try baseline.typeset(cache: folder)
+    let issue = try baseline.typeset(cache: folder)
+    guard let initial = fresh.publication as? TypesetPages, let cached = issue.publication as? TypesetPages,
+          !initial.restoredPagination, cached.restoredPagination else { throw MagazineError("未能恢复分页") }
+    precondition(fresh.pages == issue.pages && fresh.paperPages == issue.paperPages && fresh.sections == issue.sections)
+    precondition(fresh.readingAnchors == issue.readingAnchors && fresh.featuredPages == issue.featuredPages)
+    for page in (1...issue.pages).reversed() {
+        try autoreleasepool {
+            func pixels(_ pages: TypesetPages) throws -> Data {
+                let ctx = CGContext.canvas(SpreadGeometry.page.size, scale: 0.5)
+                try pages.draw(page, in: ctx)
+                return Data(bytes: ctx.data!, count: ctx.bytesPerRow * ctx.height)
+            }
+            guard try pixels(initial) == pixels(cached) else { throw MagazineError("第 \(page) 页缓存绘制不一致") }
+            let original = initial.targets(on: page)
+            let restored = cached.targets(on: page)
+            precondition(original.elementsEqual(restored) { $0.frame == $1.frame && $0.action == $1.action })
+        }
+    }
+    let spread = issue.spread(issue.pages / 2)
+    let frame = Frame(size: CGSize(width: 1512, height: 982), scale: 2, page: spread, presentation: .window(buttonBottom: 28))
+    let press = try Press(pages: PrintedPages(issue), count: issue.pages)
+    let regular = try press.spread(frame)
+    var paper: CGImage?
+    let staged = try press.spread(frame) { paper = $0.image }
+    guard let paper, let plain = paper.dataProvider?.data, let expected = regular.image.dataProvider?.data,
+          let actual = staged.image.dataProvider?.data, CFEqual(actual, expected), !CFEqual(plain, actual)
+    else { throw MagazineError("显墨前后的跨页不一致") }
+    let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+    guard let file = files.first, files.count == 1 else { throw MagazineError("缺少分页文件") }
+    var input = issue
+    input.source?.papers.removeLast()
+    guard let changed = PaginationCache(folder: folder, book: input, originals: [:]) else { throw CocoaError(.fileReadCorruptFile) }
+    precondition(changed.load() == nil)
+    var data = try Data(contentsOf: file)
+    data[data.count - 1] ^= 1
+    try data.write(to: file)
+    let recovered = try baseline.typeset(cache: folder)
+    precondition((recovered.publication as? TypesetPages)?.restoredPagination == false)
+    precondition(recovered.readingAnchors == issue.readingAnchors)
+    print("Verified page cache", issue.date, issue.pages, "pages", data.count, "bytes")
+    return issue
+}
+
+@MainActor
 func checkTypesetting(_ directory: URL, issues: [Magazine]) throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     for baseline in issues {
         let start = Date()
-        let issue = try baseline.typeset()
-        guard issue.publication != nil else { continue }
+        guard baseline.source != nil else { continue }
+        let cache = directory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let issue = try checkPagination(baseline, folder: cache)
+        try checkReflow(issue)
         try checkSelection(issue)
         let range = 1...issue.pages
         precondition(issue.pages.isMultiple(of: 2))
@@ -342,6 +423,7 @@ func checkTypesetting(_ directory: URL, issues: [Magazine]) throws {
             precondition(preview.articles.filter { $0.id == id }.count == 1 && preview.articles.first?.id == id)
             draft.markRead()
             guard let printed = draft.edition() else { throw CocoaError(.fileReadCorruptFile) }
+            precondition((printed.publication as? TypesetPages)?.restoredPagination == true)
             try checkSelection(printed, sample: true)
             try checkReadingTools(printed, source: source)
             precondition(printed.articles.filter { $0.id == id }.count == 1)
@@ -351,7 +433,7 @@ func checkTypesetting(_ directory: URL, issues: [Magazine]) throws {
             precondition(Set(candidate.figures.keys) == Set(shown))
             func sourceLinks(_ issue: Magazine) -> Set<URL> {
                 guard let publication = issue.publication as? TypesetPages else { return [] }
-                return Set(publication.targets.values.joined().compactMap { target in
+                return Set((1...issue.pages).flatMap(publication.targets(on:)).compactMap { target in
                     guard case .paper(let url) = target.action, url.path.contains(candidate.reference) else { return nil }
                     return url
                 })
@@ -369,8 +451,8 @@ func checkTypesetting(_ directory: URL, issues: [Magazine]) throws {
             precondition(FeatureDraft(issue, record: draft.record).edition()?.articles.map(\.id) == printed.articles.map(\.id))
             print("Verified Featured promotion and restoration", id, Date().timeIntervalSince(began))
         }
-        if let records = try? Data(contentsOf: directory.appending(path: "Featured.json")),
-           let record = try JSONDecoder().decode([String: FeatureRecord].self, from: records)[issue.date],
+        if let json = try LibraryDatabase(directory).rows("SELECT record FROM feature_selections WHERE day=?", [issue.date]).first?["record"],
+           let record = try? JSONDecoder().decode(FeatureRecord.self, from: Data(json.utf8)),
            let bound = FeatureDraft(issue, record: record).edition() {
             if bound.interestedCount == 0, let guide = source.guides["interested"] ?? nil, !guide.isEmpty {
                 guard let page = bound.sections["Interested"] else { throw MagazineError("精选后缺少 Interested 导读") }
@@ -442,6 +524,7 @@ if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--check-typese
     _ = NSApplication.shared
     try exportSpreads(to: URL(filePath: CommandLine.arguments[2]))
 } else {
+    Task.detached(priority: .userInitiated) { _ = TypesetFonts.shared }
     let app = NSApplication.shared
     let delegate = Application()
     app.delegate = delegate

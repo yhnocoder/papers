@@ -1,52 +1,6 @@
 import SwiftUI
 import MarkdownCore
 
-private enum Marker: String, CaseIterable {
-    case wheat = "麦黄", mint = "青绿", rose = "珊瑚"
-
-    var ink: NSColor {
-        switch self {
-        case .wheat: NSColor(srgbRed: 1, green: 0.76, blue: 0.17, alpha: 1)
-        case .mint: NSColor(srgbRed: 0.29, green: 0.77, blue: 0.63, alpha: 1)
-        case .rose: NSColor(srgbRed: 1, green: 0.49, blue: 0.40, alpha: 1)
-        }
-    }
-}
-
-@Observable @MainActor
-private final class Clipping: Identifiable {
-    let passage: ReadingSelection.Passage
-    var marker: Marker?
-    var comment = ""
-    var annotated: Bool { !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
-    init(passage: ReadingSelection.Passage) {
-        self.passage = passage
-    }
-}
-
-@Observable @MainActor
-private final class Journal: Identifiable {
-    let title: String
-    let date: String
-    var body = ""
-    var clips = [Clipping]()
-    var empty: Bool { clips.isEmpty && body.isEmpty }
-
-    func update(_ clip: Clipping) {
-        if clip.marker == nil && !clip.annotated {
-            clips.removeAll { $0 === clip }
-        } else if !clips.contains(where: { $0 === clip }) {
-            clips.append(clip)
-        }
-    }
-
-    init(_ title: String, day: String) {
-        self.title = title
-        date = day.replacingOccurrences(of: "-", with: "  /  ")
-    }
-}
-
 private struct Brushstroke: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
@@ -87,7 +41,7 @@ private struct Pens: View {
                     else if hovered == pen { hovered = nil }
                 }.pointerStyle(.link)
                 .accessibilityAddTraits(selected == pen ? .isSelected : [])
-                .accessibilityLabel("\(pen.rawValue)高亮").help("\(pen.rawValue)高亮")
+                .accessibilityLabel("\(pen.label)高亮").help("\(pen.label)高亮")
             }
         }.buttonStyle(.plain)
     }
@@ -157,7 +111,7 @@ private struct NoteSheet: View {
             VStack(alignment: .leading, spacing: compact ? 10 : 15) {
                 HStack(spacing: 8) {
                     if editing != nil {
-                        Button("‹  笔记") { editing = nil }.buttonStyle(AnnotationButton(selected: false))
+                        Button("‹  笔记") { if journal.flush() { editing = nil } }.buttonStyle(AnnotationButton(selected: false))
                         Text("批注").foregroundStyle(accent).accessibilityAddTraits(.isSelected)
                     } else {
                         Text("个人笔记").tracking(2).foregroundStyle(accent)
@@ -168,7 +122,7 @@ private struct NoteSheet: View {
                 line.frame(height: 0.7)
                 if journals.count > 1 && editing == nil {
                     Menu {
-                        ForEach(journals) { item in Button(item.title) { journal = item } }
+                        ForEach(journals) { item in Button(item.title) { if journal.flush() { journal = item } } }
                     } label: {
                         HStack {
                             heading(compact)
@@ -234,9 +188,8 @@ private struct NoteSheet: View {
         Binding(get: { clip.comment }, set: { value in
             let annotated = clip.annotated
             clip.comment = value
-            guard annotated != clip.annotated else { return }
-            journal.update(clip)
-            redraw()
+            journal.update(clip, typing: true)
+            if annotated != clip.annotated { redraw() }
         })
     }
 
@@ -270,10 +223,19 @@ private struct NoteSheet: View {
 
 @MainActor
 final class ReadingNotes: NSView {
+    let notebook: Notebook
+
+    init(_ notebook: Notebook) {
+        self.notebook = notebook
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
     private struct Key: Hashable {
         let day: String
         let paper: String?
-        let revision: String?
+        let revision: String
     }
 
     private var journals = [Key: Journal]()
@@ -296,18 +258,27 @@ final class ReadingNotes: NSView {
     }
 
     func display(_ selection: ReadingSelection?, in issue: Magazine) {
+        if self.issue?.date != issue.date || self.issue?.revision != issue.revision {
+            if notebook.flush() { journals.removeAll() }
+        }
         spread = selection
         self.issue = issue
         refresh()
     }
 
-    private func journal(_ paper: String?) -> Journal {
+    private func journal(_ paper: String?) -> Journal? {
         let source = paper.flatMap { id in issue?.source?.papers.first { $0.id == id } }
-        let key = Key(day: issue?.date ?? "", paper: paper, revision: source?.revision ?? issue?.revision)
+        let revision = source?.revision ?? source?.summary.map { SourceMap("summary", $0).digest } ?? "guide"
+        let key = Key(day: issue?.date ?? "", paper: source?.reference ?? paper, revision: revision)
         if let existing = journals[key] { return existing }
-        let entry = Journal(source?.title ?? "本期笔记", day: key.day)
-        journals[key] = entry
-        return entry
+        do {
+            let entry = try notebook.load(source, id: paper, day: key.day, revision: revision)
+            journals[key] = entry
+            return entry
+        } catch {
+            NSApp.presentError(error)
+            return nil
+        }
     }
 
     private func refresh() {
@@ -315,7 +286,7 @@ final class ReadingNotes: NSView {
         if let spread {
             let ids = Set(spread.areas.map { Optional($0.id) } + [nil])
             for id in ids {
-                for clip in journal(id).clips {
+                for clip in journal(id)?.clips ?? [] {
                     let boxes = spread.rects(for: clip.passage)
                     if !boxes.isEmpty { marks.append((clip, boxes)) }
                 }
@@ -381,7 +352,7 @@ final class ReadingNotes: NSView {
 
     func close() {
         hideTools()
-        guard let sheet else { return }
+        guard let sheet, notebook.flush() else { return }
         self.sheet = nil
         window?.makeFirstResponder(superview)
         onChange?()
@@ -413,11 +384,11 @@ final class ReadingNotes: NSView {
     }
 
     private func clip(_ passage: ReadingSelection.Passage) -> Clipping {
-        journal(passage.article).clips.first { $0.passage == passage } ?? Clipping(passage: passage)
+        journal(passage.article)?.clips.first { $0.passage == passage } ?? Clipping(passage: passage)
     }
 
     func mark(_ passage: ReadingSelection.Passage) {
-        let entry = journal(passage.article)
+        guard let entry = journal(passage.article) else { return }
         let mark = clip(passage)
         mark.marker = ink
         entry.update(mark)
@@ -441,13 +412,13 @@ final class ReadingNotes: NSView {
     }
 
     func hasAnnotation(_ passage: ReadingSelection.Passage) -> Bool {
-        journal(passage.article).clips.contains { $0.passage == passage && $0.annotated }
+        journal(passage.article)?.clips.contains { $0.passage == passage && $0.annotated } == true
     }
 
     func offerTools() {
         guard let spread, let passage = spread.passage else { return }
         show(passage, boxes: spread.rects,
-             current: journal(passage.article).clips.first { $0.passage == passage })
+             current: journal(passage.article)?.clips.first { $0.passage == passage })
     }
 
     private func show(_ passage: ReadingSelection.Passage, boxes: [CGRect], current: Clipping?) {
@@ -459,7 +430,7 @@ final class ReadingNotes: NSView {
         }, annotate: { [weak self] in
             self?.open(passage.article, passage: passage)
         }, remove: { [weak self] in
-            self?.journal(passage.article).clips.removeAll { $0.passage == passage }
+            self?.journal(passage.article)?.remove(passage)
             self?.finishSelection()
         })
         let host = NSHostingView(rootView: bar.fixedSize())
@@ -475,17 +446,20 @@ final class ReadingNotes: NSView {
 
     func open(_ article: String?, passage: ReadingSelection.Passage? = nil) {
         if editing { close() }
-        let entry = journal(article)
+        guard !editing, let entry = journal(article) else { return }
         let clip = passage.map { self.clip($0) }
         let point = passage.flatMap { spread?.rects(for: $0).first } ?? spread?.areas.first { $0.id == article }?.frame
         onLeft = (point?.midX ?? 0) >= 728
         finishSelection()
         var choices = [entry]
         for area in spread?.areas ?? [] {
-            let other = journal(area.id)
+            guard let other = journal(area.id) else { continue }
             if !choices.contains(where: { $0 === other }) { choices.append(other) }
         }
-        for (key, other) in journals.sorted(by: { $0.value.title < $1.value.title }) where key.day == issue?.date && !other.empty {
+        if let other = journal(nil), !other.empty, !choices.contains(where: { $0 === other }) { choices.append(other) }
+        let papers = issue?.source?.papers ?? []
+        for source in papers.sorted(by: { $0.title < $1.title }) {
+            guard let other = journal(source.id), !other.empty else { continue }
             if !choices.contains(where: { $0 === other }) { choices.append(other) }
         }
         let view = NoteSheet(journals: choices, journal: entry, editing: clip, close: { [weak self] in

@@ -3,6 +3,9 @@ import re
 import subprocess
 from pathlib import Path
 
+import httpx
+
+from ..agent import MissingOutput
 from ..glossary import GlossaryIndex, ReadingTerms, Snapshot
 from ..notes import IMAGE, Note, ReadingResult
 from ..papers.figures import Figure, image_path, valid_image
@@ -10,6 +13,12 @@ from .models import ReadingPaper
 
 FORMULA = re.compile(r"\$\$(.+?)\$\$|(?<!\\)\$([^$\n]+)\$", re.DOTALL)
 KATEX = Path(__file__).with_name("katex.min.js")
+
+
+def citations(paper: ReadingPaper) -> dict[str, str]:
+    text = paper.text
+    anchors = text.sections + text.exhibits
+    return {f"https://arxiv.org/html/{paper.paper.name}#{key}": title for key, title in anchors}
 
 
 def prepare(folder: Path, batch: list[ReadingPaper], snapshot: Snapshot, reviewer: str | None):
@@ -26,15 +35,16 @@ def prepare(folder: Path, batch: list[ReadingPaper], snapshot: Snapshot, reviewe
         lines.extend([f"## {p.paper.name}", p.title, p.abstract, f"来源 {p.source}"])
         if p.summary:
             lines.append(f"筛选线索（请核实）\n{p.summary}\n{p.why or ''}")
-        if text.sections:
-            lines.extend(f"[{title}](https://arxiv.org/html/{p.paper.name}#{key})" for key, title in text.sections)
+        lines.extend(f"[{title}]({url})" for url, title in citations(p).items())
+        if p.kind == "featured" and text.references:
+            (dest / "references.md").write_text(text.references + "\n", encoding="utf-8")
         terms = []
         for match in index.detect(p.title + "\n" + p.abstract + "\n" + text.body):
             term = match.term
             name = term.name if term.name == term.english else f"{term.name} · {term.english}"
             terms.append(f"## {term.id}\n{name}\n{term.definition}")
         (dest / "terms.md").write_text("\n\n".join(terms), encoding="utf-8")
-        if p.kind == "interested":
+        if p.kind != "skim":
             (dest / "figures.md").write_text(text.figure_index(), encoding="utf-8")
             figures.update({(p.id, f.id): f for f in text.figures})
     (folder / "papers.md").write_text("\n\n".join(lines), encoding="utf-8")
@@ -57,8 +67,8 @@ def serve_figure(folder: Path, figures: dict[tuple[str, str], Figure]):
         result = figure.prepare(render=True, output=dest)
         for row in result:
             row["path"] = str(Path(row["path"]).relative_to(folder))
-    except (ValueError, FileNotFoundError) as exc:
-        result = {"error": str(exc)}
+    except (ValueError, FileNotFoundError, httpx.HTTPError) as exc:
+        result = {"error": f"{paper} {key}: {exc}"}
     with (folder / "response.tmp").open("x") as file:
         json.dump(result, file)
     (folder / "response.tmp").replace(folder / "response.json")
@@ -82,8 +92,10 @@ for (const [block,inline] of JSON.parse(require('fs').readFileSync(0,'utf8')))
 
 def read(folder: Path, name: str) -> str:
     path = folder / name
-    if path.resolve() != path or not path.is_file() or not (data := path.read_text(encoding="utf-8")).strip():
-        raise ValueError(f"Missing or empty file: {path}")
+    if path.resolve() != path:
+        raise ValueError(f"Invalid output path: {path}")
+    if not path.is_file() or not (data := path.read_text(encoding="utf-8")).strip():
+        raise MissingOutput(f"Missing or empty file: {path}")
     return data
 
 
@@ -109,31 +121,31 @@ def result(folder: Path, p: ReadingPaper, snapshot: Snapshot, reviewer: str | No
     check_formulas(body, p.kind)
     allowed = (
         {str(path.relative_to(p.paper.folder)): path for fig in p.text.figures for path in fig.paths}
-        if p.kind == "interested"
+        if p.kind != "skim"
         else {}
     )
     figures = {}
     if body.count("![") != len(IMAGE.findall(body)):
         raise ValueError("Invalid image or missing caption")
-    for caption, src in IMAGE.findall(body):
-        if src not in allowed or not caption.strip():
+    for caption, src, _ in IMAGE.findall(body):
+        diagram = p.kind == "featured" and re.fullmatch(r"figures/diagrams/[a-zA-Z0-9_-]+\.png", src)
+        if not caption.strip() or not (src in allowed or diagram):
             raise ValueError(f"Invalid figure {src}")
         name = src.removeprefix("figures/")
         path = image_path(dest, name)
-        if (
-            path.resolve() != path
-            or not valid_image(path, data := path.read_bytes())
-            or data != allowed[src].read_bytes()
-        ):
+        if path.resolve() != path or not valid_image(path, data := path.read_bytes()):
+            raise ValueError(f"Invalid image: {src}")
+        if src in allowed and data != allowed[src].read_bytes():
             raise ValueError(f"Not an original image: {src}")
         figures[name] = data
+    links = citations(p)
     for url in re.findall(r"\]\((https://arxiv.org/html/[^)]+)\)", body):
-        if url not in {f"https://arxiv.org/html/{p.paper.name}#{k}" for k, _ in p.text.sections}:
+        if url not in links:
             raise ValueError(f"Unknown section: {url}")
     return ReadingResult(
         note,
         figures,
-        read(dest, "draft.md"),
-        read(dest, "reader-report.md") if reviewer else None,
-        read(dest, "process.md") if p.kind == "interested" else None,
+        draft=read(dest, "draft.md"),
+        reader_report=read(dest, "reader-report.md") if reviewer else None,
+        process=read(dest, "process.md") if p.kind == "interested" else None,
     )

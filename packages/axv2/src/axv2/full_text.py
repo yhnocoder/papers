@@ -1,6 +1,7 @@
 from pydantic import BaseModel, ConfigDict, PositiveInt
 
 from .papers import CONVERTER_VERSION, ConversionError, Paper, PaperUnavailable, Source, Text
+from .papers.fetch import fetch
 
 
 class FullTextPaper(BaseModel):
@@ -24,16 +25,18 @@ class FullTextPaper(BaseModel):
         return self.paper.text(self.source)
 
 
-def prepare_paper(paper: Paper, title: str) -> FullTextPaper:
-    source = paper.fetch()
+def prepare_paper(paper: Paper, title: str) -> tuple[FullTextPaper, str]:
+    result = fetch(paper, None, refresh=False)
     try:
-        paper.text(source)
+        paper.text(result.source)
     except ConversionError as error:
-        if source == "pdf":
+        if result.source == "pdf":
             raise
         try:
-            source = paper.fetch("pdf")
-            paper.text(source)
+            result = fetch(paper, "pdf", refresh=False)
+            paper.text(result.source)
         except (PaperUnavailable, ConversionError) as fallback:
             raise ConversionError(f"{error}. PDF fallback: {fallback}") from fallback
-    return FullTextPaper(paper=paper, title=title, source=source, converter_version=CONVERTER_VERSION[source])
+    source = result.source
+    full = FullTextPaper(paper=paper, title=title, source=source, converter_version=CONVERTER_VERSION[source])
+    return full, result.origin

@@ -32,8 +32,7 @@ enum NavigationChecks {
     @MainActor static func checkProgress(_ issue: Magazine, _ next: Magazine, _ data: Data) throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let file = folder.appending(path: "progress.json")
-        let progress = ReadingProgress(file: file)
+        let progress = try ReadingProgress(LibraryDatabase(folder))
         let editions = [next, issue]
         var path = progress.restore(primary: issue, editions: editions)
         precondition(path.issue.date == issue.date && path.focus == 3 && path.positions[next.date] == nil)
@@ -44,7 +43,7 @@ enum NavigationChecks {
         path.move(.open(next, 11))
         progress.remember(path)
         progress.flush()
-        let saved = ReadingProgress(file: file)
+        let saved = try ReadingProgress(LibraryDatabase(folder))
         let restored = saved.restore(primary: issue, editions: editions)
         precondition(restored.issue.date == next.date && restored.focus == 11 && restored.previous == nil)
         precondition(restored.positions[issue.date] == 20)
@@ -71,11 +70,11 @@ enum NavigationChecks {
             path.move(.jump(page))
             progress.remember(path)
             progress.flush()
-            let reopened = ReadingProgress(file: file).restore(primary: issue, editions: [issue, reflow])
+            let reopened = try ReadingProgress(LibraryDatabase(folder)).restore(primary: issue, editions: [issue, reflow])
             precondition(reopened.focus == page)
         }
-        try Data(contentsOf: file).prefix(4).write(to: file)
-        let recovered = ReadingProgress(file: file).restore(primary: issue, editions: editions)
+        try LibraryDatabase(folder).execute("DELETE FROM reading_progress")
+        let recovered = try ReadingProgress(LibraryDatabase(folder)).restore(primary: issue, editions: editions)
         precondition(recovered.issue.date == issue.date && recovered.focus == 3)
     }
 
@@ -148,11 +147,16 @@ enum NavigationChecks {
         let sheet = OverviewLayout(issue: issue, size: frame.size, resume: 20)
         precondition(sheet.indexWidth > 0)
         precondition(sheet.header.first?.destination == .resume)
-        let resumed = sheet.current.flatMap { sheet.previewRow(on: sheet.leaf(for: $0)) }
-        precondition(resumed.map { sheet.items[$0].destination } == .page(20))
-        let top = sheet.previewRow(on: 0)
-        precondition(top.map { sheet.items[$0].destination } == .page(3))
-        precondition(sheet.scrollFrame.maxX <= sheet.previewFrame.minX && sheet.previewFrame.maxX <= frame.width)
+        precondition(sheet.current.map { sheet.items[$0].destination } == .page(20))
+        precondition(sheet.items.first?.destination == .page(3))
+        precondition(sheet.scrollFrame.minX > sheet.indexWidth && sheet.scrollFrame.maxX <= frame.width)
+        if frame.width > 1200 {
+            precondition(sheet.columns == 2)
+            let section = sheet.sections.first { $0.rows.count >= 2 }!
+            let first = sheet.items[section.rows.lowerBound].frame
+            let second = sheet.items[section.rows.lowerBound+1].frame
+            precondition(first.minY == second.minY && first.maxX < second.minX && first.height == second.height)
+        }
         for (i, button) in sheet.header.enumerated() {
             precondition(button.frame.minX >= sheet.indexWidth && button.frame.maxX <= frame.width)
             precondition(button.frame.minY >= 0 && button.frame.maxY <= sheet.scrollFrame.minY)
@@ -163,10 +167,10 @@ enum NavigationChecks {
             return nil
         }
         precondition(entries == [3, 9, 17, 19, 20, 22, 25, 27, 29, 31])
-        precondition(sheet.leaves.flatMap(\.rows) == Array(sheet.items.indices))
+        precondition(sheet.sections.flatMap(\.rows) == Array(sheet.items.indices))
         for (index, item) in sheet.items.enumerated() {
-            precondition(item.frame.minX >= 0 && item.frame.maxX <= sheet.scrollFrame.width && item.frame.maxY <= sheet.scrollFrame.height)
-            if item.frame.minY > 0 { precondition(sheet.items[index-1].frame.maxY <= item.frame.minY) }
+            precondition(item.frame.minX >= 0 && item.frame.maxX <= sheet.scrollFrame.width + 0.01 && item.frame.maxY <= sheet.height)
+            precondition(!sheet.items.prefix(index).contains { $0.frame.intersects(item.frame) })
             for text in item.texts {
                 precondition(text.rect.maxY <= item.frame.height && text.rect.maxX <= item.frame.width + 0.01)
             }

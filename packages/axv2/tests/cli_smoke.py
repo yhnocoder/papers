@@ -15,6 +15,10 @@ def smoke(home: Path):
     with ZipFile(FIXTURES / "papers.zip") as archive:
         archive.extractall(cache)
 
+    from paper_cache import partition
+
+    partition(cache)
+
     def cli(*args: str, stdin: str = "", code: int = 0):
         result = subprocess.run(
             [Path(sys.executable).with_name("axv2"), "--offline", "--config", FIXTURES / "catalog/axv.toml", *args],
@@ -37,9 +41,11 @@ def smoke(home: Path):
         return cli("papers", "figures", "2612.17319v1", *args, code=code)
 
     figures("--render", "S3.F2", code=1)
-    image = cache / "2612.17319v1/figures/qwen3_trace_likelihood_length_inline.svg"
+    image = cache / "2612/2612.17319v1/figures/qwen3_trace_likelihood_length_inline.svg"
     image.parent.mkdir()
     image.write_bytes(gzip.decompress((FIXTURES / f"{image.name}.gz").read_bytes()))
+    original = json.loads(figures("--fetch", "S3.F2", "-o", "original"))["figures"][0]["files"][0]
+    assert home / original["path"] == home / "original" / original["src"]
     result = json.loads(figures("--render", "S3.F2", "-o", "note"))["figures"][0]
     assert result["label"] == "Figure 2" and "Qwen3-8B" in result["caption"]
     file = result["files"][0]
@@ -57,7 +63,7 @@ def smoke(home: Path):
     html = home / "out/2612.17319v1"
     assert (html / "appendix.md").stat().st_size and (html / "references.md").stat().st_size
     assert (html / "paper.md").read_text() == cli("papers", "md", "https://arxiv.org/abs/2612.17319v1")
-    assert (home / "out/2612.17241v1/paper.md").read_text() == cli("papers", "md", "papers/2612.17241v1/arxiv.pdf")
+    assert (home / "out/2612.17241v1/paper.md").read_text() == cli("papers", "md", "papers/2612/2612.17241v1/arxiv.pdf")
     batch = json.loads(cli("papers", "fetch", "-", "--source", "pdf", stdin="2612.17319\n2612.17241", code=1))["papers"]
     assert batch[0]["error"] and batch[1]["origin"] == "local"
     print("Catalog → fetch → Markdown · HTML, PDF, figures and partial failure verified")

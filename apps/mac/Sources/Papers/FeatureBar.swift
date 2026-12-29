@@ -2,7 +2,6 @@ import AppKit
 
 final class FeatureButton: NSButton {
     private let actionBlock: () -> Void
-    var leading: CGFloat = 0
     private var hovering = false {
         didSet { needsDisplay = true }
     }
@@ -26,7 +25,7 @@ final class FeatureButton: NSButton {
         if image != nil { super.draw(dirtyRect); return }
         let text = attributedTitle
         let size = text.size()
-        text.draw(at: CGPoint(x: bounds.midX + (leading - size.width) / 2, y: bounds.midY - size.height / 2))
+        text.draw(at: CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
     }
 
     init(_ name: String, _ action: @escaping () -> Void) {
@@ -64,7 +63,7 @@ final class FeatureDock: NSView {
         ready = draft.ready && !expanded && !record.unread.isEmpty && !active && draft.remaining == 0
         if expanded { status = "收起" }
         else if active {
-            status = draft.remaining == 0 ? "模拟生成 \(draft.counter)" : "生成 \(draft.counter)  +\(draft.remaining)"
+            status = draft.remaining == 0 ? "生成深读 \(draft.counter)" : "生成 \(draft.counter)  +\(draft.remaining)"
         } else if ready { status = "阅读 Featured" }
         else if draft.remaining > 0 && draft.ready { status = "待生成 \(draft.remaining) 篇" }
         else if draft.ready { status = "已完成 \(draft.record.completed.count) 篇" }
@@ -108,7 +107,8 @@ final class FeatureDock: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let cream = NSColor(srgbRed: 0.99, green: 0.96, blue: 0.89, alpha: 0.95)
-        if active, let progress = record.batchProgress(at: Date()) {
+        if active, !record.batch.isEmpty {
+            let progress = 1 - CGFloat(record.active.count) / CGFloat(record.batch.count)
             let track = CGRect(x: 8, y: bounds.maxY - 2.5, width: bounds.width - 16, height: 1)
             ctx.setFillColor(cream.withAlphaComponent(0.14).cgColor)
             ctx.fill(track)
@@ -122,24 +122,6 @@ private extension NSColor {
     static let footerInk = NSColor(srgbRed: 0.99, green: 0.96, blue: 0.89, alpha: 1)
 }
 
-struct FeatureRing {
-    let interval: DateInterval
-    let center: CGPoint
-
-    func draw(in context: CGContext, radius: CGFloat, color: NSColor) {
-        let fraction = min(1, max(0, Date().timeIntervalSince(interval.start) / max(1, interval.duration)))
-        let start = -CGFloat.pi / 2
-        context.saveGState()
-        context.setLineWidth(1.4)
-        context.setStrokeColor(color.withAlphaComponent(0.25).cgColor)
-        context.strokeEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
-        context.setStrokeColor(color.cgColor)
-        context.setLineCap(.round)
-        context.addArc(center: center, radius: radius, startAngle: start, endAngle: start + fraction * 2 * .pi, clockwise: false)
-        context.strokePath()
-        context.restoreGState()
-    }
-}
 
 final class FeatureBar: NSView {
     private let draft: FeatureDraft
@@ -151,7 +133,7 @@ final class FeatureBar: NSView {
     private var selectedTab: FeatureButton?
     private var tabs = [FeatureButton]()
     private var entries = [FeatureButton]()
-    private var progress = [(FeatureButton, DateInterval)]()
+
     private var shortTitles = [String: String]()
     private var underline = CGRect.zero
     private var divider: CGFloat = 0
@@ -172,8 +154,8 @@ final class FeatureBar: NSView {
         let label: String
         switch group {
         case .candidates:
-            label = draft.generating || draft.ready ? "追加生成 \(draft.remaining) 篇" : "模拟生成 \(draft.remaining) 篇"
-        case .active: label = "停止模拟"
+            label = draft.generating || draft.ready ? "追加生成 \(draft.remaining) 篇" : "生成深读 \(draft.remaining) 篇"
+        case .active: label = "停止生成"
         case .completed: label = "阅读 Featured"
         }
         action = FeatureButton(label) { [weak tools] in tools?.perform(group) }
@@ -260,7 +242,7 @@ final class FeatureBar: NSView {
     private func fitEntries(in available: CGFloat) -> CGFloat {
         for entry in entries { entry.removeFromSuperview() }
         entries.removeAll()
-        progress.removeAll()
+
         let articles = draft.articles(in: group)
         let order = draft.record.selected
         var x: CGFloat = 0
@@ -268,9 +250,8 @@ final class FeatureBar: NSView {
         for (index, article) in articles.enumerated() {
             guard let id = article.id else { continue }
             let more: CGFloat = index == articles.count - 1 ? 0 : 34
-            let interval = draft.record.batch.first { $0.id == id }?.interval
-            let leading: CGFloat = interval == nil ? 0 : 16
-            let room = available - x - more - leading
+
+            let room = available - x - more
             guard room >= 74 else { break }
             let count = (order.firstIndex(of: id) ?? index) + 1
             let number = NSMutableAttributedString(attributedString: Self.title(String(format: "%02d  ", count),
@@ -287,11 +268,7 @@ final class FeatureBar: NSView {
             let button = FeatureButton("前往 \(article.title)") { [weak tools] in tools?.jump(id) }
             button.attributedTitle = number
             button.toolTip = article.title
-            button.frame = CGRect(x: x, y: 2, width: ceil(number.size().width) + leading + 16, height: 30)
-            if let interval {
-                progress.append((button, interval))
-                button.leading = leading
-            }
+            button.frame = CGRect(x: x, y: 2, width: ceil(number.size().width) + 16, height: 30)
             entries.append(button)
             x = button.frame.maxX
             shown += 1
@@ -314,10 +291,6 @@ final class FeatureBar: NSView {
         ctx.fill(underline)
         NSColor.footerInk.withAlphaComponent(0.27).setFill()
         ctx.fill(CGRect(x: divider, y: 9, width: 0.5, height: 16))
-        for (button, interval) in progress {
-            let center = CGPoint(x: button.frame.minX + 8, y: button.frame.midY)
-            FeatureRing(interval: interval, center: center).draw(in: ctx, radius: 5.5, color: .footerInk)
-        }
         if group != .active {
             NSColor(srgbRed: 0.69, green: 0.22, blue: 0.12, alpha: 0.96).setFill()
             NSBezierPath(roundedRect: action.frame, xRadius: 6, yRadius: 6).fill()

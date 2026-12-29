@@ -11,7 +11,7 @@ from .papers import Paper
 from .papers.figures import image_path
 from .papers.paper import ID
 
-IMAGE = re.compile(r"!\[((?:\[\[.*?\]\]|[^\]\n])+)\]\(([^)\s]+)\)")
+IMAGE = re.compile(r'!\[((?:\[\[.*?\]\]|[^\]\n])+)\]\(([^)\s]+)(?: "width=(50|60|70|80|100)%")?\)')
 LINK = re.compile(rf"(?<!!)\[(?P<label>[^\[\]\n]+)\]\(https://arxiv\.org/abs/(?P<id>{ID})v(?P<version>[1-9][0-9]*)\)")
 
 
@@ -49,7 +49,7 @@ class Briefing(BaseModel):
 
 
 class Note(GlossaryNote):
-    kind: Literal["skim", "interested"]
+    kind: Literal["skim", "interested", "featured"]
     original_title: str
 
 

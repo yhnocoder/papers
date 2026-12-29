@@ -15,7 +15,7 @@ export async function library(url: URL, query: Query, read: Read): Promise<Respo
   if (glossary) {
     const rows = await query(
       `SELECT ref.id, t.name AS term, t.english AS en, t.definition AS def, p.revision, r.context
-       FROM papers p JOIN paper_terms r ON p.paper=r.paper JOIN terms t ON r.term_id=t.id
+       FROM papers p JOIN paper_terms r ON p.paper=r.paper AND p.revision=r.revision JOIN terms t ON r.term_id=t.id
        JOIN terms ref ON ref.id=t.id OR ref.redirect_to=t.id WHERE p.day=?`,
       glossary[1]!,
     );

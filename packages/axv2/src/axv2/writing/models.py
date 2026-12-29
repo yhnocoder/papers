@@ -4,12 +4,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, PositiveInt
 
-from ..agent import Skill
+from ..agent import FALLBACKS, OPUS, SONNET, Model, Skill
 from ..full_text import FullTextPaper
 from ..grouping import Grouping
 from ..notes import Note, ReadingResult
 
-type Kind = Literal["skim", "interested"]
+type Kind = Literal["skim", "interested", "featured"]
 
 
 class ReadingPaper(FullTextPaper):
@@ -21,10 +21,10 @@ class ReadingPaper(FullTextPaper):
 
 class ReadingTaskConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
-    model: str
+    model: Model
+    fallbacks: tuple[Model, ...] = ()
     grouping: Grouping
     timeout: PositiveInt
-    reviewer: str | None = None
     skill: Skill | None = None
     include_judgment: bool = False
 
@@ -32,15 +32,28 @@ class ReadingTaskConfig(BaseModel):
         return type(self).model_validate(dict(self) | changes)
 
 
+READING_FALLBACKS = tuple(m.with_roles(reader=m.name) for m in FALLBACKS)
+
 SKIM = ReadingTaskConfig(
-    model="sonnet",
+    model=SONNET.with_roles(reader="sonnet"),
+    fallbacks=READING_FALLBACKS,
     grouping=Grouping(max_papers=4, max_chars=250_000),
     timeout=1800,
-    reviewer="sonnet",
     include_judgment=True,
 )
 INTERESTED = ReadingTaskConfig(
-    model="opus", grouping=Grouping(max_papers=4, max_chars=250_000), timeout=3600, reviewer="sonnet"
+    model=OPUS.with_roles(reader="sonnet"),
+    fallbacks=READING_FALLBACKS,
+    grouping=Grouping(max_papers=4, max_chars=250_000),
+    timeout=3600,
+)
+
+
+FEATURED = ReadingTaskConfig(
+    model=Model("claude-code", "claude-opus-5-5").with_roles(reader="claude-sonnet-5-6"),
+    fallbacks=READING_FALLBACKS,
+    grouping=Grouping(max_papers=1),
+    timeout=3600,
 )
 
 

@@ -13,13 +13,14 @@
 | Recall · Main text | 默认由 Sonnet 每组判断最多 14 篇，逐篇初读摘要、引言、目录和结论，证据不足时追读相关章节。筛掉不在范围里的；其余分进 Interested（值得读完整笔记）、Skim（值得在信息流看一两句总结）或 Related（方向相关但不必日常阅读） | 每篇的档位、依据和一两句总结；工业级技术报告标明原因 | 在范围里的约 120–150 |
 | Curate | 读正文，决定哪些 Interested 够 Featured（读完读者会改掉自己工作里的某个做法或判断）；不够的保持 Interested | 每篇的最终档位和依据 | Featured 0–3，Interested 20–40，其余 Related |
 | Reading | 为 Featured 和 Interested 写精读笔记：写稿并对照原文核对，再请一个没读过论文的试读者指出读不懂的地方，据此修订 | 每篇的笔记（标题、正文、配图）和新起的术语 | 同上 |
-| Reading（axv2 试运行） | 直接接 Main Text。Skim 讲清一个值得带走的判断，Interested 展开方法、证据和适用条件，按需配图或公式。两档都先写稿，再按独立试读意见修订 | 每篇的中英文标题、正文、引用原图、术语和本文语境，另存初稿及试读意见 | Main Text 选出的 Skim 和 Interested |
+| Reading（axv2 试运行） | 直接接 Main Text。Skim 讲清一个值得带走的判断，Interested 展开方法、证据和适用条件，按需配图或公式。两档都先写稿，再按独立试读意见修订 | 每篇的中英文标题、正文、引用原图、术语和本文语境，另存初稿及试读意见。Interested 可在 Markdown 图片标题中指定图宽 | Main Text 选出的 Skim 和 Interested |
+| Featured（axv2 按需） | 选定一篇后用 `write_featured_note` 单独写深读稿。默认由 Opus 5.5 独立构思、写作，可按需联网核实并就近引用公开来源。完整初稿交 Sonnet 5.6 按指令离线试读一次，主笔据此修订。可关闭试读。同一次选稿写完后，合并成功的深读稿整理词典，有新候选才调用 Agent，译文独立完成 | 中文译题、正文、原图或示意图、术语和本文语境。另存初稿及试读意见，反链与日刊笔记共用同一套版本管理 | 每稿一篇 |
 | Briefing（axv2 试运行） | 分别读当天 Interested 和 Skim 的定稿，把值得一起读的论文按话题串起来 | 每档一份不带标题的中文导读，正文链接到论文的具体版本，空档跳过 | 至多两份导读 |
 | Related（axv2 试运行） | 汇总 Abstract 和 Main Text 归为 Related 的论文，直接沿用作出判断时的总结 | 论文版本、标题、原总结和来源阶段 | 两步选出的 Related |
 | Glossary（axv2 试运行） | 整理候选词，沿用同行常用的叫法。人工新增、编辑、合并后自动锁定，解锁后允许 Agent 修订。只改本文解释不会锁定词条 | 常用名、英文全称、别名、定义、关联术语和论文反链，可附本文解释 | 按实际引用收录 |
-| Daily（axv2） | 从本地 Catalog 选取当天论文，依次执行 Abstract、Main Text、Reading，再并行生成导读和整理术语。正文缺失时停下并保留筛选结果 | 独立保存的 Day，包含两档笔记、原图、导读、Related、词条和本文解释，另存筛选与写稿过程 | 每个公告日一期 |
+| Daily（axv2） | 从本地 Catalog 选取当天论文，依次执行 Abstract、Main Text、Reading，再并行生成导读和整理术语。正文缺失时停下并保留筛选结果。Agent 调用失败或缺稿时，默认按批次依次尝试 Astra 和 DeepSeek Flash，成功结果可复用。调试时用 `fallback=False` 关闭切换，用 `force=True` 重跑并刷新当前缓存，用 `experiment="v2"` 隔离实验缓存 | 独立保存的 Day，包含两档笔记、原图、导读、Related、词条和本文解释，另存筛选与写稿过程。agentrun 1.1.1 起用 `--expect` 检查交付文件，任务、阶段和 Daily 的 Artifacts 汇总本轮已报告的费用和 Token | 每个公告日一期 |
 | Publish（axv2） | 显式发布 Day。先保存有变化的笔记和图片，再更新目录、导读、词典和反链。发布前核对锁和修订前的定义，保留人工修改、旧版笔记及其批注 | D1 目录和 R2 内容，或本地 SQLite 和文件。相同内容重复发布时跳过 | 每天一份当前目录，每篇可有多个笔记版本 |
-| 杂志（axv2） | 从 Day 导出 magazine.json 和按内容复用的 PNG。Interested 和 Skim 按导读首次提及的顺序排列，其他论文按投稿时间排列。通用定义跟随词典，本文解释和批注跟随笔记版本 | Mac 与 axv2 默认共用 `~/.local/share/axv`。Mac 可在词典里管理词条并返回关联论文，Web 只读并缓存本期词条。两端都能在目录里切换刊期 | 每个公告日一期 |
+| 杂志（axv2） | 从 Day 导出 magazine.json 和按内容复用的 PNG。加 --featured 时按 Mac 选稿顺序使用已固定的笔记版本，保留原导读。各档共用正文存储，标题、正文和原图决定版本，切换档位或编辑词典不换版本。Interested 和 Skim 按导读首次提及的顺序排列，其他论文按投稿时间排列。通用定义跟随词典，本文解释和批注跟随笔记版本 | Mac 与 axv2 默认共用 `~/.local/share/axv`。Mac 可在词典里管理词条并返回关联论文，Web 只读并缓存本期词条。两端都能在目录里切换刊期。原文、译文、Featured 工作稿和 objects/papers 下的笔记按 arXiv 编号前四位分目录。Mac 在书库的 SQLite 按刊期保存选稿和阅读进度，也在其中保存个人笔记和标注。个人笔记跨论文版本共享，整期笔记按日期保存。正文标注按稿件版本和原稿 Markdown 的 UTF-16 偏移定位 | 每个公告日一期 |
 | Translate | 用 tongtu 把 Featured 全译成中文，和 Reading 并行 | 每篇的中文 PDF，或翻译失败的原因 | Featured 0–3 |
 | Compose | 编页：为三版各写一段今日导读，把当天新起的术语并进术语表，把 Related 的摘要译成中文，再把各步结果和反馈组装成当天的一期；反馈改了档位时，只重写受影响的导读 | 三版导读、合并后的术语表、Related 的中文摘要、当天的一期（edition） | 同上 |
 

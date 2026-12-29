@@ -6,7 +6,7 @@ export interface Article {
   version: number;
   authors: string;
   directions: Direction[];
-  tier: "interested" | "skim" | "related";
+  tier: "featured" | "interested" | "skim" | "related";
   title: string;
   original_title: string;
   summary: string | null;
@@ -29,7 +29,7 @@ const article = shape<Article>({
   version: count,
   authors: string,
   directions: list(oneOf(DIRECTIONS)),
-  tier: oneOf(["interested", "skim", "related"]),
+  tier: oneOf(["featured", "interested", "skim", "related"]),
   title: string,
   original_title: string,
   summary: nullable(string),

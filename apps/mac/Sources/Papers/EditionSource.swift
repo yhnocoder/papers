@@ -7,12 +7,18 @@ struct MagazineError: LocalizedError, CustomStringConvertible {
     init(_ message: String) { description = message }
 }
 
-struct EditionSource: Decodable, Sendable {
-    struct Figure: Decodable, Equatable {
+struct EditionSource: Codable, Sendable {
+    struct Figure: Codable, Equatable {
         let width, height: Int
+        var displayWidth: Int?
+
+        var percent: Int {
+            guard let value = displayWidth, [50, 60, 70, 80, 100].contains(value) else { return 100 }
+            return value
+        }
     }
 
-    struct Paper: Decodable {
+    struct Paper: Codable {
         let id, originalTitle, authors, tier, title: String
         let version: Int
         let directions: [String]
@@ -20,21 +26,24 @@ struct EditionSource: Decodable, Sendable {
         let contexts: [String: String?]
         let figures: [String: Figure]
 
+        var hasSingleColumnFigure: Bool { figures.values.contains { $0.percent == 50 } }
+        var sourceBody: String?
         var reference: String { "\(id)v\(version)" }
 
     }
 
-    struct Term: Decodable, Sendable, Equatable {
+    struct Term: Codable, Sendable, Equatable {
         let name, english, definition: String
         var aliases: [String]?
     }
 
     let schema: Int
     let date: String
-    let terms: [String: Term]
+    var terms: [String: Term]
     let relations: [[String]]?
     let guides: [String: String?]
-    let papers: [Paper]
+    var papers: [Paper]
+    var hasCover: Bool { (guides["featured"] ?? nil)?.isEmpty ?? true }
 
     static func decode(_ data: Data) throws -> Self {
         let decoder = JSONDecoder()

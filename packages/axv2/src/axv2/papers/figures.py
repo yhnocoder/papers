@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from ..config import cache_dir
-from .network import download, papers_dir
+from .network import download, paper_folder
 
 IMAGE = re.compile(
     r"https://arxiv\.org/html/(?P<paper>[0-9]{4}\.[0-9]{4,5}v[1-9][0-9]*)/"
@@ -72,7 +72,7 @@ class Figure:
             match = IMAGE.fullmatch(url)
             if not match:
                 raise ValueError(f"Unsupported arXiv image: {url}")
-            paths.append(image_path(papers_dir() / match["paper"], match["file"]))
+            paths.append(image_path(paper_folder(match["paper"]), match["file"]))
         return paths
 
     def fetch(self) -> list[Path]:
@@ -88,15 +88,16 @@ class Figure:
 
     def prepare(self, *, render: bool, output: Path | None = None) -> list[dict[str, str]]:
         files = []
-        for path in self.fetch():
-            relative = Path(*path.relative_to(papers_dir()).parts[1:])
+        for url, path in zip(self.images, self.fetch(), strict=True):
+            relative = Path("figures") / url.split("/", 5)[5]
             view = preview(path) if render else path
             if output:
                 target = image_path(output, str(relative.relative_to("figures")))
                 write(target, path.read_bytes())
                 if view != path:
-                    write(target.with_name(target.name + ".png"), view.read_bytes())
-                view = target.with_name(target.name + ".png")
+                    target = target.with_name(target.name + ".png")
+                    write(target, view.read_bytes())
+                view = target
             files.append({"src": relative.as_posix(), "path": str(view)})
         return files
 

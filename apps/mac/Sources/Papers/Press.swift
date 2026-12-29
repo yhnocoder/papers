@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 
@@ -14,6 +15,7 @@ struct PrintedSpread: Sendable {
     let backdrop: CGImage
     let image: CGImage
     var exposure: Exposure?
+    var paper: CGImage?
 
     struct Exposure: Sendable {
         static let left = CGRect(x: 30, y: 55, width: 640, height: 848)
@@ -69,10 +71,25 @@ final class Press {
         return background!
     }
 
-    func spread(_ frame: Frame) throws -> PrintedSpread {
+    func stock(_ frame: Frame) throws -> PrintedSpread {
         let background = backdrop(frame)
         let ctx = CGContext.canvas(frame.size, scale: frame.scale)
-        try book(frame, in: ctx)
+        try book(frame, in: ctx, mode: .stock)
+        return PrintedSpread(backdrop: background, image: ctx.makeImage()!)
+    }
+
+    func spread(_ frame: Frame, paperReady: ((PrintedSpread) throws -> Void)? = nil) throws -> PrintedSpread {
+        let background = backdrop(frame)
+        let ctx = CGContext.canvas(frame.size, scale: frame.scale)
+        if let paperReady {
+            ctx.saveGState()
+            try book(frame, in: ctx, mode: .stock)
+            ctx.restoreGState()
+            try paperReady(PrintedSpread(backdrop: background, image: ctx.makeImage()!))
+            try book(frame, in: ctx, mode: .ink)
+        } else {
+            try book(frame, in: ctx)
+        }
         return PrintedSpread(backdrop: background, image: ctx.makeImage()!)
     }
 
@@ -83,21 +100,16 @@ final class Press {
         return ctx.makeImage()!
     }
 
-    enum Face { case printed, contents, proof }
+    enum Face { case printed, proof, stock, ink }
 
     private func book(_ frame: Frame, in ctx: CGContext, mode: Face = .printed) throws {
         let geometry = frame.geometry
         ctx.translateBy(x: geometry.origin.x, y: geometry.origin.y)
         ctx.scaleBy(x: geometry.zoom, y: geometry.zoom)
-        stack.draw(in: ctx, progress: CGFloat(frame.page - 1) / CGFloat(max(1, count - 2)))
+        if mode != .ink { stack.draw(in: ctx, progress: CGFloat(frame.page - 1) / CGFloat(max(1, count - 2))) }
         try faces(frame.page, in: ctx, mode: mode)
     }
 
-    func endpaper(_ frame: Frame) throws -> CGImage {
-        let ctx = CGContext.canvas(frame.size, scale: frame.scale)
-        try book(frame, in: ctx, mode: .contents)
-        return ctx.makeImage()!
-    }
 
     private func faces(_ page: Int, in ctx: CGContext, mode: Face) throws {
         try Task.checkCancellation()
@@ -166,17 +178,20 @@ final class Press {
             ctx.translateBy(x: 728, y: 0)
             ctx.scaleBy(x: -1, y: 1)
         }
-        ctx.setFillColor(CGColor(srgbRed: 244/255, green: 240/255, blue: 230/255, alpha: 1))
-        ctx.fill(rect)
-        for y in stride(from: 0, to: 920, by: 418) {
-            for x in [0, 418] {
-                ctx.paint(paper, at: CGRect(x: x, y: y, width: 418, height: 418))
+        if mode != .ink {
+            ctx.setFillColor(CGColor(srgbRed: 244/255, green: 240/255, blue: 230/255, alpha: 1))
+            ctx.fill(rect)
+            for y in stride(from: 0, to: 920, by: 418) {
+                for x in [0, 418] {
+                    ctx.paint(paper, at: CGRect(x: x, y: y, width: 418, height: 418))
+                }
             }
+            ctx.paint(crease, at: CGRect(x: left ? 692 : -36, y: 0, width: 48, height: 920))
         }
-        ctx.paint(crease, at: CGRect(x: left ? 692 : -36, y: 0, width: 48, height: 920))
-        if mode == .printed { try pages.draw(page, in: ctx) }
+        if mode == .stock { return }
+        if mode == .printed || mode == .ink { try pages.draw(page, in: ctx) }
         let reverse = page + (left ? -1 : 1)
-        if mode != .contents, reverse > 0 && reverse <= count {
+        if reverse > 0 && reverse <= count {
             ctx.saveGState()
             ctx.translateBy(x: 728, y: 0)
             ctx.scaleBy(x: -1, y: 1)
@@ -199,18 +214,54 @@ actor Studio {
     private var date: String?
     private var insert: FeaturedInsert?
     private var publication: (any NativePublication)?
-    func endpaper(_ frame: Frame) throws -> CGImage? {
-        try press?.endpaper(frame)
+
+    private struct OpeningPages: PageContent {
+        let date: String
+        func draw(_ page: Int, in ctx: CGContext) throws {
+            guard page == 1 else { return }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            let fonts = try TypesetFonts.shared.get()
+            let font = CTFontCreateWithFontDescriptor(fonts.roman, 27.5, nil)
+            IssueCover(date: date).draw(in: SpreadGeometry.page, reading: false, context: ctx, font: font, fullPage: true)
+        }
     }
 
-    func render(_ frame: Frame, issue: Magazine, reveal: Bool) throws -> PrintedSpread {
+    func preview(_ frame: Frame, date: String, cover: Bool,
+                 show: @MainActor @Sendable (PrintedSpread) -> Void) async throws {
+        try Task.checkCancellation()
+        let press = try Press(pages: OpeningPages(date: date), count: 2)
+        self.press = press
+        let paper = try press.stock(frame)
+        await show(paper)
+        guard cover else { return }
+        try Task.checkCancellation()
+        let printed = try press.spread(frame)
+        await show(printed)
+    }
+
+    func render(_ frame: Frame, issue: Magazine, reveal: Bool, developing: Bool = false,
+                paperReady: (@MainActor @Sendable (PrintedSpread) -> Void)? = nil) throws -> PrintedSpread {
         try Task.checkCancellation()
         if press == nil { press = try Press(pages: PrintedPages(issue), count: issue.pages) }
         else if date != issue.date || insert !== issue.insert || publication !== issue.publication { press?.changeIssue(issue) }
         publication = issue.publication
         date = issue.date
         insert = issue.insert
-        var spread = try press!.spread(frame)
+        var spread: PrintedSpread
+        if let paperReady {
+            spread = try press!.spread(frame) { paper in
+                try Task.checkCancellation()
+                Task { @MainActor in paperReady(paper) }
+            }
+        } else if developing {
+            var paper: CGImage?
+            spread = try press!.spread(frame) { paper = $0.image }
+            spread.paper = paper
+        } else {
+            spread = try press!.spread(frame)
+        }
         if reveal, frame.page == issue.sections["Featured"], let bands = issue.insert?.proofs.first?.bands {
             try Task.checkCancellation()
             spread.exposure = try press!.paper(for: frame, bands: bands)

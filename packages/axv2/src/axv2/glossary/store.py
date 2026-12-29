@@ -10,10 +10,16 @@ from ..papers.paper import parse
 from .models import PaperTerm, Retired, Snapshot, Term
 from .search import GlossaryIndex, Match
 
-SCHEMA = Path(__file__).with_name("schema.sql")
+SQL = Path(__file__).parent.parent / "sql"
+SCHEMA = SQL / "glossary/schema.sql"
 INSERT_REFERENCES = SCHEMA.with_name("references.sql").read_text()
 ADD_EDGES = SCHEMA.with_name("edges.sql").read_text()
 NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+
+
+def schema_sql() -> list[str]:
+    scripts = [SCHEMA, SQL / "publication.sql", SQL / "migrations/library/0001_magazines.sql"]
+    return [query.strip() for script in scripts for query in script.read_text().split(";") if query.strip()]
 
 
 @contextmanager
@@ -28,10 +34,11 @@ def connection(path: Path | None, *, write: bool = False) -> Iterator[sqlite3.Co
     with closing(sqlite3.connect(":memory:" if empty and not write else target, uri=True)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
-        if empty or write:
-            db.executescript(SCHEMA.read_text())
         with db:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            if (empty or write) and not db.execute("SELECT 1 FROM sqlite_master WHERE name='paper_terms'").fetchone():
+                for sql in schema_sql():
+                    db.execute(sql)
             yield db
 
 
@@ -100,50 +107,78 @@ def related(term_id: str, *, path: Path | None = None) -> list[Term]:
         return [_get(db, key) for key in _get(db, term_id).related_to]
 
 
-def papers(term_id: str, *, path: Path | None = None) -> list[PaperTerm]:
+def _revision(db: sqlite3.Connection, paper: Paper, revision: str | None) -> str:
+    if revision is not None:
+        return revision
+    rows = db.execute(
+        "SELECT DISTINCT revision FROM papers WHERE paper=? AND revision IS NOT NULL", (paper.name,)
+    ).fetchall()
+    if not rows:
+        rows = db.execute("SELECT DISTINCT revision FROM paper_terms WHERE paper=?", (paper.name,)).fetchall()
+    if len(rows) > 1:
+        raise ValueError(f"Choose a note revision for {paper.name}")
+    return rows[0][0] if rows else ""
+
+
+def papers(term_id: str, *, path: Path | None = None, revision: str | None = None) -> list[PaperTerm]:
     with connection(path) as db:
         key = _get(db, term_id).id
-        rows = db.execute("SELECT paper, context FROM paper_terms WHERE term_id=? ORDER BY paper", (key,))
+        rows = db.execute(
+            """SELECT paper, revision, context FROM paper_terms WHERE term_id=?
+            AND (? IS NULL OR revision=?) ORDER BY paper, revision""",
+            (key, revision, revision),
+        )
         result = []
-        for name, context in rows:
+        for name, version, context in rows:
             paper = parse(name)
             if isinstance(paper, str):
                 raise TypeError(f"Missing paper version in glossary: {name}")
-            result.append(PaperTerm(paper=paper, term_id=key, context=context))
+            result.append(PaperTerm(paper=paper, term_id=key, context=context, revision=version or None))
         return result
 
 
-def references(paper: Paper, *, path: Path | None = None) -> dict[str, str | None]:
+def references(paper: Paper, *, path: Path | None = None, revision: str | None = None) -> dict[str, str | None]:
     with connection(path) as db:
         return dict(
-            db.execute("SELECT term_id, context FROM paper_terms WHERE paper=? ORDER BY term_id", (paper.name,))
+            db.execute(
+                "SELECT term_id, context FROM paper_terms WHERE paper=? AND revision=? ORDER BY term_id",
+                (paper.name, _revision(db, paper, revision)),
+            )
         )
 
 
-def set_context(paper: Paper, term_id: str, context: str | None, *, path: Path | None = None) -> None:
+def set_context(
+    paper: Paper, term_id: str, context: str | None, *, path: Path | None = None, revision: str | None = None
+) -> None:
     ref = PaperTerm(paper=paper, term_id=term_id, context=context)
     with connection(path, write=True) as db:
         key = _get(db, term_id).id
+        version = _revision(db, paper, revision)
         changed = db.execute(
-            "UPDATE paper_terms SET context=? WHERE paper=? AND term_id=?", (ref.context, paper.name, key)
+            "UPDATE paper_terms SET context=? WHERE paper=? AND revision=? AND term_id=?",
+            (ref.context, paper.name, version, key),
         )
         if not changed.rowcount:
             raise KeyError(f"No reference from {paper.name} to {term_id}")
-        if db.execute("SELECT 1 FROM sqlite_master WHERE name='papers'").fetchone():
-            db.execute(
-                """INSERT OR REPLACE INTO context_edits(paper, revision, term_id, context)
-                SELECT paper, revision, ?, ? FROM papers WHERE paper=? AND revision IS NOT NULL""",
-                (key, ref.context, paper.name),
-            )
+        db.execute(
+            "INSERT OR REPLACE INTO context_edits(paper, revision, term_id, context) VALUES(?,?,?,?)",
+            (paper.name, version, key, ref.context),
+        )
 
 
-def replace_references(paper: Paper, refs: Mapping[str, str | None], *, path: Path | None = None) -> None:
+def replace_references(
+    paper: Paper, refs: Mapping[str, str | None], *, path: Path | None = None, revision: str | None = None
+) -> None:
     with connection(path, write=True) as db:
-        db.execute("DELETE FROM paper_terms WHERE paper=?", (paper.name,))
-        for key, context in refs.items():
-            ref = PaperTerm(paper=paper, term_id=key, context=context)
+        version = _revision(db, paper, revision)
+        for key in refs:
             _get(db, key, active=True)
-            db.execute("INSERT INTO paper_terms VALUES(?,?,?)", (paper.name, key, ref.context))
+        rows = [
+            [paper.name, key, version, PaperTerm(paper=paper, term_id=key, context=context).context]
+            for key, context in refs.items()
+        ]
+        db.execute("DELETE FROM paper_terms WHERE paper=? AND revision=?", (paper.name, version))
+        db.execute(INSERT_REFERENCES, (json.dumps(rows),))
 
 
 def _link(db: sqlite3.Connection, key: str, edges: set[str]) -> None:

@@ -1,7 +1,6 @@
 import AppKit
 
 private final class TrayRows: NSView {
-    var rings = [FeatureRing]()
     var rowHeight: CGFloat = 0
     override var isFlipped: Bool { true }
 
@@ -11,7 +10,6 @@ private final class TrayRows: NSView {
         for y in stride(from: rowHeight, to: bounds.height, by: rowHeight) {
             ctx.fill(CGRect(x: 0, y: y, width: bounds.width, height: 0.5))
         }
-        for ring in rings { ring.draw(in: ctx, radius: 6.5, color: .paperAccent) }
     }
 }
 
@@ -64,7 +62,6 @@ final class FeatureTray: NSView {
         layer?.add(fade, forKey: "fade")
     }
 
-    func redrawProgress() { rows.needsDisplay = true }
 
     func fit(_ geometry: SpreadGeometry) {
         let size = geometry.size
@@ -105,7 +102,6 @@ final class FeatureTray: NSView {
         }
         let offset = list.contentView.bounds.origin
         for row in rows.subviews { row.removeFromSuperview() }
-        rows.rings.removeAll()
         rows.rowHeight = height
         let width = bounds.width - 2 * margin
         let extent = CGFloat(min(4, total)) * height
@@ -141,9 +137,6 @@ final class FeatureTray: NSView {
                 remove.contentTintColor = .paperMuted
                 remove.frame = CGRect(x: width - 38, y: (height - 25) / 2, width: 25, height: 25)
                 row.addSubview(remove)
-            }
-            if let interval = draft.record.batch.first(where: { $0.id == id })?.interval {
-                rows.rings.append(FeatureRing(interval: interval, center: CGPoint(x: width - 22, y: row.frame.midY)))
             }
             rows.addSubview(row)
         }

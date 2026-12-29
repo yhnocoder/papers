@@ -38,6 +38,17 @@ final class ReaderWindow: NSWindow {
         contentView?.needsLayout = true
     }
 
+    var presentation: Presentation {
+        if isImmersive { return .immersive(safeTop: screen?.safeAreaInsets.top ?? 0) }
+        if styleMask.contains(.fullScreen) { return .fullScreen }
+        let buttons: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+        let bottom = buttons.compactMap { standardWindowButton($0) }
+            .filter { !$0.isHiddenOrHasHiddenAncestor }
+            .compactMap { contentView?.convert($0.bounds, from: $0).maxY }
+            .max() ?? 0
+        return .window(buttonBottom: bottom)
+    }
+
     func showBook() {
         let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         animationBehavior = .none

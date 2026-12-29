@@ -1,6 +1,6 @@
-INSERT INTO paper_terms(paper, term_id, context)
-SELECT paper, :target, context FROM paper_terms WHERE term_id = :source
-ON CONFLICT(paper, term_id) DO UPDATE SET context = COALESCE(paper_terms.context, excluded.context);
+INSERT INTO paper_terms(paper, revision, term_id, context)
+SELECT paper, revision, :target, context FROM paper_terms WHERE term_id = :source
+ON CONFLICT(paper, revision, term_id) DO UPDATE SET context = COALESCE(paper_terms.context, excluded.context);
 
 DELETE FROM paper_terms WHERE term_id = :source;
 

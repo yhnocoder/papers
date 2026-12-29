@@ -18,6 +18,7 @@ from .main_text import MainTextRun, main_text
 from .papers import Paper
 from .publishing import current_glossary
 from .related import related_papers
+from .usage import measured
 from .writing import INTERESTED, SKIM, ReadingTaskConfig, reading
 
 
@@ -41,6 +42,7 @@ def metadata(
 
 
 @flow(persist_result=False, retries=0)
+@measured
 def daily(
     day: date | str,
     *,
@@ -48,6 +50,8 @@ def daily(
     skim: ReadingTaskConfig = SKIM,
     interested: ReadingTaskConfig = INTERESTED,
     force: bool = False,
+    experiment: str | None = None,
+    fallback: bool = True,
 ) -> Day:
     if isinstance(day, str):
         day = date.fromisoformat(day)
@@ -55,16 +59,18 @@ def daily(
     base = Path(root).expanduser().resolve() if root is not None else library_dir() / "daily"
     folder = base / day.isoformat() / started.strftime("%Y%m%dT%H%M%S%fZ")
     snapshot = current_glossary()
-    a = abstract(day, force=force)
+    a = abstract(day, force=force, experiment=experiment, fallback=fallback)
     if not a.results:
         raise ValueError(f"No papers for {day}. Check the local catalog before publishing.")
     save_file(folder / "abstract.json", TypeAdapter(AbstractRun).dump_json(a, indent=2))
-    m = main_text(a, force=force)
+    m = main_text(a, force=force, experiment=experiment, fallback=fallback)
     save_file(folder / "main-text.json", TypeAdapter(MainTextRun).dump_json(m, indent=2))
     if m.missing:
         raise ValueError(f"Missing full text for {day}: {m.missing}")
     related = related_papers(a, m)
-    written = reading(m, skim=skim, interested=interested, snapshot=snapshot, force=force)
+    written = reading(
+        m, skim=skim, interested=interested, snapshot=snapshot, force=force, experiment=experiment, fallback=fallback
+    )
     selected = {r.paper.paper.name: r.judgment.tier for r in m if r.judgment.tier in ("interested", "skim")}
     if written.missing or {n.paper.name: n.kind for n in written.notes} != selected:
         raise ValueError(f"Incomplete reading results for {day}: {written.missing}")
@@ -73,8 +79,12 @@ def daily(
     directions = {r.paper.id: r.judgment.directions for r in (*a, *m)}
     submitted, bylines = metadata([n.paper for n in [*written.notes, *related]], directions)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        briefing = pool.submit(copy_context().run, write_briefing, written.notes, force=force)
-        terms = glossary.collect(written.notes, snapshot=snapshot, force=force)
+        briefing = pool.submit(
+            copy_context().run, write_briefing, written.notes, force=force, experiment=experiment, fallback=fallback
+        )
+        terms = glossary.collect(
+            written.notes, snapshot=snapshot, force=force, experiment=experiment, fallback=fallback
+        )
     edition = Day.assemble(day, written.results, related, briefing.result(), snapshot, terms, submitted)
     edition.bylines = bylines
     edition.created = started

@@ -1,23 +1,26 @@
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from uuid import UUID, uuid4
+from time import monotonic
+from uuid import UUID
 
-from prefect import flow, task, unmapped
+from prefect import flow, get_run_logger, task
 from prefect.cache_policies import INPUTS, RUN_ID
 from prefect.runtime import flow_run
 from pydantic import BaseModel, PositiveInt
 from typing_extensions import TypeIs
 
 from .abstract import AbstractRun
-from .agent import Skill, agent_sessions
+from .agent import FALLBACKS, Model, Skill, agent_sessions, batch_task, run_with_fallback
 from .catalog import lookup
 from .full_text import FullTextPaper, prepare_paper
 from .grouping import Grouping, group
 from .judgments import JUDGMENT_CACHE, check_input_format, collect, freeze, judge
 from .papers import ConversionError, Paper, PaperUnavailable, paper_names
+from .papers.fetch import fetch
 from .skills.main_text.schema import JUDGMENT
 from .skills.main_text.schema import AnyJudgment as MainTextJudgment
+from .usage import measured
 
 DEFAULT_GROUPING = Grouping(max_papers=14)
 INPUT_FORMAT_VERSION = "main-text-v1"
@@ -38,7 +41,7 @@ class MainTextRun:
     papers: list[MainTextPaper]
     results: list[MainTextResult]
     grouping: Grouping
-    model: str
+    model: str | Model
     missing: dict[str, str]
 
     def __iter__(self):
@@ -55,20 +58,53 @@ class MainTextRun:
 def prepare_main_text(
     papers: list[str] | list[Paper] | list[MainTextPaper],
 ) -> tuple[list[MainTextPaper], dict[str, str]]:
+    logger = get_run_logger()
+    started = monotonic()
+    total = len(papers)
+    logger.info("Preparing main text for %d papers", total)
     if fixed_inputs(papers):
         paper_names([p.paper.name for p in papers])
-        for p in papers:
-            p.check_converter()
-            p.paper.fetch(p.source)
-        return papers, {}
+        records = papers
+    else:
+        records = lookup(paper_names(papers))
+
     inputs = []
     missing = {}
-    for record in lookup(paper_names(papers)):
+    origins = Counter()
+    for i, record in enumerate(records, 1):
+        paper = record.paper
+        start = monotonic()
         try:
-            full = prepare_paper(record.paper, record.title)
-            inputs.append(MainTextPaper(**full.model_dump()))
+            if isinstance(record, MainTextPaper):
+                record.check_converter()
+                origin = fetch(paper, record.source, refresh=False).origin
+                item = record
+            else:
+                full, origin = prepare_paper(paper, record.title)
+                item = MainTextPaper(**full.model_dump())
         except (PaperUnavailable, ConversionError) as error:
-            missing[record.id] = str(error)
+            logger.warning("[%d/%d] %s failed in %.1fs: %s", i, total, paper.name, monotonic() - start, error)
+            if isinstance(record, MainTextPaper):
+                raise
+            missing[paper.id] = str(error)
+            continue
+        except Exception:
+            logger.exception("[%d/%d] %s failed in %.1fs", i, total, paper.name, monotonic() - start)
+            raise
+        inputs.append(item)
+        origins[origin] += 1
+        logger.info("[%d/%d] %s %s %s %.1fs", i, total, paper.name, item.source.upper(), origin, monotonic() - start)
+
+    logger.info(
+        "Prepared %d/%d papers in %.1fs (local %d, R2 %d, arXiv %d, missing %d)",
+        len(inputs),
+        total,
+        monotonic() - started,
+        origins["local"],
+        origins["R2"],
+        origins["arXiv"],
+        len(missing),
+    )
     return inputs, missing
 
 
@@ -108,44 +144,47 @@ def prepare(folder: Path, batch: list[MainTextPaper]) -> list[dict]:
     return [{"id": p.id, "title": p.title, "question": p.question} for p in batch]
 
 
-@task(task_run_name="main_text-{batch[0].id}", persist_result=True, cache_policy=JUDGMENT_CACHE, retries=0)
+@task(persist_result=True, cache_policy=JUDGMENT_CACHE, retries=0)
 def judge_main_text(
     batch: list[MainTextPaper],
     skill: Skill,
-    model: str,
+    model: str | Model,
     timeout: int,
-    experiment: UUID | None,
+    experiment: str | None,
     input_format: str,
+    fallback: bool = True,
 ) -> list[MainTextJudgment]:
-    with TemporaryDirectory() as tmp:
-        folder = Path(tmp)
-        rows = judge(folder, prepare(folder, batch), skill, model, timeout)
+    def attempt(folder: Path, selected: Model):
+        rows = judge(folder, prepare(folder, batch), skill, selected, timeout)
         return [JUDGMENT.validate_python(row) for row in rows]
+
+    return run_with_fallback(model, FALLBACKS if fallback else (), attempt)
 
 
 @flow(persist_result=True, retries=0)
+@measured
 def main_text_flow(
     papers: list[str] | list[MainTextPaper],
     skill: Skill,
-    model: str,
+    model: str | Model,
     grouping: Grouping,
     timeout: PositiveInt,
-    experiment: UUID | None,
+    experiment: str | None,
     input_format: str,
+    fallback: bool = True,
+    force: bool = False,
 ) -> MainTextRun:
     check_input_format(input_format, INPUT_FORMAT_VERSION)
     with agent_sessions(model):
         inputs, missing = prepare_main_text(papers)
         lengths = {p.id: len(p.text.body) for p in inputs} if grouping.max_chars else None
         batches = group(inputs, grouping, lengths)
-        futures = judge_main_text.map(
-            batches,
-            skill=unmapped(skill),
-            model=model,
-            timeout=timeout,
-            experiment=experiment,
-            input_format=input_format,
-        )
+        futures = [
+            batch_task(judge_main_text, model, "Main Text", i, len(batches), len(batch), force=force).submit(
+                batch, skill, model, timeout, experiment, input_format, fallback
+            )
+            for i, batch in enumerate(batches, 1)
+        ]
         judged = collect(futures)
         return MainTextRun(
             id=UUID(flow_run.id),
@@ -165,10 +204,12 @@ def main_text(
     papers: list[str] | list[Paper] | list[MainTextPaper] | AbstractRun,
     *,
     skill: Skill | None = None,
-    model: str = "sonnet",
+    model: str | Model = "sonnet",
     grouping: Grouping = DEFAULT_GROUPING,
     timeout: int = 1800,
     force: bool = False,
+    experiment: str | None = None,
+    fallback: bool = True,
 ) -> MainTextRun:
     if isinstance(papers, AbstractRun):
         papers = papers.passed
@@ -182,6 +223,8 @@ def main_text(
         model=model,
         grouping=grouping,
         timeout=timeout,
-        experiment=uuid4() if force else None,
+        experiment=experiment,
+        force=force,
         input_format=INPUT_FORMAT_VERSION,
+        fallback=fallback,
     )
