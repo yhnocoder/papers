@@ -1,3 +1,4 @@
+import { SUN_X, SUN_Y } from "./room-camera.ts";
 import { G, RADIUS } from "./liquid.ts";
 import { BASE, DT, HEIGHT, LEVEL, PEARL, Tea, radius } from "./tea.ts";
 
@@ -44,7 +45,64 @@ function grain() {
   return paper;
 }
 
-function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasElement) {
+function optics(photo: HTMLImageElement) {
+  const source = document.createElement("canvas");
+  source.width = 1280;
+  source.height = 720;
+  const plate = source.getContext("2d")!;
+  plate.drawImage(photo, 0, 0, 1280, 720);
+  const pixels = plate.getImageData(0, 0, 1280, 720).data;
+  const lens = document.createElement("canvas");
+  lens.width = 192;
+  lens.height = 384;
+  const glass = lens.getContext("2d")!;
+  const image = glass.createImageData(lens.width, lens.height);
+  const ior = 1.51;
+  const reflectance = ((ior - 1) / (ior + 1)) ** 2;
+  const rays = Array.from({ length: lens.width }, (_, i) => {
+    const x = (i + 0.5) * 0.5 - 48;
+    const a = Math.asin(Math.min(1, Math.max(-1, x / R)));
+    const b = Math.asin(Math.sin(a) / ior);
+    return { x, offset: (4 * Math.sin(a - b)) / Math.cos(b), u: Math.round(640 + 398 * a), fresnel: reflectance + (1 - reflectance) * (1 - Math.cos(a)) ** 5 };
+  });
+  const mirror = document.createElement("canvas");
+  mirror.width = lens.width;
+  mirror.height = lens.height;
+  const silver = mirror.getContext("2d")!;
+  const shine = silver.createImageData(lens.width, lens.height);
+  let previous = NaN;
+  return (ctx: CanvasRenderingContext2D, angle: number, roll: number, rise: number, reflection: boolean) => {
+    if (angle !== previous) {
+      previous = angle;
+      const c = Math.cos(angle),
+        s = Math.sin(angle);
+      for (let j = 0; j < lens.height; j++) {
+        const y = j * 0.5 - TOP - 20;
+        const h = Math.min(719, Math.max(0, Math.round(365 + y * 1.85 + 110 * s)));
+        for (let i = 0; i < rays.length; i++) {
+          const { x, offset, u, fresnel } = rays[i];
+          const sx = Math.round(X + SCALE * (roll + c * (x - offset) - s * y));
+          const sy = Math.round(Y + SCALE * VERTICAL * (s * x + c * y - rise));
+          const k = 4 * (j * lens.width + i);
+          const ref = 4 * (h * 1280 + u),
+            through = 4 * (sy * 1280 + sx);
+          const spec = Math.min(0.85, fresnel * 1.9);
+          for (let channel = 0; channel < 3; channel++) {
+            image.data[k + channel] = pixels[through + channel];
+            shine.data[k + channel] = pixels[ref + channel];
+          }
+          image.data[k + 3] = 222;
+          shine.data[k + 3] = 255 * spec;
+        }
+      }
+      glass.putImageData(image, 0, 0);
+      silver.putImageData(shine, 0, 0);
+    }
+    ctx.drawImage(reflection ? mirror : lens, -48, -TOP - 20, 96, 192);
+  };
+}
+
+function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasElement, light?: ReturnType<typeof optics>) {
   const c = Math.cos(tea.angle),
     s = Math.sin(tea.angle);
   const roll = Math.sign(tea.angle) * B * (1 - c);
@@ -74,10 +132,11 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
   ctx.scale(SCALE, SCALE);
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
+  const tilt = Math.min(1, rise / 3.2);
   for (const [x, y, w, h, a] of [
-    [-24 + 38 * s, 9, 75, 24, 0.44],
-    [roll, 2, 48, 18, 0.75],
-    [0, 0, 38, 15, 0.91],
+    [-SUN_X * 68 + 62 * s, SUN_Y * 62 * ELEVATION, 83, 23, 0.35],
+    [roll, 2, 51, 18, 0.66 - 0.16 * tilt],
+    [Math.sign(s) * B * tilt * 0.67, 0, 41 - 21 * tilt, 16 - 5 * tilt, 0.87],
   ]) {
     const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
     g.addColorStop(0, `rgba(42,16,4,${a})`);
@@ -89,6 +148,16 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
     fill(oval(0, 0, 1, 1), g);
     ctx.restore();
   }
+  ctx.save();
+  ctx.translate(roll - 6, 6);
+  ctx.rotate(-0.17 + s);
+  const bounce = ctx.createRadialGradient(0, 0, 23, 0, 0, 44);
+  bounce.addColorStop(0, "#ffc55c00");
+  bounce.addColorStop(0.53, `rgba(255,194,97,${0.36 - 0.14 * tilt})`);
+  bounce.addColorStop(1, "#fdd18800");
+  ctx.scale(1, ELEVATION);
+  fill(oval(0, 0, 44, 44), bounce);
+  ctx.restore();
   ctx.translate(roll, -rise * VERTICAL);
   ctx.transform(c, s * VERTICAL, -s, c * VERTICAL, 0, 0);
   const point = (x: number, y: number, z: number) => [x + (s * z * ELEVATION) / VERTICAL, -y + (c * z * ELEVATION) / VERTICAL] as const;
@@ -104,7 +173,13 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
   };
   const path = (pts: (readonly [number, number])[]) => {
     const p = new Path2D();
-    for (const a of pts) p.lineTo(...a);
+    p.moveTo(...pts[0]);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [x, y] = pts[i],
+        [u, v] = pts[i + 1];
+      p.quadraticCurveTo(x, y, (x + u) / 2, (y + v) / 2);
+    }
+    p.lineTo(...pts[pts.length - 1]);
     return p;
   };
   const rim = R - 6;
@@ -120,25 +195,31 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
   const patina = () => {
     ctx.save();
     ctx.globalCompositeOperation = "soft-light";
-    ctx.globalAlpha = 0.35;
+    ctx.globalAlpha = 0.24;
     ctx.drawImage(texture, -56, -216, 112, 244);
     ctx.restore();
   };
-  fill(glass, ramp(-R, 0, R, 0, ["#ffecbb94", "#57342158", "#fff3d530", "#a969393e", "#fffcdd66", "#39201574"]));
+  ctx.save();
+  ctx.clip(glass);
+  light?.(ctx, tea.angle, roll, rise, false);
+  ctx.restore();
+  fill(glass, ramp(-R, 0, R, 0, ["#d6b48172", "#62452852", "#e7ca982e", "#96734349", "#fff1c850", "#49352270"]));
   line(glass, "#43271578", 1.6);
   const glint = (front: number, y: number, r: number) => {
     const arc = circle(y, r, front);
-    line(path(arc), ramp(-r, 0, r, 0, ["#fff3cfcc", "#764221bb", "#fbe0b37d", "#fff3cfcd", "#9d5928af"]), 3.8);
-    for (const [start, end, w] of [
-      [0, 10, 1],
-      [15, 22, 1.7],
-      [28, 32, 0.8],
-      [43, 59, 1.4],
-      [61, 64, 2.3],
-      [67, 72, 0.9],
-    ]) {
-      line(path(arc.slice(start, end)), "#fffbe1dc", w);
+    const base = y < TOP / 2;
+    const colors = base ? ["#562c1abd", "#f4d39686", "#ac794d5c", "#f2bf7488", "#6039228c"] : ["#d6b17c82", "#77522c85", "#ebcc9d74", "#ffebba98", "#74462772"];
+    line(path(arc), ramp(-r, 0, r, 0, colors), base ? 3.3 : 2.9);
+    const shine = ctx.createLinearGradient(-r, 0, r, 0);
+    for (let i = 0; i <= 24; i++) {
+      const u = i / 12 - 1;
+      const nx = u * c + s * ELEVATION;
+      const nz = front * Math.sqrt(Math.max(0, 1 - u * u));
+      const facing = nx * SUN_X + nz * (0.42 - SUN_Y);
+      const glint = Math.exp(-((facing - 0.5) ** 2) * 60) + 0.55 * Math.exp(-((facing + 0.55) ** 2) * 35);
+      shine.addColorStop(i / 24, `rgba(255,239,194,${Math.min(1, glint * (base ? 0.58 : 0.64) + 0.1 * random(i))})`);
     }
+    line(path(arc), shine, base ? 1.45 : 1.65);
   };
   glint(-1, TOP, rim);
   const { ice, drops, film } = tea.liquid;
@@ -161,7 +242,8 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
       below.push(point(f.x * 1000, f.surface * 1000, f.z * 1000));
     }
     below.reverse();
-    const stain = path([...wet, ...below]);
+    const stain = path(wet);
+    for (const p of below) stain.lineTo(...p);
     fill(stain, ramp(-WATER, 0, WATER, 0, ["#b1723e81", "#f6c48142", "#ffe7b732", "#bd733e78"]));
     ctx.save();
     ctx.clip(stain);
@@ -180,14 +262,7 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
     }
     ctx.restore();
     if (peak < 0.0001) return;
-    const edge = new Path2D();
-    edge.moveTo(...crest[0]);
-    for (let i = 1; i < crest.length - 1; i++) {
-      const [x, y] = crest[i],
-        [u, v] = crest[i + 1];
-      edge.quadraticCurveTo(x, y, (x + u) / 2, (y + v) / 2);
-    }
-    edge.lineTo(...crest[crest.length - 1]);
+    const edge = path(crest);
     const wave = new Path2D(edge);
     for (const p of below) wave.lineTo(...p);
     wave.closePath();
@@ -195,7 +270,7 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
     ctx.globalAlpha = Math.min(1, peak * 500);
     fill(wave, ramp(-WATER, 0, WATER, 0, ["#ebb677c2", "#ffdfa099", "#fff0bed4", "#eaba7aae"]));
     ctx.clip(wave);
-    line(edge, "#fffce1d4", 2.5);
+    line(edge, "#fffce1ab", 2.3);
     ctx.restore();
   }
   function splatter(front: boolean) {
@@ -250,7 +325,8 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
     }
   }
   const surface = path(circle(LEVEL * 1000, 0, 0, true));
-  const drink = path([...circle(LEVEL * 1000, 0, -1, true), ...circle(5, B - 2, 1)]);
+  const drink = path(circle(LEVEL * 1000, 0, -1, true));
+  for (const p of circle(5, B - 2, 1)) drink.lineTo(...p);
   drink.closePath();
   ctx.save();
   ctx.clip(glass);
@@ -282,7 +358,7 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
     bead.addColorStop(0.79, "#492927");
     bead.addColorStop(1, "#7a402300");
     fill(oval(px, py, r * 1.2, r * 1.35), bead);
-    fill(oval(px + 1.8, py - 2.5, 1.9, 1.3), "#fce1bd30");
+    fill(oval(px + 1.8, py - 2.5, 1.7, 1.05), "#fce1bd24");
   }
   ctx.globalAlpha = 1;
   ctx.restore();
@@ -291,8 +367,8 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
   ctx.clip(surface);
   reflections();
   ctx.restore();
-  line(surface, "#9b562c68", 2.1);
-  line(surface, "#fff2c7c4", 1.3);
+  line(surface, "#9b562c57", 2.5);
+  line(surface, ramp(-WATER, 0, WATER, 0, ["#ffeec8a6", "#ffeaba51", "#ffefd49d", "#eab8777a"]), 1.4);
   for (let i = 0; i < 72; i++) {
     const u = random(i + 75) * TAU;
     const x = Math.cos(u) * (37 + random(i) * 3);
@@ -300,7 +376,9 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
     const r = 0.3 + random(i + 8) * 1.15;
     fill(oval(a, b, r, r * 0.74), i % 3 ? "#ffe6b1c2" : "#ae592f82");
   }
-  const nearWall = path([[R, -TOP - 8], ...circle(0, 0, 1, true), [-R, -TOP - 8]]);
+  const nearWall = path(circle(0, 0, 1, true));
+  nearWall.lineTo(-R, -TOP - 8);
+  nearWall.lineTo(R, -TOP - 8);
   for (const piece of [...ice].sort((a, b) => a.z - b.z)) {
     const r = piece.r * 1000;
     const [a, b] = point(piece.x * 1000, piece.y * 1000, piece.z * 1000);
@@ -315,43 +393,40 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
     ctx.restore();
     ctx.translate(a, b);
     ctx.rotate(-piece.tilt + piece.z * 10);
-    const cube = path([
-      [-r, 0],
-      [-r * 0.6, -r * 0.7],
-      [r * 0.48, -r * 0.8],
-      [r, -2],
-      [0.68 * r, 0.6 * r],
-      [-r * 0.74, 0.54 * r],
-      [-r, 0],
-    ]);
-    fill(cube, ramp(-r, -r, 0, r, ["#fffdfaaf", "#ffefca8c", "#a552228f", "#ffeac166"]));
+    const submerged = Math.max(-r * 0.42, Math.min(0.48 * r, (piece.y * 1000 - water) * VERTICAL));
+    const cube = new Path2D();
+    cube.moveTo(-r * 0.93, -r * 0.07);
+    cube.quadraticCurveTo(-r * 0.78, -r * 0.59, -r * 0.51, -r * 0.62);
+    cube.lineTo(r * 0.27, -r * 0.69);
+    cube.quadraticCurveTo(r * 0.57, -r * 0.71, r * 0.86, -r * 0.19);
+    cube.quadraticCurveTo(r * 1.08, r * 0.26, r * 0.63, r * 0.49);
+    cube.quadraticCurveTo(-r * 1.06, r * 0.65, -r * 0.93, -r * 0.07);
+    fill(cube, ramp(0, -r * 0.7, 0, r * 0.64, ["#fff7d4b0", "#f9edd2c7", "#c98e5a7b", "#c37b3d23"]));
+    ctx.clip(cube);
     fill(
       path([
         [-r, 0],
-        [-r * 0.6, -r * 0.7],
-        [r * 0.48, -r * 0.8],
-        [r, -2],
-        [r * 0.14, r * 0.2],
+        [-r * 0.2, -r * 0.23],
+        [r * 0.5, -r * 0.8],
+        [r, -r * 0.12],
+        [r * 0.2, r * 0.18],
       ]),
-      "#fff9db6e",
+      "#fdf1d080",
     );
     fill(
       path([
-        [r * 0.14, r * 0.2],
-        [r, -2],
-        [0.68 * r, 0.6 * r],
+        [r * 0.19, r * 0.13],
+        [r, -r * 0.23],
+        [r * 0.68, r * 0.55],
+        [r * 0.36, r * 0.64],
       ]),
-      "#9f501959",
+      "#b67c4543",
     );
-    line(
-      path([
-        [-r * 0.9, -r * 0.18],
-        [-r * 0.6, -r * 0.7],
-        [0.19 * r, -r * 0.77],
-      ]),
-      "#fffce1d4",
-      1.7,
-    );
+    const pool = new Path2D();
+    pool.moveTo(-r, submerged);
+    pool.quadraticCurveTo(0, submerged + 0.38 * r, r, submerged - 1);
+    line(pool, "#fff1be78", 1.2);
+    line(cube, ramp(0, -r, 0, 0.45 * r, ["#fff6d6d4", "#fffbe479", "#77381516"]), 1.35);
     ctx.restore();
   }
   ctx.restore();
@@ -364,38 +439,41 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
   const length = (208 - dry) * Math.hypot(1, 0.252);
   const stem = new Path2D();
   stem.rect(-5.7, -length, 11.4, length);
-  const bronze = ramp(-5.7, 0, 5.7, 0, ["#442616", "#895124", "#d1913e", "#7e481d", "#e4b661", "#fff4c6", "#a46122", "#462515"]);
+  const bronze = ramp(-5.7, 0, 5.7, 0, ["#5e4229", "#977141", "#bb8d54", "#916635", "#d4aa6a", "#e5c887", "#ae7c48", "#654426"]);
   const reflection = new Path2D();
   reflection.rect(-5.7, 0, 11.4, 28);
   fill(reflection, ramp(0, 0, 0, 28, ["#7b421a80", "#8d4b1600"]));
+  fill(oval(0, 0, 8, 3.5), "#9158345c");
+  line(oval(0, 0, 7, 2.9), "#ffeed085", 0.9);
   fill(stem, bronze);
   fill(stem, ramp(0, -length, 0, 0, ["#fff0c325", "#59311455", "#fff9e121", "#57240673"]));
-  fill(oval(0, -length, 5.8, 2.4), "#efc675");
-  fill(oval(0, -length, 4.65, 1.7), "#29180f");
+  fill(oval(0, -length, 5.8, 2.4), "#d5ab69");
+  fill(oval(0, -length, 4.65, 1.7), "#48301f");
   ctx.clip(stem);
   ctx.translate(0, -80);
   patina();
   ctx.restore();
   ctx.save();
   ctx.clip(glass);
+  light?.(ctx, tea.angle, roll, rise, true);
   wetGlass(true);
   splatter(true);
-  for (let i = 0; i < 450; i++) {
+  for (let i = 0; i < 142; i++) {
     const x = 2 * random(i) - 1;
     const y = random(i + 666) * 137;
     const r = radius(y / 1000) * 1000;
     const [a, b] = point(x * r, y, Math.sqrt(1 - x * x) * r);
     const size = 0.12 + random(i + 777) ** 6 * 1.15;
-    fill(oval(a, b, size, size * 1.23), "#571e0b42");
-    fill(oval(a + 0.32, b + 0.4, size * 0.7, size * 0.56), "#fff7d980");
+    fill(oval(a, b, size, size * 1.23), "#571e0b29");
+    fill(oval(a + 0.32, b + 0.4, size * 0.7, size * 0.56), "#fff7d950");
   }
   for (const [f, w, color] of [
     [-0.94, 1.3, "#ffe4b78f"],
     [-0.81, 3.5, "#fff5cc56"],
     [-0.67, 0.85, "#ffefb74d"],
     [0.47, 1, "#fff2c943"],
-    [0.75, 4.2, "#fffcdf96"],
-    [0.91, 1.2, "#fffaeac7"],
+    [0.75, 4.2, "#ffe3b660"],
+    [0.91, 1.2, "#ffeab370"],
   ] as const) {
     const ray = new Path2D();
     ray.moveTo(f * B, 6);
@@ -405,7 +483,7 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
     ray.closePath();
     fill(ray, ramp(0, -TOP, 0, 6, [color, "#ffefd218", color, "#fffae207", color, "#ffefcb15"]));
   }
-  for (let i = 0; i < 43; i++) {
+  for (let i = 0; i < 23; i++) {
     const h = random(i + 224) * 113 + 8;
     const x = radius(h / 1000) * 1000 * (i % 3 ? 0.76 : -0.84) + random(i + 561) * 6 - 3;
     const l = random(i + 871) ** 4 * 9 + 0.5;
@@ -414,7 +492,7 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
         [x, -h],
         [x * 1.004, -h - l],
       ]),
-      "#fffad486",
+      "#fff5c94c",
       random(i + 923) * 1.7 + 0.3,
     );
   }
@@ -427,7 +505,7 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
   ctx.restore();
 }
 
-export function boba(room: HTMLElement, scene: HTMLElement) {
+export function boba(room: HTMLElement, scene: HTMLElement, photo: HTMLImageElement) {
   const canvas = document.createElement("canvas");
   const button = document.createElement("button");
   const tea = new Tea();
@@ -449,7 +527,11 @@ export function boba(room: HTMLElement, scene: HTMLElement) {
   const ctx = canvas.getContext("2d")!;
   ctx.scale(size, size);
   const texture = grain();
-  paint(ctx, tea, texture);
+  let light: ReturnType<typeof optics> | undefined;
+  photo.addEventListener("load", () => {
+    light = optics(photo);
+    paint(ctx, tea, texture, light);
+  });
   let frame = 0,
     last = 0,
     elapsed = 0,
@@ -466,7 +548,7 @@ export function boba(room: HTMLElement, scene: HTMLElement) {
       elapsed -= DT;
       quiet += DT;
     }
-    paint(ctx, tea, texture);
+    paint(ctx, tea, texture, light);
     frame = quiet < 3 || tea.liquid.drops.length ? requestAnimationFrame(animate) : 0;
   }
   function wake() {

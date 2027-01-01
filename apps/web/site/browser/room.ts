@@ -28,7 +28,11 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
   surroundings.append(room);
   book.before(surroundings);
   const canvas = document.createElement("canvas");
-  dialog.append(scene, canvas);
+  const skip = document.createElement("button");
+  skip.className = "skip";
+  skip.textContent = "直接阅读";
+  skip.onclick = () => read();
+  dialog.append(scene, canvas, skip);
   document.body.append(dialog);
   const jacket = document.createElement("div");
   jacket.id = "jacket";
@@ -48,6 +52,7 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
   launch.className = "desk";
   launch.textContent = "书桌";
   launch.title = "回到书桌";
+  book.tabIndex = -1;
   let draw: ReturnType<typeof renderer> = null;
   let frame = 0,
     selected = -1,
@@ -102,7 +107,7 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     book.style.setProperty("--height", String(Math.sin(Math.PI * travel)));
     surroundings.style.opacity = String(1 - smooth((progress - 0.32) / 0.68));
     room.style.transform = "scale(" + (1 + travel * 0.45) + ")";
-    room.style.filter = "blur(" + smooth((travel - 0.045) / 0.87) * 8 + "px)";
+    room.style.filter = "blur(" + smooth((progress - 0.12) / 0.8) * 7.5 + "px)";
     book.style.setProperty("--sun", String(1 - smooth((travel - 0.13) / 0.73)));
     table.cast(block, shape.mesh, matrix, rect, travel);
     root.style.setProperty("--tools", String(smooth((progress - 0.74) / 0.26)));
@@ -130,10 +135,12 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     if (selected !== -1) home = selected;
     reset();
     dialog.close();
-    if (dialog.contains(document.activeElement)) launch.focus({ preventScroll: true });
+    book.focus({ preventScroll: true });
     surroundings.hidden = true;
     root.classList.remove("at-desk", "carrying");
-    history.replaceState(null, "", location.pathname + location.search + spread());
+    const url = location.pathname + location.search + spread();
+    if (history.state?.desk && photo.naturalWidth) history.pushState({ fromDesk: true }, "", url);
+    else history.replaceState(history.state?.fromDesk ? history.state : null, "", url);
   }
   function rest() {
     reset();
@@ -148,13 +155,14 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     dialog.focus();
     dialog.scrollLeft = back && scroll !== null ? scroll : (dialog.scrollWidth - dialog.clientWidth) / 2;
     surroundings.hidden = false;
-    history.replaceState(null, "", location.pathname + location.search);
+    history.replaceState({ desk: true }, "", location.pathname + location.search);
     if (back && !reduce.matches) start(home, "return");
     else rest();
   }
   dialog.oncancel = (e) => {
     e.preventDefault();
-    if (selected === -1) open(home, false);
+    if (!photo.naturalWidth) read();
+    else if (selected === -1) open(home, false);
   };
   dialog.onscroll = () => {
     if (selected === -1) place();
@@ -251,6 +259,7 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
   books.forEach((corners, i) => {
     const button = document.createElement("button");
     button.setAttribute("aria-label", `打开 ${date} · ${["雪城", "红果", "木屋", "海岸", "山茶"][i]}`);
+    button.title = "点击打开，或向左拖动封面";
     const xs = corners.filter((_, j) => j % 2 === 0),
       ys = corners.filter((_, j) => j % 2 === 1);
     const x = Math.min(...xs),
@@ -292,14 +301,20 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     };
     scene.append(button);
   });
-  const setTeaBusy = boba(room, scene);
+  const setTeaBusy = boba(room, scene, photo);
   photo.onload = () => {
+    skip.hidden = true;
+    launch.textContent = "书桌";
+    launch.title = "回到书桌";
     draw = renderer(canvas, photo);
     if (window.requestIdleCallback) window.requestIdleCallback(table.prepare);
     launch.hidden = false;
   };
   photo.onerror = () => {
     if (dialog.open) read();
+    launch.hidden = false;
+    launch.textContent = "重试书桌";
+    launch.title = "书房图片加载失败，点击重试";
   };
   canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();
@@ -311,9 +326,23 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     if (draw) jacket.hidden = true;
   });
   launch.hidden = true;
-  launch.onclick = () => show(true);
-  launch.addEventListener("keydown", (e) => {
-    if (e.key === " ") e.stopPropagation();
+  launch.onclick = () => {
+    if (!canEnter()) return;
+    if (!photo.naturalWidth) {
+      photo.src = source;
+      show();
+    } else if (history.state?.fromDesk) history.back();
+    else show(true);
+  };
+  addEventListener("popstate", (event) => {
+    if (event.state?.desk && !dialog.open) {
+      if (canEnter() && photo.naturalWidth) show(true);
+      else history.replaceState(null, "", spread());
+    } else if (event.state?.fromDesk && dialog.open) {
+      if (selected !== -1) reset();
+      if (photo.naturalWidth) open(home, false);
+      else read();
+    }
   });
   surroundings.hidden = true;
   photo.src = source;

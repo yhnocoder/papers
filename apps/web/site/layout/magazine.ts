@@ -10,7 +10,7 @@ const JOINED_MIN_LINES = 5;
 const GUIDE_LINES = 4;
 const TAIL_LINES = 2;
 const INDEX_PLACEHOLDER = "000";
-const LINED = ".col p, .col h4, .st-head h2, .st-head .en, .st-head .by span, figcaption, .rel h5, .rel p, .ix a, .toc a, .kick";
+const LINED = ".col p, .col h3, .st-head h2, .st-head .en, .st-head .by span, figcaption, .rel h3, .rel p, .ix a, .toc a, .kick";
 const FLUSH = ".col>p";
 const BULLET = /^\s*·/;
 
@@ -100,7 +100,7 @@ class Composer {
     let nfig = 0;
     for (const item of s.items) {
       if (item.kind === "fig") figs.push({ at: queue.length, node: figure(item, ++nfig) });
-      else if (item.kind === "h") queue.push(el("h4", "", item.html));
+      else if (item.kind === "h") queue.push(el("h3", "", item.html));
       else queue.push(el("p", BULLET.test(item.html) ? "dot" : "", item.html));
     }
     const total = queue.length;
@@ -211,7 +211,7 @@ function check(pages: readonly HTMLElement[]): void {
     if (page.scrollHeight > page.clientHeight + 0.5) throw new Error(`第 ${i + 1} 页的内容超出页面：${page.scrollHeight} > ${page.clientHeight}`);
     for (const col of page.querySelectorAll<HTMLElement>(".col")) {
       if (!fits(col)) throw new Error(`第 ${i + 1} 页有一栏超出栏高：${col.scrollHeight} > ${col.clientHeight}`);
-      if (col.lastElementChild?.tagName === "H4") throw new Error(`第 ${i + 1} 页有一栏以小标题结尾`);
+      if (col.lastElementChild instanceof HTMLHeadingElement) throw new Error(`第 ${i + 1} 页有一栏以小标题结尾`);
     }
   });
 }
@@ -249,7 +249,7 @@ export function compose(src: BookSource, book: HTMLElement): BookLayout {
   if (src.related.length) {
     related = c.opener("Related", src.day, src.related);
     if (src.guides.related) c.flow("Related", "Related 导读", children(src.guides.related));
-    const rel = src.related.map((r) => el("article", "rel", `<h5 lang="en">${r.en}</h5><p>${r.summary}</p><div class="by"><span>${esc(r.directions.join(" · "))}</span><span class="links">${r.links}</span></div>`));
+    const rel = src.related.map((r) => el("article", "rel", `<h3 lang="en">${r.en}</h3><p>${r.summary}</p><div class="by"><span>${esc(r.directions.join(" · "))}</span><span class="links">${r.links}</span></div>`));
     c.flow("Related", `Related · ${src.related.length} 篇`, rel.slice());
     rel.forEach((node, k) => (refs[src.related[k]!.id] = c.pageOf(node)));
   }
@@ -290,7 +290,7 @@ export function compose(src: BookSource, book: HTMLElement): BookLayout {
 
 function sample(src: BookSource): string[] {
   const story = (s: BookStory, label: Label) =>
-    `<section class="page left">${head(s, label).outerHTML}<div class="cols"><div class="col">${s.items.map((item) => (item.kind === "fig" ? `<figure class="fig"><figcaption><b>图 0123456789</b>${item.caption}</figcaption></figure>` : item.kind === "h" ? `<h4>${item.html}</h4>` : `<p>${item.html}</p>`)).join("")}</div></div></section>`;
+    `<section class="page left">${head(s, label).outerHTML}<div class="cols"><div class="col">${s.items.map((item) => (item.kind === "fig" ? `<figure class="fig"><figcaption><b>图 0123456789</b>${item.caption}</figcaption></figure>` : item.kind === "h" ? `<h3>${item.html}</h3>` : `<p>${item.html}</p>`)).join("")}</div></div></section>`;
   const folio = `<div class="folio"><span>0123456789</span><span>${esc(src.label)}目录本期 Featured Interested Related Dropped</span></div>`;
   const named = [...new Set([...src.notes, ...src.related].flatMap((q) => q.directions))].join("");
   const firsts = `${src.notes[0]?.title ?? ""}<em>等 0123456789 篇</em><span lang="en">${src.related[0]?.en ?? ""}</span>`;
@@ -298,7 +298,7 @@ function sample(src: BookSource): string[] {
     `<section class="page left">${folio}<h2 class="kick">今日导读目 录本 期 Interested 导读本版篇 Related · Dropped</h2><div class="cols"><div class="col">${src.guide}${src.guides.interested}${src.guides.related}</div></div><ol class="toc"><li class="tier-featured"><small>Featured</small><a>0123456789 篇</a><i>0123456789</i></li><li class="sec"><small>Interested Related Dropped</small><a>篇${firsts}</a></li></ol><p class="big">0123456789<small>篇新论文</small></p><div class="end"><p class="fin">本期完</p></div><div class="opn"><h1 lang="en">Interested Related</h1><div class="n"><span>${esc(src.day)}0123456789</span><b><i>0123456789</i> 篇</b></div><ul><li><span>${esc(named)}</span><b>0123456789</b></li></ul></div></section>`,
     ...src.stories.map((s) => story(s, "Featured")),
     ...src.notes.map((s) => story(s, "Interested")),
-    `<section class="page left"><div class="cols"><div class="col">${src.notes.map((n) => `<div class="ix"><a>${n.title}</a><i>0123456789</i></div>`).join("")}${src.related.map((r) => `<article class="rel"><h5 lang="en">${r.en}</h5><p>${r.summary}</p><div class="by"><span>${esc(r.directions.join(" · "))}</span><span class="links">${r.links}</span></div></article>`).join("")}</div></div></section>`,
+    `<section class="page left"><div class="cols"><div class="col">${src.notes.map((n) => `<div class="ix"><a>${n.title}</a><i>0123456789</i></div>`).join("")}${src.related.map((r) => `<article class="rel"><h3 lang="en">${r.en}</h3><p>${r.summary}</p><div class="by"><span>${esc(r.directions.join(" · "))}</span><span class="links">${r.links}</span></div></article>`).join("")}</div></div></section>`,
   ];
 }
 

@@ -122,7 +122,7 @@ export function fill(column: HTMLElement, queue: HTMLElement[]): void {
     break;
   }
   const last = column.lastElementChild as HTMLElement | null;
-  if (last && last.tagName === "H4" && queue.length) {
+  if (last instanceof HTMLHeadingElement && queue.length) {
     last.remove();
     queue.unshift(last);
   }

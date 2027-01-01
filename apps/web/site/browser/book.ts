@@ -456,7 +456,7 @@ function idle(): void {
     draw();
     mark();
   }
-  history.replaceState(null, "", `#${tgt + 1}`);
+  history.replaceState(history.state, "", `#${tgt + 1}`);
   store(POSITION + data.date, String(tgt));
   keep(tgt);
   if (flew && tgt === N - 1 && issue + 1 < dates.length) arm();
@@ -1161,7 +1161,8 @@ if (data.counts.out) {
 dots.append(count, backButton);
 
 addEventListener("keydown", (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+  if (e.key === " " && e.target instanceof Element && e.target.closest("button, input, textarea, select, [contenteditable]")) return;
   if (zoomFrom) {
     if (e.key === "Escape" || e.key === " " || e.key === "Enter") {
       e.preventDefault();

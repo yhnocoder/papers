@@ -1,7 +1,7 @@
 import type { Profile } from "./lining.ts";
 import { WIDTH } from "./cover.ts";
 import { SEGMENTS, type PageBlock } from "./page-block.ts";
-import { PAGE, HEIGHT_PX, smooth } from "./room-camera.ts";
+import { PAGE, HEIGHT_PX, SUN_X, SUN_Y, smooth } from "./room-camera.ts";
 
 const PX = PAGE / WIDTH;
 const CALIPER = 0.0001;
@@ -52,10 +52,8 @@ export function paperEdges(book: HTMLElement) {
     }
     const flat = 1 - smooth(depth / 165);
     const contact = 1 - smooth(block.height / 0.052);
-    for (let k = leaves.length - 1; k > 0; k--) {
-      const leaf = leaves[k],
-        above = leaves[k - 1];
-      const fraction = k / (leaves.length - 1);
+    const outlines = leaves.map((leaf, k) => {
+      const fraction = k / Math.max(1, leaves.length - 1);
       const point = (i: number, bottom: boolean) => {
         const slip = k * CALIPER * (leaf.angle[Math.min(i, SEGMENTS - 1)] - leaf.angle[0]);
         return project(
@@ -64,28 +62,62 @@ export function paperEdges(book: HTMLElement) {
           -(leaf.drop[i] + k * CALIPER) * PX,
         );
       };
-      const path = new Path2D();
-      path.moveTo(...point(0, false));
-      for (let i = 1; i <= SEGMENTS; i++) path.lineTo(...point(i, false));
-      for (let i = SEGMENTS; i >= 0; i--) path.lineTo(...point(i, true));
-      path.closePath();
-      const gap = Math.max(0, leaf.drop[SEGMENTS] - above.drop[SEGMENTS]);
-      const shade = ctx.createLinearGradient(...point(0, true), ...point(SEGMENTS, true));
-      shade.addColorStop(0, "#daceb9");
-      shade.addColorStop(0.55, "#c5b79f");
-      shade.addColorStop(1, `hsl(39 34% ${71 + smooth(gap / 0.009) * 13 + flat * 9}%)`);
-      ctx.fillStyle = shade;
-      ctx.fill(path);
-      if (contact) {
-        ctx.fillStyle = `rgba(63,34,19,${0.62 * contact})`;
-        ctx.fill(path);
+      return { edge: Array.from(leaf.x, (_, i) => point(i, true)).concat([point(SEGMENTS, false)]), point };
+    });
+    const lightLength = Math.hypot(1, SUN_X, SUN_Y);
+    for (let k = leaves.length - 1; k > 0; k--) {
+      const leaf = leaves[k],
+        above = leaves[k - 1];
+      const bottom = outlines[k].edge,
+        top = outlines[k - 1].edge;
+      const face = new Path2D();
+      const edge = new Path2D();
+      for (const point of bottom) {
+        face.lineTo(...point);
+        edge.lineTo(...point);
       }
-      ctx.strokeStyle = "rgba(60,37,18,.53)";
-      ctx.lineWidth = 0.7;
-      ctx.stroke(path);
-      ctx.strokeStyle = `rgba(255,249,221,${0.84 - 0.65 * contact})`;
-      ctx.lineWidth = 0.35;
-      ctx.stroke(path);
+      for (let i = SEGMENTS - 1; i >= 0; i--) face.lineTo(...outlines[k].point(i, false));
+      face.closePath();
+      const stops = () => ctx.createLinearGradient(...bottom[0], ...bottom[SEGMENTS]);
+      const paper = stops(),
+        cut = stops(),
+        shade = stops();
+      const exposure: number[] = [];
+      for (let i = 0; i <= SEGMENTS; i++) {
+        const angle = leaf.angle[Math.min(i, SEGMENTS - 1)];
+        const cosine = Math.max(0, (Math.cos(angle) + SUN_X * Math.sin(angle)) / lightLength);
+        const gap = above.gap(leaf, i);
+        const open = gap / (gap + 0.002);
+        const light = (0.57 + 0.43 * cosine) * (0.81 + 0.19 * open) * (1 - 0.45 * contact);
+        const t = i / SEGMENTS;
+        paper.addColorStop(t, `rgb(${254 * light} ${247 * light} ${227 * light})`);
+        cut.addColorStop(t, `rgba(255,248,224,${(0.13 + 0.57 * open) * light})`);
+        shade.addColorStop(t, `rgba(61,37,19,${0.14 + 0.47 * open})`);
+        exposure.push(open);
+      }
+      ctx.fillStyle = paper;
+      ctx.fill(face);
+      ctx.save();
+      ctx.clip(face);
+      ctx.fillStyle = shade;
+      const band = (p: Path2D, i: number, t: number) => {
+        const f = t * (0.9 - 0.29 * exposure[Math.min(i, SEGMENTS)]);
+        p.lineTo(top[i][0] + (bottom[i][0] - top[i][0]) * f, top[i][1] + (bottom[i][1] - top[i][1]) * f);
+      };
+      for (let j = 0; j < 5; j++) {
+        const shadow = new Path2D();
+        for (let i = 0; i < top.length; i++) band(shadow, i, 0);
+        for (let i = top.length - 1; i >= 0; i--) band(shadow, i, (j + 1) / 5);
+        ctx.globalAlpha = 0.25;
+        ctx.fill(shadow);
+      }
+      ctx.restore();
+      ctx.strokeStyle = "rgba(59,39,25,.37)";
+      ctx.lineWidth = 0.64;
+      ctx.stroke(edge);
+      ctx.strokeStyle = cut;
+      ctx.lineWidth = 0.48;
+      ctx.stroke(edge);
     }
   }
   return { render, clear: () => canvas.remove() };

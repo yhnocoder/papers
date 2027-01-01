@@ -54,6 +54,21 @@ test("loose leaves open at different rates, stay ordered between nodes and settl
       const travel = Math.min(t / 1.42, 1);
       const open = smooth((t - (back ? 0.56 : 0.1)) / 0.68);
       block.step(smooth(back ? 1 - travel : travel), Math.PI * (back ? 1 - open : open));
+      if (!back && tick === 144) {
+        const front = block.leaves[0],
+          middle = block.leaves[Math.floor(block.leaves.length / 3)];
+        const last = block.leaves.at(-1)!;
+        assert.ok(middle.drop[SEGMENTS] - front.drop[SEGMENTS] > last.drop[SEGMENTS] - middle.drop[SEGMENTS]);
+        for (let j = 1; j < block.leaves.length; j++) {
+          const over = block.leaves[j - 1],
+            under = block.leaves[j];
+          assert.equal(over.gap(under, 0), 0);
+          for (let i = 1; i <= SEGMENTS; i++) {
+            const separation = Math.hypot(under.x[i] - over.x[i], under.drop[i] - over.drop[i]);
+            assert.ok(over.gap(under, i) <= separation + 1e-12);
+          }
+        }
+      }
       for (const [k, page] of block.leaves.entries()) {
         assert.equal(page.x[0], 0);
         assert.equal(page.drop[0], 0);

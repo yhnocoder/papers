@@ -66,10 +66,18 @@ export function bentPage(book: HTMLElement) {
     const shade = Array.from(block.angle, (a, i) => {
       if (!lining) return paperShade(a, travel);
       const end = lining.x.length - 1;
-      const elevation = Math.atan2(lining.z[end] + block.drop[i] / WIDTH, lining.x[end] - block.x[i] / WIDTH);
+      const x = (block.x[i] + block.x[i + 1]) / (2 * WIDTH);
+      const z = -(block.drop[i] + block.drop[i + 1]) / (2 * WIDTH);
+      const elevation = Math.atan2(lining.z[end] - z, lining.x[end] - x);
       const visible = Math.min(Math.PI, Math.max(0, elevation + a));
       const obscured = (1 + Math.cos(visible)) / 2;
-      return paperShade(a, travel) + (0.11 * Math.exp(-i * 0.52) + 0.18 * obscured) * (1 - travel);
+      let horizon = 0;
+      for (let j = 1; j <= end; j++) {
+        if (lining.z[j] > z) horizon = Math.max(horizon, Math.atan2(lining.z[j] - z, x - lining.x[j]));
+      }
+      const blocked = smooth((horizon - 0.79) / 0.94) * smooth(lining.z[end] / 0.52);
+      const contact = 0.13 * Math.exp(-i * 0.52) + 0.15 * obscured;
+      return paperShade(a, travel) + (contact + 0.16 * blocked) * (1 - travel);
     });
     for (let i = 0; i < SEGMENTS; i++) {
       const band = slices[i];

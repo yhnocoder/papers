@@ -1,4 +1,4 @@
-import { STEP, WIDTH } from "./cover.ts";
+import { STEP, WIDTH, HEIGHT } from "./cover.ts";
 
 export const SEGMENTS = 14;
 const LENGTH = WIDTH / SEGMENTS;
@@ -9,6 +9,8 @@ const GRAVITY = 9.80665;
 const LIFT = 0.34;
 const DAMPING = 8;
 const RELAXATION = 0.028;
+const AIR_VISCOSITY = 1.81e-5;
+const SURFACE_DENSITY = MASS / (LENGTH * HEIGHT);
 
 export class Leaf {
   readonly angle = new Float64Array(SEGMENTS);
@@ -35,6 +37,22 @@ export class Leaf {
     const normal = y * cos - x * sin;
     const along = Math.sqrt(Math.max(0, r2 - normal * normal));
     return this.angle[index] + Math.atan2(normal, along);
+  }
+
+  gap(below: Leaf, i: number) {
+    const a = this.angle[Math.min(i, SEGMENTS - 1)];
+    return Math.max(0, (below.drop[i] - this.drop[i]) * Math.cos(a) - (below.x[i] - this.x[i]) * Math.sin(a));
+  }
+
+  cushion(below: Leaf) {
+    for (let i = 0; i < SEGMENTS; i++) {
+      const gap = this.gap(below, i + 1);
+      const resistance = (AIR_VISCOSITY * LENGTH ** 2) / (gap + 0.00038) ** 3;
+      const fraction = (STEP * resistance) / (SURFACE_DENSITY + 2 * STEP * resistance);
+      const transfer = (this.speed[i] - below.speed[i]) * fraction;
+      this.speed[i] -= transfer;
+      below.speed[i] += transfer;
+    }
   }
 
   private contact(below: Leaf) {
@@ -117,7 +135,11 @@ export class PageBlock {
 
   constructor(reading = false, count = 1) {
     this.height = reading ? LIFT : 0;
-    this.leaves = Array.from({ length: count }, (_, i) => new Leaf(count === 1 ? BINDING_ANGLE : 0.74 - (0.66 * i) / (count - 1), i));
+    this.leaves = Array.from({ length: count }, (_, i) => {
+      const depth = i / Math.max(1, count - 1);
+      const binding = 0.24 + 0.46 * Math.exp(-4.2 * depth);
+      return new Leaf(count === 1 ? BINDING_ANGLE : binding, i);
+    });
   }
 
   get x() {
@@ -140,6 +162,7 @@ export class PageBlock {
     const gravity = (GRAVITY + acceleration) * normal;
     const release = normal * Math.sin(opening / 2) ** 2;
     const limit = height / Math.max(normal, 1e-6);
+    for (let i = 1; i < this.leaves.length; i++) this.leaves[i - 1].cushion(this.leaves[i]);
     for (let i = this.leaves.length - 1; i >= 0; i--) this.leaves[i].step(gravity, release, limit, this.leaves[i + 1]);
   }
 }
