@@ -247,14 +247,14 @@ test("the right page visibly drops below the spine during pickup and gives the r
         globalThis[${JSON.stringify(ENTRY)}] = () => {
           const book = document.querySelector("#book");
           const page = book.querySelector(".onR > .right");
-          const block = new PageBlock();
+          const block = new PageBlock(false, book.querySelectorAll(".spread").length);
           const paper = bentPage(book);
           document.documentElement.classList.add("carrying");
           for (let t = 0; t <= .56; t += STEP) block.step(smooth(t / 1.42), Math.PI * smooth((t - .1) / .68));
           const rect = { left: 0, top: 0, width: 1280, height: 720 };
           const matrix = projection(2, rect, 1280, 720, 658 / 920, .56 / 1.42);
           book.style.transform = "matrix3d(" + matrix.join(",") + ")";
-          paper.render(block);
+          paper.render(block, matrix, .56 / 1.42);
           const top = selector => book.querySelector(selector).getBoundingClientRect().top;
           const drop = top(".bent > :last-child") - top(".bent > :first-child");
           paper.clear();

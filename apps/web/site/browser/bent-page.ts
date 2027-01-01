@@ -1,12 +1,13 @@
 import { WIDTH } from "./cover.ts";
 import { SEGMENTS, type PageBlock } from "./page-block.ts";
+import { paperEdges } from "./leaves.ts";
 import { PAGE, smooth } from "./room-camera.ts";
 
 const PX = PAGE / WIDTH;
 const BAND = PAGE / SEGMENTS;
-const THICKNESS = 0.0018;
 
 export function bentPage(book: HTMLElement) {
+  const edges = paperEdges(book);
   const shell = document.createElement("div");
   shell.className = "bent";
   shell.inert = true;
@@ -20,7 +21,7 @@ export function bentPage(book: HTMLElement) {
       ink.removeAttribute("id");
       for (const child of ink.querySelectorAll("[id]")) child.removeAttribute("id");
       ink.style.left = -i * BAND + "px";
-      band.style.width = (i === SEGMENTS - 1 ? BAND + 28 : BAND + 2) + "px";
+      band.style.width = (i === SEGMENTS - 1 ? BAND : BAND + 2) + "px";
       band.append(ink);
       shell.append(band);
       slices.push(band);
@@ -30,14 +31,18 @@ export function bentPage(book: HTMLElement) {
   function clear() {
     book.classList.remove("flexed");
     book.style.removeProperty("--support");
+    book.style.removeProperty("--reading");
     book.style.removeProperty("--depth");
+    edges.clear();
     shell.remove();
     shell.replaceChildren();
     slices.length = 0;
   }
-  function render(block: PageBlock) {
-    const depth = Math.max(Math.max(...block.drop), -Math.min(...block.drop)) * PX;
-    if (depth < 1) {
+  function render(block: PageBlock, matrix: number[], progress: number) {
+    const depth = block.leaves.reduce((value, leaf) => Math.max(value, ...leaf.drop, -Math.min(...leaf.drop)), 0) * PX;
+    const reading = smooth((progress - 0.81) / 0.17);
+    if ((depth < 1 && progress < 0.5) || reading === 1) {
+      edges.clear();
       book.classList.remove("flexed");
       return;
     }
@@ -45,9 +50,8 @@ export function bentPage(book: HTMLElement) {
     book.classList.add("flexed");
     book.style.setProperty("--support", String(1 - smooth(depth / 100)));
     book.style.setProperty("--depth", depth + "px");
-    const bend = block.angle[SEGMENTS - 1] - block.angle[0];
-    const slip = THICKNESS * bend * PX;
-    slices[SEGMENTS - 1].style.setProperty("--edge", 14 + slip + "px");
+    book.style.setProperty("--reading", String(reading));
+    edges.render(block, matrix, depth, reading);
     const shade = (i: number) => 0.23 * Math.sin(Math.max(0, block.angle[i]));
     for (let i = 0; i < SEGMENTS; i++) {
       const band = slices[i];

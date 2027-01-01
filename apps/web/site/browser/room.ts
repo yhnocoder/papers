@@ -1,3 +1,4 @@
+import { boba } from "./boba.ts";
 import { Cover, STEP } from "./cover.ts";
 import { PageBlock } from "./page-block.ts";
 import { bentPage } from "./bent-page.ts";
@@ -113,7 +114,7 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     const travel = smooth(progress);
     const opening = cover.angle();
     const matrix = projection(selected, rect, innerWidth, innerHeight, parseFloat(root.style.getPropertyValue("--k")), progress, opening);
-    bent.render(block);
+    bent.render(block, matrix, progress);
     const fold = Math.PI - opening;
     const flat = 1 - smooth(fold / 0.34);
     book.style.transform = "matrix3d(" + matrix.join(",") + ")";
@@ -136,6 +137,7 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     selected = -1;
     canvas.hidden = true;
     dialog.classList.remove("moving");
+    setTeaBusy(false);
     book.style.removeProperty("transform");
     for (const key of ["--fold", "--flat", "--shade", "--height"]) book.style.removeProperty(key);
     patch.hidden = true;
@@ -239,11 +241,14 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     scroll = dialog.scrollLeft;
     motion = mode;
     cover = new Cover(mode === "return");
-    block = new PageBlock(mode === "return");
+    const spreads = [...book.querySelectorAll(".spread")];
+    const current = spreads.findIndex((el) => el.classList.contains("onR"));
+    block = new PageBlock(mode === "return", spreads.length - current);
     progress = mode === "return" ? 1 : 0;
     speed = 0;
     elapsed = accumulated = angle = 0;
     dialog.classList.add("moving");
+    setTeaBusy(true);
     root.classList.remove("at-desk");
     root.classList.add("carrying");
     wood(photo, patch, index);
@@ -308,6 +313,7 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     };
     scene.append(button);
   });
+  const setTeaBusy = boba(room, scene);
   photo.onload = () => {
     draw = renderer(canvas, photo);
     launch.hidden = false;

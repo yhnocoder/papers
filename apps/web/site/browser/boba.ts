@@ -1,0 +1,394 @@
+import { BASE, DT, HEIGHT, LEVEL, PEARL, Tea, radius } from "./tea.ts";
+
+const WIDTH = 216,
+  TALL = 248,
+  X = 766,
+  Y = 536;
+const SCALE = 0.688;
+const AXIS = 108,
+  FLOOR = 205;
+const TAU = Math.PI * 2;
+const TOP = HEIGHT * 1000;
+const R = radius(HEIGHT) * 1000;
+const B = BASE * 1000;
+const ELEVATION = 0.405;
+const VERTICAL = Math.sqrt(1 - ELEVATION ** 2);
+
+const random = (i: number) => {
+  const v = Math.sin(i * 284.87 + 36.2) * 2243.52;
+  return v - Math.floor(v);
+};
+
+function grain() {
+  const paper = document.createElement("canvas");
+  paper.width = 256;
+  paper.height = 512;
+  const brush = paper.getContext("2d")!;
+  const layer = document.createElement("canvas");
+  for (const size of [16, 6, 2, 1]) {
+    layer.width = Math.ceil(paper.width / size);
+    layer.height = Math.ceil(paper.height / size);
+    const c = layer.getContext("2d")!;
+    const noise = c.createImageData(layer.width, layer.height);
+    for (let i = 0; i < noise.data.length; i += 4) {
+      const v = random(i + size) * 255;
+      noise.data[i] = noise.data[i + 1] = noise.data[i + 2] = v;
+      noise.data[i + 3] = 255;
+    }
+    c.putImageData(noise, 0, 0);
+    brush.globalAlpha = size === 16 ? 1 : 0.45;
+    brush.drawImage(layer, 0, 0, paper.width, paper.height);
+  }
+  return paper;
+}
+
+function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasElement) {
+  const c = Math.cos(tea.angle),
+    s = Math.sin(tea.angle);
+  const roll = Math.sign(tea.angle) * B * (1 - c);
+  const rise = B * Math.abs(s);
+  function fill(path: Path2D, color: string | CanvasGradient) {
+    ctx.fillStyle = color;
+    ctx.fill(path);
+  }
+  function line(path: Path2D, color: string | CanvasGradient, width: number) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke(path);
+  }
+  function oval(x: number, y: number, w: number, h: number) {
+    const path = new Path2D();
+    path.ellipse(x, y, w, h, 0, 0, TAU);
+    return path;
+  }
+  function ramp(x: number, y: number, u: number, v: number, colors: string[]) {
+    const g = ctx.createLinearGradient(x, y, u, v);
+    colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+    return g;
+  }
+  ctx.clearRect(0, 0, WIDTH, TALL);
+  ctx.save();
+  ctx.translate(AXIS, FLOOR);
+  ctx.scale(SCALE, SCALE);
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  for (const [x, y, w, h, a] of [
+    [-24 + 38 * s, 9, 75, 24, 0.44],
+    [roll, 2, 48, 18, 0.75],
+    [0, 0, 38, 15, 0.91],
+  ]) {
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    g.addColorStop(0, `rgba(42,16,4,${a})`);
+    g.addColorStop(0.63, `rgba(46,17,3,${0.8 * a})`);
+    g.addColorStop(1, "#35170400");
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(w, h);
+    fill(oval(0, 0, 1, 1), g);
+    ctx.restore();
+  }
+  ctx.translate(roll, -rise * VERTICAL);
+  ctx.transform(c, s * VERTICAL, -s, c * VERTICAL, 0, 0);
+  const point = (x: number, y: number, z: number) => [x + (s * z * ELEVATION) / VERTICAL, -y + (c * z * ELEVATION) / VERTICAL] as const;
+  const circle = (y: number, r: number, front = 0, wet = false) => {
+    const pts = [];
+    for (let j = 0; j <= 72; j++) {
+      const t = (front < 0 ? Math.PI : 0) + (j * (front === 0 ? TAU : Math.PI)) / 72;
+      const x = Math.cos(t) * (wet ? radius(LEVEL) * 1000 - 1.9 : r);
+      const v = wet ? tea.surface(x / 1000) * 1000 : y;
+      const rad = wet ? radius(v / 1000) * 1000 - 1.9 : r;
+      pts.push(point(rad * Math.cos(t), v, rad * Math.sin(t)));
+    }
+    return pts;
+  };
+  const path = (pts: (readonly [number, number])[]) => {
+    const p = new Path2D();
+    for (const a of pts) p.lineTo(...a);
+    return p;
+  };
+  const rim = R - 6;
+  const glass = path(circle(TOP, rim, -1));
+  glass.bezierCurveTo(rim, -TOP + 12, R, -TOP + 8, R, -TOP + 24);
+  glass.lineTo(B + 1, -7);
+  glass.quadraticCurveTo(B + 1, -2, B, 0);
+  for (const p of circle(0, B, 1)) glass.lineTo(...p);
+  glass.quadraticCurveTo(-B - 1, -2, -B - 1, -7);
+  glass.lineTo(-R, -TOP + 24);
+  glass.bezierCurveTo(-R, -TOP + 8, -rim, -TOP + 12, -rim, -TOP);
+  glass.closePath();
+  const patina = () => {
+    ctx.save();
+    ctx.globalCompositeOperation = "soft-light";
+    ctx.globalAlpha = 0.48;
+    ctx.drawImage(texture, -56, -216, 112, 244);
+    ctx.restore();
+  };
+  fill(glass, ramp(-R, 0, R, 0, ["#ffecbb94", "#57342158", "#fff3d530", "#a969393e", "#fffcdd66", "#39201574"]));
+  line(glass, "#43271578", 1.6);
+  const glint = (front: number, y: number, r: number) => {
+    const arc = circle(y, r, front);
+    line(path(arc), ramp(-r, 0, r, 0, ["#fff3cfcc", "#764221bb", "#fbe0b37d", "#fff3cfcd", "#9d5928af"]), 3.8);
+    for (const [start, end, w] of [
+      [0, 10, 1],
+      [15, 22, 1.7],
+      [28, 32, 0.8],
+      [43, 59, 1.4],
+      [61, 64, 2.3],
+      [67, 72, 0.9],
+    ]) {
+      line(path(arc.slice(start, end)), "#fffbe1dc", w);
+    }
+  };
+  glint(-1, TOP, rim);
+  const surface = path(circle(LEVEL * 1000, 0, 0, true));
+  const drink = path([...circle(LEVEL * 1000, 0, -1, true), ...circle(5, B - 2, 1)]);
+  drink.closePath();
+  ctx.save();
+  ctx.clip(glass);
+  ctx.save();
+  ctx.clip(drink);
+  fill(drink, ramp(-R, 0, R, 0, ["#71402b", "#ac7451", "#d4a67b", "#e8c79e", "#f1d8b5", "#e6c299", "#c38955", "#81482d"]));
+  fill(drink, ramp(0, -125, 0, 9, ["#8f481899", "#ffecc33d", "#ffedc110", "#ac653633", "#522916b3"]));
+  for (let i = 0; i < 30; i++) {
+    const x = random(i + 113) * 80 - 40;
+    const y = -random(i + 162) * 96 - 8;
+    const r = 6 + 14 * random(i + 39);
+    const light = ctx.createRadialGradient(x, y, 0, x, y, r);
+    light.addColorStop(0, i % 3 ? "#fff3cd47" : "#96471752");
+    light.addColorStop(1, "#ffeabd00");
+    fill(oval(x, y, r, r), light);
+  }
+  for (const pearl of [...tea.pearls].sort((a, b) => a.z - b.z)) {
+    const { x, y, z } = pearl;
+    const depth = Math.sqrt(Math.max(0, radius(y) ** 2 - x * x)) - z - PEARL;
+    if (depth > 0.019) continue;
+    const [px, py] = point(x * 1000, y * 1000, z * 1000);
+    const r = PEARL * 1000;
+    ctx.globalAlpha = Math.exp(-Math.max(depth - 0.0016, 0) * 170);
+    const bead = ctx.createRadialGradient(px, py + 1, 0.3, px, py, r * 1.18);
+    bead.addColorStop(0, "#1d1313");
+    bead.addColorStop(0.59, "#28191a");
+    bead.addColorStop(0.79, "#492927");
+    bead.addColorStop(1, "#7a402300");
+    fill(oval(px, py, r * 1.2, r * 1.35), bead);
+    fill(oval(px + 1.8, py - 2.5, 1.9, 1.3), "#fce1bd30");
+  }
+  ctx.globalAlpha = 1;
+  fill(surface, ramp(-42, 0, 40, 0, ["#bf804a", "#f8deb5", "#e6b478", "#f9d399", "#b67437"]));
+  line(surface, "#ffedcd9e", 1.5);
+  for (let i = 0; i < 72; i++) {
+    const u = random(i + 75) * TAU;
+    const x = Math.cos(u) * (38 + random(i) * 3);
+    const [a, b] = point(x, tea.surface(x / 1000) * 1000, Math.sin(u) * 39);
+    const r = 0.3 + random(i + 8) * 1.15;
+    fill(oval(a, b, r, r * 0.74), i % 3 ? "#ffe6b1c2" : "#ae592f82");
+  }
+  for (const [x, z, r] of [
+    [-24, -6, 11],
+    [0, -18, 9],
+    [20, 7, 10],
+    [-7, 18, 9],
+  ]) {
+    const drift = x + (tea.surface(0.04) - tea.surface(-0.04)) * 100;
+    const [a, b] = point(drift, tea.surface(drift / 1000) * 1000, z);
+    ctx.save();
+    ctx.translate(a, b);
+    ctx.rotate(-Math.atan((tea.surface((x + 2) / 1000) - tea.surface((x - 2) / 1000)) * 250) + x * 0.016);
+    const cube = path([
+      [-r, 0],
+      [-r * 0.6, -r * 0.7],
+      [r * 0.48, -r * 0.8],
+      [r, -2],
+      [0.68 * r, 0.6 * r],
+      [-r * 0.74, 0.54 * r],
+      [-r, 0],
+    ]);
+    fill(cube, ramp(-r, -r, 0, r, ["#fffdfaaf", "#ffefca8c", "#a552228f", "#ffeac166"]));
+    fill(
+      path([
+        [-r, 0],
+        [-r * 0.6, -r * 0.7],
+        [r * 0.48, -r * 0.8],
+        [r, -2],
+        [r * 0.14, r * 0.2],
+      ]),
+      "#fff9db6e",
+    );
+    fill(
+      path([
+        [r * 0.14, r * 0.2],
+        [r, -2],
+        [0.68 * r, 0.6 * r],
+      ]),
+      "#9f501959",
+    );
+    line(
+      path([
+        [-r * 0.9, -r * 0.18],
+        [-r * 0.6, -r * 0.7],
+        [0.19 * r, -r * 0.77],
+      ]),
+      "#fffce1d4",
+      1.7,
+    );
+    ctx.restore();
+  }
+  ctx.restore();
+  ctx.restore();
+  const strawX = (y: number) => 4 + (y - 101) * 0.252;
+  let dry = LEVEL * 1000;
+  for (let i = 0; i < 4; i++) dry = tea.surface(strawX(dry) / 1000) * 1000;
+  ctx.save();
+  ctx.translate(strawX(dry), -dry);
+  ctx.rotate(Math.atan(0.252));
+  const length = (208 - dry) * Math.hypot(1, 0.252);
+  const stem = new Path2D();
+  stem.rect(-5.7, -length, 11.4, length);
+  const bronze = ramp(-5.7, 0, 5.7, 0, ["#442616", "#895124", "#d1913e", "#7e481d", "#e4b661", "#fff4c6", "#a46122", "#462515"]);
+  const reflection = new Path2D();
+  reflection.rect(-5.7, 0, 11.4, 28);
+  fill(reflection, ramp(0, 0, 0, 28, ["#7b421a80", "#8d4b1600"]));
+  fill(stem, bronze);
+  fill(stem, ramp(0, -length, 0, 0, ["#fff0c325", "#59311455", "#fff9e121", "#57240673"]));
+  fill(oval(0, -length, 5.8, 2.4), "#efc675");
+  fill(oval(0, -length, 4.65, 1.7), "#29180f");
+  ctx.clip(stem);
+  ctx.translate(0, -80);
+  patina();
+  ctx.restore();
+  ctx.save();
+  ctx.clip(glass);
+  for (let i = 0; i < 450; i++) {
+    const x = 2 * random(i) - 1;
+    const y = random(i + 666) * 137;
+    const r = radius(y / 1000) * 1000;
+    const [a, b] = point(x * r, y, Math.sqrt(1 - x * x) * r);
+    const size = 0.12 + random(i + 777) ** 6 * 1.15;
+    fill(oval(a, b, size, size * 1.23), "#571e0b42");
+    fill(oval(a + 0.32, b + 0.4, size * 0.7, size * 0.56), "#fff7d980");
+  }
+  for (const [f, w, color] of [
+    [-0.94, 1.3, "#ffe4b78f"],
+    [-0.81, 3.5, "#fff5cc56"],
+    [-0.67, 0.85, "#ffefb74d"],
+    [0.47, 1, "#fff2c943"],
+    [0.75, 4.2, "#fffcdf96"],
+    [0.91, 1.2, "#fffaeac7"],
+  ] as const) {
+    const ray = new Path2D();
+    ray.moveTo(f * B, 6);
+    ray.lineTo(f * R - w, -TOP + 22);
+    ray.quadraticCurveTo(f * R - w, -TOP + 14, f * rim, -TOP + 8);
+    ray.quadraticCurveTo(f * R + w, -TOP + 15, f * R + w, -TOP + 22);
+    ray.closePath();
+    fill(ray, ramp(0, -TOP, 0, 6, [color, "#ffefd218", color, "#fffae207", color, "#ffefcb15"]));
+  }
+  for (let i = 0; i < 43; i++) {
+    const h = random(i + 224) * 113 + 8;
+    const x = radius(h / 1000) * 1000 * (i % 3 ? 0.76 : -0.84) + random(i + 561) * 6 - 3;
+    const l = random(i + 871) ** 4 * 9 + 0.5;
+    line(
+      path([
+        [x, -h],
+        [x * 1.004, -h - l],
+      ]),
+      "#fffad486",
+      random(i + 923) * 1.7 + 0.3,
+    );
+  }
+  line(path(circle(4, B - 2, 1)), "#46241295", 3);
+  glint(1, 1, B - 1);
+  patina();
+  ctx.restore();
+  glint(1, TOP, rim);
+
+  ctx.restore();
+}
+
+export function boba(room: HTMLElement, scene: HTMLElement) {
+  const canvas = document.createElement("canvas");
+  const button = document.createElement("button");
+  const tea = new Tea();
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  const size = 3;
+  canvas.width = WIDTH * size;
+  canvas.height = TALL * size;
+  const position = (el: HTMLElement, x: number, y: number, w: number, h: number) => {
+    Object.assign(el.style, { left: x / 12.8 + "%", top: y / 7.2 + "%", width: w / 12.8 + "%", height: h / 7.2 + "%" });
+  };
+  position(canvas, X - AXIS, Y - FLOOR, WIDTH, TALL);
+  position(button, X - 36, Y - 139, 72, 154);
+  canvas.setAttribute("aria-hidden", "true");
+  button.className = "boba";
+  button.setAttribute("aria-label", "摇一摇珍珠奶茶");
+  button.title = "拖动或轻点，摇一摇珍珠奶茶";
+  room.append(canvas);
+  scene.append(button);
+  const ctx = canvas.getContext("2d")!;
+  ctx.scale(size, size);
+  const texture = grain();
+  paint(ctx, tea, texture);
+  let frame = 0,
+    last = 0,
+    elapsed = 0,
+    quiet = 0;
+  let hold: number | null = null;
+  let pointer: number | null = null,
+    start = 0,
+    distance = 0;
+  function animate(now: number) {
+    elapsed += Math.min(0.05, Math.max(0, (now - last) / 1000));
+    last = now;
+    while (elapsed >= DT) {
+      tea.step(hold);
+      elapsed -= DT;
+      quiet += DT;
+    }
+    paint(ctx, tea, texture);
+    frame = quiet < 3 ? requestAnimationFrame(animate) : 0;
+  }
+  function wake() {
+    quiet = 0;
+    if (frame) return;
+    last = performance.now();
+    frame = requestAnimationFrame(animate);
+  }
+  function tap() {
+    tea.tap(reduce.matches);
+    wake();
+  }
+  button.onpointerdown = (e) => {
+    if (e.button || !e.isPrimary || button.disabled) return;
+    if (pointer !== null) return;
+    pointer = e.pointerId;
+    button.setPointerCapture(pointer);
+    start = e.clientX;
+    distance = 0;
+    hold = tea.angle;
+    wake();
+  };
+  button.onpointermove = (e) => {
+    if (pointer !== e.pointerId) return;
+    const dx = ((e.clientX - start) * 1280) / scene.getBoundingClientRect().width;
+    distance = Math.max(distance, Math.abs(dx));
+    hold = Math.atan2(dx, 260);
+    wake();
+  };
+  button.onlostpointercapture = (e) => {
+    if (pointer !== e.pointerId) return;
+    pointer = null;
+    hold = null;
+    wake();
+  };
+  button.onclick = (e) => {
+    if (!button.disabled && (e.detail === 0 || distance < 4)) tap();
+  };
+  return (busy: boolean) => {
+    button.disabled = busy;
+    if (busy && pointer !== null) {
+      hold = null;
+      pointer = null;
+      wake();
+    }
+  };
+}
