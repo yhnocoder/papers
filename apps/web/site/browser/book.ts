@@ -1,3 +1,4 @@
+import { readingRoom } from "./room.ts";
 import { esc } from "@papers/press/html";
 import { backdrop } from "./backdrop.ts";
 import { createFlip, ease, invEase, params } from "./flip.ts";
@@ -21,6 +22,7 @@ interface Data {
   related: number | null;
   dropped: string;
   backdrop: string;
+  room: string;
   last: number;
   refs: Record<string, number>;
 }
@@ -1230,6 +1232,7 @@ fetch("/api/dates")
   })
   .catch(() => {});
 
+const direct = !!location.hash;
 const fromHash = parseInt(location.hash.slice(1));
 const remembered = stored(POSITION + data.date);
 const start = Number.isFinite(fromHash) ? fromHash - 1 : remembered !== null ? Number(remembered) : 0;
@@ -1254,7 +1257,9 @@ addEventListener("pagereveal", (e) => {
   if (!slides) skipTransition(e);
   slides = false;
 });
-const clock = backdrop(document.getElementById("stage")!, data.backdrop, () => air.size > 0 || !!drag, reduce.matches, entered?.time ?? 0);
+const room = readingRoom(data.date, data.room, !direct && !entered, () => `#${tgt + 1}`, () => !busy && !drag && !air.size && !planOn && !zoomFrom);
+dots.prepend(room.launch);
+const clock = backdrop(document.getElementById("stage")!, data.backdrop, () => room.active() || air.size > 0 || !!drag, reduce.matches, entered?.time ?? 0);
 
 async function warmFigures(): Promise<void> {
   for (const img of [...document.images]) if (img.src) await img.decode().catch(() => {});

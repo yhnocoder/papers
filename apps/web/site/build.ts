@@ -65,6 +65,7 @@ async function buildBook(edition: Edition, renderer: Renderer): Promise<Built> {
   const css = await stylesheet(assets, "book.css", "book.css");
   const runtime = assets.add("book.js", await script("browser/book.ts"));
   const backdrop = await assets.addFile(join(HERE, "oil.webp"));
+  const room = await assets.addFile(join(HERE, "room.png"));
   const layouts = await measure<BookSource, BookLayout>({
     document: measureHTML(css),
     script: await script("layout/magazine.ts"),
@@ -74,7 +75,7 @@ async function buildBook(edition: Edition, renderer: Renderer): Promise<Built> {
   const layout = layouts.get(MEASURE_WIDTH)!;
   return {
     date: edition.date,
-    html: bookHTML({ edition, layout, stylesheet: css, script: runtime, backdrop }),
+    html: bookHTML({ edition, layout, stylesheet: css, script: runtime, backdrop, room }),
     assets,
     extra: { [join(DROPPED, "index.html")]: droppedBookHTML(edition, css), [COUNTS]: JSON.stringify(countsOf(edition)) },
   };

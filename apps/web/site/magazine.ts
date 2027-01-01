@@ -87,13 +87,14 @@ export interface BookPage {
   stylesheet: string;
   script: string;
   backdrop: string;
+  room: string;
 }
 
 const READY = "ready";
 
-export function bookHTML({ edition, layout, stylesheet, script, backdrop }: BookPage): string {
+export function bookHTML({ edition, layout, stylesheet, script, backdrop, room }: BookPage): string {
   const counts = countsOf(edition);
-  const data = { date: edition.date, dropped: droppedPage(edition.date), backdrop, counts, ...layout.plan };
+  const data = { date: edition.date, dropped: droppedPage(edition.date), backdrop, room, counts, ...layout.plan };
   return `<!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">

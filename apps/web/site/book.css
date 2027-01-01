@@ -293,3 +293,18 @@ html{background:#2a241d}
 .opn li{display:flex;align-items:baseline;gap:10px;padding:9px 0;border-top:1px solid var(--hair);font:400 14px/1 var(--serif);color:var(--body)}
 .opn li s{flex:1;text-decoration:none;height:3px;align-self:center;background:linear-gradient(var(--ink),var(--ink)) no-repeat 0 50%/var(--w) 1px}
 .opn li b{font:500 12px/1 var(--sans);color:var(--mute);font-variant-numeric:tabular-nums lining-nums}
+
+#dots .desk{all:unset;font:500 12px/1.5 var(--sans);color:#f4f0e6cc;cursor:pointer;padding:3px}
+#dots .desk:focus-visible{outline:1px solid}
+#room{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0;background:#251911;overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
+#room::backdrop{background:transparent}
+#room>div{transform-origin:0 0;position:relative;width:min(100vw,177.77778dvh);aspect-ratio:16/9;margin:auto;overflow:hidden}
+#room[open]{display:flex}
+#room img,#room canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;user-select:none}
+#room button{position:absolute;cursor:pointer;background:transparent;border:0;touch-action:none}
+#room:not(.moving) button:hover,#room:not(.moving) button:focus-visible{background:rgb(255 239 194 / .13)}
+#room:not(.moving) button:focus-visible{box-shadow:inset 0 0 24px #ffeaad}
+@media(orientation:portrait){#room>div{min-width:177.77778dvh}#dots{overflow-x:auto;justify-content:safe center}}
+@media(hover:none){#dots{opacity:1}}
+#room.moving{overflow:hidden}
+#dots .desk[hidden]{display:none}
