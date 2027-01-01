@@ -296,15 +296,27 @@ html{background:#2a241d}
 
 #dots .desk{all:unset;font:500 12px/1.5 var(--sans);color:#f4f0e6cc;cursor:pointer;padding:3px}
 #dots .desk:focus-visible{outline:1px solid}
-#room{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0;background:#251911;overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
+#room{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0;background:transparent;overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
 #room::backdrop{background:transparent}
 #room>div{transform-origin:0 0;position:relative;width:min(100vw,177.77778dvh);aspect-ratio:16/9;margin:auto;overflow:hidden}
 #room[open]{display:flex}
-#room img,#room canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;user-select:none}
+#interior img,#interior canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;user-select:none}
 #room button{position:absolute;cursor:pointer;background:transparent;border:0;touch-action:none}
-#room:not(.moving) button:hover,#room:not(.moving) button:focus-visible{background:rgb(255 239 194 / .13)}
+#room:not(.moving) button:focus-visible{background:rgb(255 239 194 / .13)}
 #room:not(.moving) button:focus-visible{box-shadow:inset 0 0 24px #ffeaad}
 @media(orientation:portrait){#room>div{min-width:177.77778dvh}#dots{overflow-x:auto;justify-content:safe center}}
 @media(hover:none){#dots{opacity:1}}
 #room.moving{overflow:hidden}
 #dots .desk[hidden]{display:none}
+#surroundings{position:fixed;inset:0;overflow:hidden;background:#251911;pointer-events:none}
+#interior{position:absolute;pointer-events:none;background:#251911;}
+#room>canvas{position:fixed;inset:0;width:100vw;height:100dvh;pointer-events:none}
+.at-desk #book{opacity:0}
+.at-desk #dots,.carrying #dots{opacity:var(--tools,0)!important;transition:none}
+.carrying #book{left:0;top:0;transform-origin:0 0;transform-style:preserve-3d}
+.carrying .spread{transform-style:preserve-3d}
+.carrying #book .page.left{transform-origin:100% 50%;transform:rotateY(var(--fold));backface-visibility:hidden;box-shadow:inset 0 0 0 1000px rgb(53 35 19 / var(--shade))}
+.carrying #book .stack.l,.carrying #book::before,.carrying #book::after{opacity:var(--flat)}
+.carrying #book .stack.r{filter:drop-shadow(0 calc(30px * var(--height)) calc(22px * var(--height)) rgb(25 12 5 / calc(.55 * var(--height))))}
+#jacket{position:absolute;left:728px;top:0;width:728px;height:920px;overflow:hidden;transform-origin:0 50%;transform:rotateY(calc(var(--fold) - 180deg));backface-visibility:hidden;z-index:3}
+#jacket img{width:1280px;height:720px;max-width:none;transform-origin:0 0}

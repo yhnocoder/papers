@@ -1,89 +1,190 @@
 import { Cover, STEP } from "./cover.ts";
-import { books, renderer } from "./room-gl.ts";
+import { renderer } from "./room-gl.ts";
+import { books, plane, projection, smooth, PAGE, HEIGHT_PX } from "./room-camera.ts";
+
+const TURN = 0.68;
+const TRAVEL = 1.42;
+
+function wood(image: HTMLImageElement, canvas: HTMLCanvasElement, index: number) {
+  const ctx = canvas.getContext("2d")!;
+  ctx.clearRect(0, 0, 1280, 720);
+  const [a, b, c, d, e, f, g, h] = books[index];
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(a - 2, b - 2);
+  ctx.lineTo(c + 2, d - 2);
+  ctx.lineTo(e + 5, f + 10);
+  ctx.lineTo(g - 5, h + 10);
+  ctx.closePath();
+  ctx.clip();
+  const left = Math.min(a, g) - 6,
+    top = Math.min(b, d) - 3;
+  const width = Math.max(c, e) - left + 6,
+    height = Math.max(f, h) - top + 12;
+  ctx.drawImage(image, (535 * image.naturalWidth) / 1280, (651 * image.naturalHeight) / 720, (156 * image.naturalWidth) / 1280, (36 * image.naturalHeight) / 720, left, top, width, height);
+  ctx.fillStyle = "rgba(72,32,10,.25)";
+  ctx.fillRect(left, top, width, height);
+  if (index < 2) {
+    ctx.beginPath();
+    ctx.moveTo(100, 633);
+    ctx.bezierCurveTo(165, 626, 210, 650, 266, 653);
+    ctx.bezierCurveTo(350, 664, 371, 667, 398, 720);
+    ctx.lineTo(100, 720);
+    ctx.clip();
+    ctx.drawImage(image, 0, 0, 1280, 720);
+  }
+  ctx.restore();
+}
 
 export function readingRoom(date: string, source: string, initial: boolean, spread: () => string, canEnter: () => boolean) {
+  const root = document.documentElement;
+  const book = document.getElementById("book")!;
   const dialog = document.createElement("dialog");
   dialog.id = "room";
   dialog.setAttribute("aria-label", "阅览室");
   const scene = document.createElement("div");
+  const room = document.createElement("div");
+  room.id = "interior";
   const photo = new Image();
-  photo.alt = "林间阅览室，桌上摆着五本杂志";
+  photo.alt = "";
+  const patch = document.createElement("canvas");
+  patch.width = 1280;
+  patch.height = 720;
+  room.append(photo, patch);
+  const surroundings = document.createElement("div");
+  surroundings.id = "surroundings";
+  surroundings.append(room);
+  book.before(surroundings);
   const canvas = document.createElement("canvas");
-  canvas.width = 1920;
-  canvas.height = 1080;
-  scene.append(photo, canvas);
-  dialog.append(scene);
+  dialog.append(scene, canvas);
   document.body.append(dialog);
+  const jacket = document.createElement("div");
+  jacket.id = "jacket";
+  jacket.hidden = true;
+  const print = new Image();
+  print.alt = "";
+  jacket.append(print);
+  book.append(jacket);
+  function projectPrint(index: number) {
+    const [a, b, g, c, d, h, x, y] = plane(books[index]);
+    const uv = new DOMMatrix([a / PAGE, b / PAGE, 0, g / PAGE, c / HEIGHT_PX, d / HEIGHT_PX, 0, h / HEIGHT_PX, 0, 0, 1, 0, x, y, 0, 1]);
+    print.style.transform = uv.inverse().toString();
+    print.src = source;
+    jacket.hidden = false;
+  }
   const launch = document.createElement("button");
   launch.className = "desk";
   launch.textContent = "书桌";
   launch.title = "回到书桌";
   let draw: ReturnType<typeof renderer> = null;
-  let frame = 0;
-  let selected = -1;
-  let motion: "grip" | "release" | "turn" | "enter" = "turn";
+  let frame = 0,
+    selected = -1,
+    home = 2,
+    scroll: number | null = null;
+  let motion: "grip" | "release" | "turn" | "enter" | "return" = "turn";
   let last = 0,
     elapsed = 0,
     accumulated = 0,
-    angle = 0;
-  let grip = 0.72;
-  let focusX = 0,
-    focusY = 0;
-  function focus(zoom: number) {
-    const progress = zoom * zoom * (3 - 2 * zoom);
-    const scale = 1 + progress * 2.35;
-    const rect = dialog.getBoundingClientRect();
-    const move = (center: number, span: number, scroll: number, target: number) => {
-      const desired = progress * (scroll + center - target) - target * (scale - 1);
-      const min = Math.min(0, scroll + 2 * center - span * scale);
-      return Math.max(min, Math.min(scroll, desired));
-    };
-    const x = move(rect.width / 2, scene.offsetWidth, dialog.scrollLeft, focusX * scene.offsetWidth);
-    const y = move(rect.height / 2, scene.offsetHeight, 0, focusY * scene.offsetHeight);
-    scene.style.transform = `translate3d(${x}px,${y}px,0) scale(${scale})`;
-  }
+    angle = 0,
+    grip = 0.72;
   let cover = new Cover();
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-  function exit() {
+  const place = () => {
+    const rect = scene.getBoundingClientRect();
+    Object.assign(room.style, { left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px" });
+    return rect;
+  };
+  function pose(progress: number) {
+    const rect = place();
+    const travel = smooth(progress);
+    const matrix = projection(selected, rect, innerWidth, innerHeight, parseFloat(root.style.getPropertyValue("--k")), progress);
+    const fold = Math.PI - cover.angle();
+    const flat = 1 - smooth(fold / 0.34);
+    book.style.transform = "matrix3d(" + matrix.join(",") + ")";
+    book.style.setProperty("--fold", fold + "rad");
+    book.style.setProperty("--flat", String(flat));
+    book.style.setProperty("--shade", String(0.26 * Math.sin(fold)));
+    book.style.setProperty("--height", String(Math.sin(Math.PI * travel)));
+    surroundings.style.opacity = String(1 - smooth((progress - 0.32) / 0.68));
+    room.style.transform = "scale(" + (1 + travel * 0.45) + ")";
+    room.style.filter = "blur(" + travel * 9 + "px)";
+    patch.style.filter =
+      "drop-shadow(" + -30 * travel + "px " + (5 + travel * 60) + "px " + (4 + travel * 65) + "px rgba(36,13,4," + 0.64 * (1 - travel) + "))";
+    root.style.setProperty("--tools", String(smooth((progress - 0.74) / 0.26)));
+    canvas.hidden = !draw || fold < 0.002;
+    if (!canvas.hidden) draw?.(selected, cover, matrix, 1 - flat);
+  }
+  function reset() {
     cancelAnimationFrame(frame);
     selected = -1;
-    motion = "turn";
-    dialog.classList.remove("moving");
-    dialog.close();
-    dialog.style.opacity = "";
-    scene.style.transform = "";
     canvas.hidden = true;
+    dialog.classList.remove("moving");
+    book.style.removeProperty("transform");
+    for (const key of ["--fold", "--flat", "--shade", "--height"]) book.style.removeProperty(key);
+    patch.hidden = true;
+    jacket.hidden = true;
+    surroundings.style.opacity = "";
+    room.style.transform = "";
+    room.style.filter = "";
+    root.style.removeProperty("--tools");
+  }
+  function read() {
+    if (selected !== -1) home = selected;
+    reset();
+    dialog.close();
+    if (dialog.contains(document.activeElement)) launch.focus({ preventScroll: true });
+    surroundings.hidden = true;
+    root.classList.remove("at-desk", "carrying");
     history.replaceState(null, "", location.pathname + location.search + spread());
   }
-  function show() {
+  function rest() {
+    reset();
+    root.classList.add("at-desk");
+    root.classList.remove("carrying");
+    place();
+  }
+  function show(back = false) {
     if (!canEnter() || dialog.open) return;
     canvas.hidden = true;
     dialog.showModal();
     dialog.focus();
-    dialog.scrollLeft = (dialog.scrollWidth - dialog.clientWidth) / 2;
+    dialog.scrollLeft = back && scroll !== null ? scroll : (dialog.scrollWidth - dialog.clientWidth) / 2;
+    surroundings.hidden = false;
     history.replaceState(null, "", location.pathname + location.search);
+    if (back && !reduce.matches) start(home, "return");
+    else rest();
   }
   dialog.oncancel = (e) => {
     e.preventDefault();
-    exit();
+    if (selected === -1) open(home, false);
   };
+  dialog.onscroll = () => {
+    if (selected === -1) place();
+  };
+  addEventListener("resize", () => {
+    if (dialog.open) place();
+  });
   for (const name of ["pointerdown", "pointermove", "pointerup", "pointercancel", "keydown", "wheel"])
     dialog.addEventListener(name, (e) => e.stopPropagation());
   function animate(now: number) {
-    accumulated += Math.min(0.05, (now - last) / 1000);
+    accumulated += Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     while (accumulated >= STEP) {
       accumulated -= STEP;
       elapsed += STEP;
       if (motion === "grip") cover.step(angle, grip);
-      else if (motion === "turn" && elapsed < 0.61) cover.step(1.41 * (1 - Math.cos((Math.PI * elapsed) / 0.61)), grip);
-      else cover.step(null);
+      else if (motion === "turn" || motion === "return") {
+        const back = motion === "return";
+        const at = elapsed - (back ? 0.56 : 0.1);
+        if (at >= 0) {
+          const target = (2.88 * (1 - Math.cos((Math.PI * at) / TURN))) / 2;
+          cover.step(at > TURN ? null : back ? Math.PI - target : target, grip);
+        }
+      } else cover.step(null);
       if (motion === "release") {
         const side = cover.landed();
         if (side === "closed") {
-          selected = -1;
-          canvas.hidden = true;
-          dialog.classList.remove("moving");
+          rest();
           return;
         }
         if (side === "open") {
@@ -92,38 +193,47 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
         }
       }
     }
-    draw?.(selected, cover);
-    if (motion === "turn" || motion === "enter") {
-      const duration = motion === "turn" ? 0.86 : 0.42;
-      const zoom = Math.min(1, elapsed / duration);
-      focus(zoom);
-      dialog.style.opacity = String(Math.min(1, (duration - elapsed) / 0.25));
-      if (elapsed >= duration) {
-        exit();
-        return;
-      }
+    const moving = motion === "turn" || motion === "return" || motion === "enter";
+    const t = moving ? Math.min(1, elapsed / (motion === "enter" ? 1.12 : TRAVEL)) : 0;
+    const fit = 0.32 * smooth((1.25 - innerWidth / innerHeight) / 0.55);
+    if (motion === "grip" || motion === "release") pose(fit * smooth(cover.angle() / (Math.PI * 0.74)));
+    else if (motion === "enter") pose(fit + (1 - fit) * t);
+    else pose(motion === "return" ? 1 - t : t);
+    if (t === 1) {
+      if (motion === "return") rest();
+      else read();
+      return;
     }
+    frame = requestAnimationFrame(animate);
+  }
+  function start(index: number, mode: typeof motion) {
+    selected = home = index;
+    scroll = dialog.scrollLeft;
+    motion = mode;
+    cover = new Cover(mode === "return");
+    elapsed = accumulated = angle = 0;
+    dialog.classList.add("moving");
+    root.classList.remove("at-desk");
+    root.classList.add("carrying");
+    wood(photo, patch, index);
+    if (!draw) projectPrint(index);
+    patch.hidden = canvas.hidden = false;
+    pose(mode === "return" ? 1 : 0);
+    last = performance.now();
     frame = requestAnimationFrame(animate);
   }
   function open(index: number, drag: boolean) {
     if (selected !== -1) return;
-    if (!draw || reduce.matches) {
-      exit();
+    home = index;
+    if (reduce.matches) {
+      scroll = dialog.scrollLeft;
+      read();
       return;
     }
-    selected = index;
-    dialog.classList.add("moving");
-    motion = drag ? "grip" : "turn";
-    cover = new Cover();
-    elapsed = accumulated = angle = 0;
-    last = performance.now();
-    canvas.hidden = false;
-    const corners = books[index];
-    focusX = (corners[0] + corners[6]) / 2560;
-    focusY = (corners[1] + corners[7]) / 1440;
-    frame = requestAnimationFrame(animate);
+    if (!photo.naturalWidth) return;
+    start(index, drag ? "grip" : "turn");
   }
-  const buttons = books.map((corners, i) => {
+  books.forEach((corners, i) => {
     const button = document.createElement("button");
     button.setAttribute("aria-label", `打开 ${date} · ${["雪城", "红果", "木屋", "海岸", "山茶"][i]}`);
     const xs = corners.filter((_, j) => j % 2 === 0),
@@ -150,7 +260,7 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
       button.setPointerCapture(e.pointerId);
     };
     button.onpointermove = (e) => {
-      if (!button.hasPointerCapture(e.pointerId) || (down - e.clientX < 5 && selected === -1)) return;
+      if (!dialog.open || !button.hasPointerCapture(e.pointerId) || (down - e.clientX < 5 && selected === -1)) return;
       if (selected === -1) open(i, true);
       if (motion === "grip" && selected === i) angle = Math.acos(Math.max(-0.94, Math.min(1, 1 - (down - e.clientX) / width)));
     };
@@ -166,28 +276,29 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
       }
     };
     scene.append(button);
-    return button;
   });
   photo.onload = () => {
-    draw = renderer(canvas, photo, date);
+    draw = renderer(canvas, photo);
     launch.hidden = false;
   };
   photo.onerror = () => {
-    if (dialog.open) exit();
+    if (dialog.open) read();
   };
   canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();
     draw = null;
-    if (dialog.open) exit();
+    if (selected !== -1) projectPrint(selected);
   });
   canvas.addEventListener("webglcontextrestored", () => {
-    draw = renderer(canvas, photo, date);
+    draw = renderer(canvas, photo);
+    if (draw) jacket.hidden = true;
   });
   launch.hidden = true;
-  launch.onclick = show;
+  launch.onclick = () => show(true);
   launch.addEventListener("keydown", (e) => {
     if (e.key === " ") e.stopPropagation();
   });
+  surroundings.hidden = true;
   photo.src = source;
   if (initial) show();
   return { launch, active: () => dialog.open };

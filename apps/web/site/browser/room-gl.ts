@@ -1,43 +1,35 @@
 import { COLS, ROWS, WIDTH, HEIGHT, type Cover } from "./cover.ts";
 
-export const books = [
-  [187, 529, 326, 528, 289, 633, 120, 631],
-  [345, 564, 495, 559, 508, 680, 315, 687],
-  [510, 523, 659, 518, 701, 628, 529, 637],
-  [722, 558, 871, 560, 922, 677, 733, 677],
-  [890, 535, 1036, 532, 1118, 645, 947, 651],
-];
+import { books, plane, PAGE, HEIGHT_PX } from "./room-camera.ts";
 
 const SHADOW_SAMPLES = 12;
 const vertex = `#version 300 es
 layout(location=0) in vec3 point;
 layout(location=1) in vec2 uv;
-uniform vec4 farEdge, nearEdge;
+uniform mat3 photoMap;
+uniform mat4 projection;
+uniform vec2 viewport;
 uniform vec2 shadowSlope;
 layout(location=2) in vec3 normal;
 out vec3 surface;
+out vec2 receiver;
 uniform highp int layer;
 out vec2 imageUV;
 out vec2 sheet;
 out vec3 world;
-vec2 desk(vec2 p){
-  vec4 line = mix(farEdge, nearEdge, p.y / (1.16 - 0.16*p.y));
-  return mix(line.xy,line.zw,p.x);
-}
 void main(){
   surface=normal;
   vec3 p = point / vec3(${WIDTH},${HEIGHT},${WIDTH});
-  if(layer==1) p.xy += shadowSlope*p.z;
-  vec2 pixel = desk(p.xy);
-  float depth = 1.16 - 0.16*p.y;
-  if(layer==2){
-    pixel.x += (pixel.x-640.) * (0.066*p.z) / (depth-0.066*p.z);
-    pixel.y -= p.z * 138.0 / depth;
-    depth -= 0.066*p.z;
+  if(layer==1) {
+    p.xy += shadowSlope*p.z;
+    p.z=0.;
   }
-  vec2 ndc = (pixel / vec2(640.,360.) - 1.) * vec2(1.,-1.);
-  gl_Position=vec4(ndc*depth,layer==2 ? depth-1.1 : 0.5,depth);
-  imageUV=desk(uv)/vec2(1280.,720.);
+  receiver=p.xy;
+  vec4 clip=projection*vec4((1.+p.x)*${PAGE}.,p.y*${HEIGHT_PX}.,p.z*${PAGE}.,1.);
+  vec2 ndc=(clip.xy*2./viewport-clip.w)*vec2(1.,-1.);
+  gl_Position=vec4(ndc,-p.z*.3,clip.w);
+  vec3 q=photoMap*vec3(uv,1.);
+  imageUV=q.xy/q.z/vec2(1280.,720.);
   sheet=uv;
   world=point;
 }`;
@@ -47,33 +39,22 @@ in vec2 imageUV;
 in vec2 sheet;
 in vec3 world;
 in vec3 surface;
-uniform vec2 view;
-float grain(vec2 uv){
-  vec3 p=fract(vec3(uv.xyx)*vec3(.1031,.1030,.0973));
-  p+=dot(p,p.yzx+33.33);
-  return fract((p.x+p.y)*p.z)-.5;
-}
+in vec2 receiver;
 uniform sampler2D photo;
-uniform sampler2D title;
+uniform float contact;
 uniform highp int layer;
 out vec4 color;
 void main(){
-  vec2 px=vec2(gl_FragCoord.x,view.y-gl_FragCoord.y)*vec2(1280.,720.)/view;
-  if(px.x<389. && px.y>649.+.115*(px.x-240.)+.006*pow(max(0.,px.x-319.),2.)) discard;
-  float fiber=grain(gl_FragCoord.xy)*.032;
-  float gutter=exp(-sheet.x*27.);
-  if(layer==0){
-    color=texture(title,sheet);
-    color.rgb*=vec3(.99,.96,.92)*(1.-.38*gutter+.025*sin(sheet.y*6.));
-    color.rgb+=fiber;
-  }else if(layer==1){
-    float shade=.31+.19*exp(-world.z*60.);
+  if(layer==1){
+    if(receiver.x<0. || receiver.x>1. || receiver.y<0. || receiver.y>1.) discard;
+    float shade=(.29+.19*exp(-world.z*60.))*contact;
     color=vec4(.08,.045,.03,1.-pow(1.-shade,1./${SHADOW_SAMPLES}.));
   }else{
-    vec3 n=normalize(surface)*(gl_FrontFacing?-1.:1.);
+    if(gl_FrontFacing) discard;
+    vec3 n=normalize(surface);
     float light=max(0.,dot(n,normalize(vec3(.32,-.57,1.))));
     vec3 paper=texture(photo,imageUV).rgb;
-    if(gl_FrontFacing) paper=mix(vec3(.95,.89,.77),paper,.095)*(1.-.3*gutter)+fiber;
+
     vec3 sun=vec3(1.,.93,.79);
     vec3 ambient=vec3(.44,.43,.42)+.09*n.z;
     vec3 gain=(ambient+.63*sun*light)/(.53+.63*sun*.836);
@@ -82,7 +63,7 @@ void main(){
   }
 }`;
 
-export function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, date: string) {
+export function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement) {
   const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, stencil: true });
   if (!gl) return null;
   const program = gl.createProgram()!;
@@ -103,37 +84,14 @@ export function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, dat
   }
   gl.useProgram(program);
   const uniform = (name: string) => gl.getUniformLocation(program, name);
-  gl.uniform2f(uniform("view"), canvas.width, canvas.height);
-  const label = document.createElement("canvas");
-  label.width = 728;
-  label.height = 920;
-  const ctx = label.getContext("2d")!;
-  ctx.fillStyle = "#f4ecdc";
-  ctx.fillRect(0, 0, 728, 920);
-  ctx.strokeStyle = "#ae936c";
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(42, 42, 644, 836);
-  ctx.strokeRect(48, 48, 632, 824);
-  ctx.fillStyle = "#453528";
-  ctx.textAlign = "center";
-  ctx.font = "23px Georgia,serif";
-  ctx.fillText("P  A  P  E  R  S", 364, 138);
-  ctx.font = "italic 93px Georgia,serif";
-  ctx.fillText("arXiv Daily", 364, 382);
-  ctx.fillRect(326, 438, 76, 2);
-  ctx.font = "34px Georgia,serif";
-  ctx.fillText(date.replaceAll("-", "  ·  "), 364, 518);
-  for (const [unit, source, name] of [
-    [0, image, "photo"],
-    [1, label, "title"],
-  ] as const) {
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.uniform1i(uniform(name), unit);
-  }
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  const map = uniform("photoMap"),
+    camera = uniform("projection"),
+    viewport = uniform("viewport"),
+    contact = uniform("contact");
   const uv: number[] = [],
     indices: number[] = [];
   for (let y = 0; y <= ROWS; y++)
@@ -157,20 +115,28 @@ export function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, dat
   gl.bindBuffer(gl.ARRAY_BUFFER, normals);
   gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
   gl.enableVertexAttribArray(2);
-  const flat = new Float32Array((uv.length / 2) * 3);
-  for (let i = 0; i < uv.length; i += 2) flat.set([uv[i] * WIDTH, uv[i + 1] * HEIGHT, 0], (i / 2) * 3);
-  const moving = new Float32Array(flat.length);
-  const surface = new Float32Array(flat.length);
+  const moving = new Float32Array((uv.length / 2) * 3);
+  const surface = new Float32Array(moving.length);
   const slope = uniform("shadowSlope");
   const layer = uniform("layer");
   const draw = (n: number) => {
     gl.uniform1i(layer, n);
     gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
   };
-  return (book: number, cover: Cover) => {
+  return (book: number, cover: Cover, matrix: number[], shade: number) => {
+    const dpr = Math.min(devicePixelRatio, 2);
+    const w = Math.round(innerWidth * dpr),
+      h = Math.round(innerHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    gl.viewport(0, 0, w, h);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-    gl.uniform4fv(uniform("farEdge"), books[book].slice(0, 4));
-    gl.uniform4fv(uniform("nearEdge"), [...books[book].slice(6), ...books[book].slice(4, 6)]);
+    gl.uniformMatrix3fv(map, false, plane(books[book]));
+    gl.uniformMatrix4fv(camera, false, matrix);
+    gl.uniform2f(viewport, innerWidth, innerHeight);
+    gl.uniform1f(contact, shade);
     moving.set(cover.position);
     const stride = 3 * (COLS + 1);
     for (let i = 0; i < moving.length; i += 3) {
@@ -191,8 +157,6 @@ export function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement, dat
     gl.bindBuffer(gl.ARRAY_BUFFER, normals);
     gl.bufferData(gl.ARRAY_BUFFER, surface, gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, positions);
-    gl.bufferData(gl.ARRAY_BUFFER, flat, gl.DYNAMIC_DRAW);
-    draw(0);
     gl.bufferData(gl.ARRAY_BUFFER, moving, gl.DYNAMIC_DRAW);
     gl.enable(gl.STENCIL_TEST);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);

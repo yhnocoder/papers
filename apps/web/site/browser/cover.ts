@@ -20,11 +20,12 @@ export class Cover {
   private bends: [number, number, number, number][] = [];
   private weight = new Float64Array(COUNT * 3);
 
-  constructor() {
+  constructor(open = false) {
+    this.target = open ? Math.PI : 0;
     for (let y = 0; y <= ROWS; y++) {
       for (let x = 0; x <= COLS; x++) {
         const i = (y * STRIDE + x) * 3;
-        this.position[i] = x * DX;
+        this.position[i] = (open ? -1 : 1) * x * DX;
         this.position[i + 1] = y * DY;
         this.weight[i] = x ? (x === COLS ? 2 : 1) * (y === 0 || y === ROWS ? 2 : 1) : 0;
         if (x) this.links.push([i - 3, i, DX]);
@@ -38,6 +39,16 @@ export class Cover {
       }
     }
     this.previous.set(this.position);
+  }
+
+  angle() {
+    let x = 0,
+      z = 0;
+    for (let i = 3 * COLS; i < this.position.length; i += 3 * STRIDE) {
+      x += this.position[i];
+      z += this.position[i + 2];
+    }
+    return Math.atan2(z, x);
   }
 
   landed(): "open" | "closed" | null {
