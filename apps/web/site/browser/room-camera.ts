@@ -33,6 +33,7 @@ export function projection(
   height: number,
   k: number,
   progress: number,
+  opening = 0,
 ) {
   const points = books[index].map((p, i) => (i % 2 ? rect.top + (p * rect.height) / 720 : rect.left + (p * rect.width) / 1280));
   const [a, b, g, c, d, h, x, y] = plane(points);
@@ -40,8 +41,9 @@ export function projection(
   const cx = width / 2,
     cy = height / 2 - 12;
   const scale = Math.hypot(a - g * x, b - g * y) / PAGE;
-  const narrow = smooth((1.45 - k / scale) / 0.45);
-  const center = t + (smooth(progress / 0.3) - t) * narrow;
+  const narrow = Math.max(smooth((1.45 - k / scale) / 0.45), smooth((1 - width / height) / 0.4));
+  const framing = Math.max(progress / 0.3, opening / (Math.PI * 0.74));
+  const center = t + (smooth(framing) - t) * narrow;
   const zoom = scale * (k / scale) ** center * (1 - 0.26 * (center - t));
   const tilt = Math.acos(Math.min(1, Math.max(0, (d - h * y) / (scale * HEIGHT_PX * (1 + h * 0.5) ** 2)))) * (1 - t);
   const mix = (u: number, v: number) => u + (v - u) * t;

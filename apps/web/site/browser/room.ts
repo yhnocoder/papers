@@ -1,4 +1,6 @@
 import { Cover, STEP } from "./cover.ts";
+import { PageBlock } from "./page-block.ts";
+import { bentPage } from "./bent-page.ts";
 import { renderer } from "./room-gl.ts";
 import { books, plane, projection, smooth, PAGE, HEIGHT_PX } from "./room-camera.ts";
 
@@ -88,17 +90,31 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     angle = 0,
     grip = 0.72;
   let cover = new Cover();
+  let block = new PageBlock();
+  const bent = bentPage(book);
+  let progress = 0,
+    speed = 0,
+    releasedAt = 0,
+    releasedSpeed = 0;
+  function followGrip() {
+    const target = (0.65 * cover.angle()) / Math.PI;
+    const force = 100 * (target - progress) - 20 * speed;
+    speed += STEP * Math.max(-4, Math.min(4, force));
+    progress = Math.max(0, Math.min(0.7, progress + speed * STEP));
+  }
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
   const place = () => {
     const rect = scene.getBoundingClientRect();
     Object.assign(room.style, { left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px" });
     return rect;
   };
-  function pose(progress: number) {
+  function pose() {
     const rect = place();
     const travel = smooth(progress);
-    const matrix = projection(selected, rect, innerWidth, innerHeight, parseFloat(root.style.getPropertyValue("--k")), progress);
-    const fold = Math.PI - cover.angle();
+    const opening = cover.angle();
+    const matrix = projection(selected, rect, innerWidth, innerHeight, parseFloat(root.style.getPropertyValue("--k")), progress, opening);
+    bent.render(block);
+    const fold = Math.PI - opening;
     const flat = 1 - smooth(fold / 0.34);
     book.style.transform = "matrix3d(" + matrix.join(",") + ")";
     book.style.setProperty("--fold", fold + "rad");
@@ -112,10 +128,11 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
       "drop-shadow(" + -30 * travel + "px " + (5 + travel * 60) + "px " + (4 + travel * 65) + "px rgba(36,13,4," + 0.64 * (1 - travel) + "))";
     root.style.setProperty("--tools", String(smooth((progress - 0.74) / 0.26)));
     canvas.hidden = !draw || fold < 0.002;
-    if (!canvas.hidden) draw?.(selected, cover, matrix, 1 - flat);
+    if (!canvas.hidden) draw?.(selected, cover, matrix, 1 - flat, block);
   }
   function reset() {
     cancelAnimationFrame(frame);
+    bent.clear();
     selected = -1;
     canvas.hidden = true;
     dialog.classList.remove("moving");
@@ -181,29 +198,40 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
           cover.step(at > TURN ? null : back ? Math.PI - target : target, grip);
         }
       } else cover.step(null);
-      if (motion === "release") {
-        const side = cover.landed();
-        if (side === "closed") {
-          rest();
-          return;
+      if (motion === "grip" || motion === "release") {
+        followGrip();
+        if (motion === "release") {
+          const side = cover.landed();
+          if (side === "closed" && progress < 0.012) {
+            rest();
+            return;
+          }
+          if (side === "open") {
+            motion = "enter";
+            releasedAt = progress;
+            releasedSpeed = Math.max(0, speed);
+            elapsed = 0;
+          }
         }
-        if (side === "open") {
-          motion = "enter";
-          elapsed = 0;
-        }
+      } else if (motion === "enter") {
+        const duration = TRAVEL * (1 - releasedAt);
+        const t = Math.min(1, elapsed / duration);
+        progress = releasedAt + (1 - releasedAt) * t + (releasedSpeed * duration - (1 - releasedAt)) * t * (1 - t) ** 2;
+      } else {
+        const t = Math.min(1, elapsed / TRAVEL);
+        progress = motion === "return" ? 1 - t : t;
+      }
+      block.step(smooth(progress), cover.angle());
+      if (motion === "return" && progress === 0) {
+        rest();
+        return;
+      }
+      if (progress >= 1 && motion !== "return") {
+        read();
+        return;
       }
     }
-    const moving = motion === "turn" || motion === "return" || motion === "enter";
-    const t = moving ? Math.min(1, elapsed / (motion === "enter" ? 1.12 : TRAVEL)) : 0;
-    const fit = 0.32 * smooth((1.25 - innerWidth / innerHeight) / 0.55);
-    if (motion === "grip" || motion === "release") pose(fit * smooth(cover.angle() / (Math.PI * 0.74)));
-    else if (motion === "enter") pose(fit + (1 - fit) * t);
-    else pose(motion === "return" ? 1 - t : t);
-    if (t === 1) {
-      if (motion === "return") rest();
-      else read();
-      return;
-    }
+    pose();
     frame = requestAnimationFrame(animate);
   }
   function start(index: number, mode: typeof motion) {
@@ -211,6 +239,9 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     scroll = dialog.scrollLeft;
     motion = mode;
     cover = new Cover(mode === "return");
+    block = new PageBlock(mode === "return");
+    progress = mode === "return" ? 1 : 0;
+    speed = 0;
     elapsed = accumulated = angle = 0;
     dialog.classList.add("moving");
     root.classList.remove("at-desk");
@@ -218,7 +249,7 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     wood(photo, patch, index);
     if (!draw) projectPrint(index);
     patch.hidden = canvas.hidden = false;
-    pose(mode === "return" ? 1 : 0);
+    pose();
     last = performance.now();
     frame = requestAnimationFrame(animate);
   }

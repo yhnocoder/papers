@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { books, projection } from "../browser/room-camera.ts";
 
-function screen(matrix: number[], x: number, y: number) {
-  const w = matrix[3] * x + matrix[7] * y + matrix[15];
+function screen(matrix: number[], x: number, y: number, z = 0) {
+  const w = matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15];
   assert.ok(w > 0);
-  return [0, 1].map((i) => (matrix[i] * x + matrix[i + 4] * y + matrix[i + 12]) / w);
+  return [0, 1].map((i) => (matrix[i] * x + matrix[i + 4] * y + matrix[i + 8] * z + matrix[i + 12]) / w);
 }
 
 function aligned(actual: number[], expected: number[]) {
@@ -52,6 +52,21 @@ test("the left edge of the open spread clears the portrait viewport while the sp
         const [left, top] = screen(matrix, x, y);
         assert.ok(left >= 0 && left <= 390 && top >= 0 && top <= 844);
       }
+    }
+  }
+});
+
+test("a fast drag has room for the left page before the hand finishes lifting the spine in portrait", () => {
+  const lift = 0.16831;
+  const angle = 2.43568;
+  for (const [i, cover] of books.entries()) {
+    const rect = { left: 195 - ((cover[0] + cover[4]) * 750) / 1280, top: 0, width: 1500, height: 844 };
+    const m = projection(i, rect, 390, 844, 356 / 1456, lift, angle);
+    const x = 728 * (1 + Math.cos(angle));
+    const z = 728 * Math.sin(angle);
+    for (const y of [0, 920]) {
+      const [left] = screen(m, x, y, z);
+      assert.ok(left >= 0 && left <= 390);
     }
   }
 });

@@ -313,10 +313,19 @@ html{background:#2a241d}
 #room>canvas{position:fixed;inset:0;width:100vw;height:100dvh;pointer-events:none}
 .at-desk #book{opacity:0}
 .at-desk #dots,.carrying #dots{opacity:var(--tools,0)!important;transition:none}
-.carrying #book{left:0;top:0;transform-origin:0 0;transform-style:preserve-3d}
+.carrying #book{view-transition-name:none;left:0;top:0;transform-origin:0 0;transform-style:preserve-3d}
 .carrying .spread{transform-style:preserve-3d}
 .carrying #book .page.left{transform-origin:100% 50%;transform:rotateY(var(--fold));backface-visibility:hidden;box-shadow:inset 0 0 0 1000px rgb(53 35 19 / var(--shade))}
 .carrying #book .stack.l,.carrying #book::before,.carrying #book::after{opacity:var(--flat)}
 .carrying #book .stack.r{filter:drop-shadow(0 calc(30px * var(--height)) calc(22px * var(--height)) rgb(25 12 5 / calc(.55 * var(--height))))}
 #jacket{position:absolute;left:728px;top:0;width:728px;height:920px;overflow:hidden;transform-origin:0 50%;transform:rotateY(calc(var(--fold) - 180deg));backface-visibility:hidden;z-index:3}
 #jacket img{width:1280px;height:720px;max-width:none;transform-origin:0 0}
+.bent{display:none}
+#book.flexed .spread.onR>.page.right,#book.flexed>.stack.r{visibility:hidden}
+.carrying #book.flexed::before,.carrying #book.flexed::after{transform:translateZ(calc(-1px - var(--depth)));opacity:calc(var(--flat) * var(--support))}
+#book.flexed .bent{display:block;position:absolute;left:728px;top:0;transform-style:preserve-3d;pointer-events:none}
+.bent>div{position:absolute;left:0;top:0;height:938px;overflow:hidden;transform-origin:0 0}
+.bent .page.right{box-shadow:0 2px #d2c8b7,0 4px #e3dccf,0 5px #b9ac97,0 7px #dad2c3}
+.bent>div:last-child .page.right{box-shadow:calc(.2 * var(--edge)) 2px #d2c8b7,calc(.4 * var(--edge)) 3px #e3dccf,calc(.57 * var(--edge)) 4px #b9ac97,calc(.78 * var(--edge)) 5px #e3dccf,calc(.91 * var(--edge)) 6px #b9ac97,var(--edge) 7px #dad2c3}
+.bent>div::after{content:"";position:absolute;inset:0 0 11px;z-index:2;background:linear-gradient(to right,rgb(54 35 20 / var(--shade-in)),rgb(54 35 20 / var(--shade-out)))}
+.bent>div:last-child::after{right:calc(28px - var(--edge));border-radius:0 9px 9px 0}

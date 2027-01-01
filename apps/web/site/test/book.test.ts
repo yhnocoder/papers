@@ -233,3 +233,45 @@ test("building the same edition twice gives the same page", async () => {
   assert.equal(again.html, first.html);
   assert.deepEqual(again.extra, first.extra);
 });
+
+test("the right page visibly drops below the spine during pickup and gives the reader its original text back", async () => {
+  const built = await book();
+  const bundled = await bundle({
+    stdin: {
+      resolveDir: import.meta.dirname,
+      contents: `
+        import { bentPage } from "../browser/bent-page.ts";
+        import { PageBlock } from "../browser/page-block.ts";
+        import { STEP } from "../browser/cover.ts";
+        import { projection, smooth } from "../browser/room-camera.ts";
+        globalThis[${JSON.stringify(ENTRY)}] = () => {
+          const book = document.querySelector("#book");
+          const page = book.querySelector(".onR > .right");
+          const block = new PageBlock();
+          const paper = bentPage(book);
+          document.documentElement.classList.add("carrying");
+          for (let t = 0; t <= .56; t += STEP) block.step(smooth(t / 1.42), Math.PI * smooth((t - .1) / .68));
+          const rect = { left: 0, top: 0, width: 1280, height: 720 };
+          const matrix = projection(2, rect, 1280, 720, 658 / 920, .56 / 1.42);
+          book.style.transform = "matrix3d(" + matrix.join(",") + ")";
+          paper.render(block);
+          const top = selector => book.querySelector(selector).getBoundingClientRect().top;
+          const drop = top(".bent > :last-child") - top(".bent > :first-child");
+          paper.clear();
+          return { drop, restored: !book.querySelector(".bent") && page.checkVisibility({visibilityProperty:true}) };
+        };`,
+    },
+    bundle: true,
+    format: "iife",
+    write: false,
+  });
+  const result = await measure<null, { drop: number; restored: boolean }>({
+    document: built.html.replace(/<script src="[^"]+"><\/script>/, ""),
+    script: bundled.outputFiles[0]!.text,
+    resolve: (path) => built.assets.served(path),
+    inputs: new Map([[1280, null]]),
+  });
+  const { drop, restored } = result.get(1280)!;
+  assert.ok(drop > 0);
+  assert.ok(restored);
+});

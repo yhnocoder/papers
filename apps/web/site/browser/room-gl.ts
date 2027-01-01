@@ -1,6 +1,6 @@
 import { COLS, ROWS, WIDTH, HEIGHT, type Cover } from "./cover.ts";
-
-import { books, plane, PAGE, HEIGHT_PX } from "./room-camera.ts";
+import { SEGMENTS, type PageBlock } from "./page-block.ts";
+import { books, plane, PAGE, HEIGHT_PX, smooth } from "./room-camera.ts";
 
 const SHADOW_SAMPLES = 12;
 const vertex = `#version 300 es
@@ -10,6 +10,8 @@ uniform mat3 photoMap;
 uniform mat4 projection;
 uniform vec2 viewport;
 uniform vec2 shadowSlope;
+uniform vec2 profile[${SEGMENTS + 1}];
+uniform float closed;
 layout(location=2) in vec3 normal;
 out vec3 surface;
 out vec2 receiver;
@@ -25,6 +27,12 @@ void main(){
     p.z=0.;
   }
   receiver=p.xy;
+  if(p.x>0. && p.x<=1.){
+    float u=p.x*${SEGMENTS}.;
+    int i=min(int(u),${SEGMENTS - 1});
+    vec2 bent=mix(profile[i],profile[i+1],u-float(i));
+    p.xz+=(bent-vec2(p.x,0.))*(layer==1?1.:closed);
+  }
   vec4 clip=projection*vec4((1.+p.x)*${PAGE}.,p.y*${HEIGHT_PX}.,p.z*${PAGE}.,1.);
   vec2 ndc=(clip.xy*2./viewport-clip.w)*vec2(1.,-1.);
   gl_Position=vec4(ndc,-p.z*.3,clip.w);
@@ -123,7 +131,10 @@ export function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement) {
     gl.uniform1i(layer, n);
     gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
   };
-  return (book: number, cover: Cover, matrix: number[], shade: number) => {
+  const profile = new Float32Array((SEGMENTS + 1) * 2);
+  const shape = uniform("profile[0]"),
+    closed = uniform("closed");
+  return (book: number, cover: Cover, matrix: number[], shade: number, block: PageBlock) => {
     const dpr = Math.min(devicePixelRatio, 2);
     const w = Math.round(innerWidth * dpr),
       h = Math.round(innerHeight * dpr);
@@ -137,8 +148,25 @@ export function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement) {
     gl.uniformMatrix4fv(camera, false, matrix);
     gl.uniform2f(viewport, innerWidth, innerHeight);
     gl.uniform1f(contact, shade);
-    moving.set(cover.position);
+    for (let i = 0; i <= SEGMENTS; i++) {
+      profile[2 * i] = block.x[i] / WIDTH;
+      profile[2 * i + 1] = -block.drop[i] / WIDTH;
+    }
+    gl.uniform2fv(shape, profile);
+    const angle = cover.angle();
+    gl.uniform1f(closed, 1 - smooth(angle / 0.65));
     const stride = 3 * (COLS + 1);
+    const edgeOn = 1 - smooth((Math.abs(Math.cos(angle)) - 0.22) / 0.45);
+    moving.set(cover.position);
+    if (edgeOn > 0) {
+      for (let i = 0; i < moving.length; i += 3) {
+        const radius = (WIDTH * (i % stride)) / (3 * COLS);
+        const y = (HEIGHT * Math.floor(i / stride)) / ROWS;
+        moving[i] += edgeOn * (radius * Math.cos(angle) - moving[i]);
+        moving[i + 1] += edgeOn * (y - moving[i + 1]);
+        moving[i + 2] += edgeOn * (radius * Math.sin(angle) - moving[i + 2]);
+      }
+    }
     for (let i = 0; i < moving.length; i += 3) {
       const l = i % stride === 0 ? i : i - 3,
         r = i % stride === stride - 3 ? i : i + 3;
