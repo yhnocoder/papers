@@ -9,6 +9,7 @@ from prefect.runtime import flow_run
 from .. import glossary
 from ..agent import Model, Skill, agent_sessions, batch_task, ensure_limit, run_agent, run_with_fallback
 from ..catalog import lookup
+from ..feature_progress import report, writing_stage
 from ..full_text import prepare_paper
 from ..glossary import Snapshot
 from ..grouping import Grouping, group
@@ -18,7 +19,7 @@ from ..notes import ReadingResult
 from ..papers import ConversionError, Paper, PaperUnavailable, paper_names
 from ..usage import measured
 from .models import FEATURED, INTERESTED, READING_FALLBACKS, SKIM, Kind, ReadingPaper, ReadingRun, ReadingTaskConfig
-from .workspace import prepare, result, serve_figure
+from .workspace import ReadingBatch, prepare, serve_figure
 
 type Inputs = list[str] | list[Paper] | list[ReadingPaper] | MainTextRun
 
@@ -46,6 +47,7 @@ def freeze(kind: Kind, config: ReadingTaskConfig) -> Skill:
     for name in ("taste.md", "reader.md", "search.py"):
         if name not in files:
             files[name] = (root / name).read_text(encoding="utf-8")
+    files["taste.md"] = (root / "title.md").read_text(encoding="utf-8") + "\n" + files["taste.md"]
     return Skill(files=files)
 
 
@@ -81,16 +83,39 @@ def write_batch(
             files.append("reader-report.md")
         if batch[0].kind == "interested":
             files.append("process.md")
-        run_agent(
-            folder,
-            skill,
-            selected,
-            timeout,
-            expect=[f"notes/{paper.id}/{file}" for paper in batch for file in files],
-            allow_web=batch[0].kind == "featured",
-            on_tick=(lambda: serve_figure(folder, figures)) if figures else None,
-        )
-        return [result(folder, p, snapshot, reviewer) for p in batch]
+        inputs = ReadingBatch(papers=batch, snapshot=snapshot, reviewer=reviewer)
+        featured = batch[0].kind == "featured"
+        stage = ""
+
+        def tick():
+            nonlocal stage
+            if figures:
+                serve_figure(folder, figures)
+            if featured:
+                current = writing_stage(folder / "notes" / batch[0].id, bool(reviewer))
+                if current != stage:
+                    stage = current
+                    report(stage)
+
+        try:
+            run_agent(
+                folder,
+                skill,
+                selected,
+                timeout,
+                expect=[f"notes/{paper.id}/{file}" for paper in batch for file in files],
+                allow_web=batch[0].kind == "featured",
+                on_tick=tick if figures or featured else None,
+            )
+            if featured:
+                report("checking")
+            return inputs.check(folder)
+        except Exception as exc:
+            try:
+                inputs.preserve(folder)
+            except OSError as error:
+                exc.add_note(f"Failed to preserve reading drafts: {error}")
+            raise
 
     return run_with_fallback(model, fallbacks, attempt)
 

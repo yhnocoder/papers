@@ -17,8 +17,10 @@ ADD_EDGES = SCHEMA.with_name("edges.sql").read_text()
 NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
 
-def schema_sql() -> list[str]:
-    scripts = [SCHEMA, SQL / "publication.sql", SQL / "migrations/library/0001_magazines.sql"]
+def schema_sql(*, published: bool = False) -> list[str]:
+    scripts = [SCHEMA]
+    if not published:
+        scripts.extend(sorted((SQL / "migrations/library").glob("*.sql")))
     return [query.strip() for script in scripts for query in script.read_text().split(";") if query.strip()]
 
 
@@ -36,9 +38,11 @@ def connection(path: Path | None, *, write: bool = False) -> Iterator[sqlite3.Co
         db.execute("PRAGMA foreign_keys=ON")
         with db:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-            if (empty or write) and not db.execute("SELECT 1 FROM sqlite_master WHERE name='paper_terms'").fetchone():
-                for sql in schema_sql():
-                    db.execute(sql)
+            if empty or write:
+                tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if not {"paper_terms", "publications"}.issubset(tables):
+                    for sql in schema_sql(published="publications" in tables):
+                        db.execute(sql)
             yield db
 
 

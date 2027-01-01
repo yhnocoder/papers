@@ -1,3 +1,4 @@
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -68,7 +69,9 @@ class ReadingResult:
                 raise ValueError(f"Invalid figure filename: {name!r}")
         folder.mkdir(parents=True)
         files = {
-            "note.md": f"# {self.note.title}\n\n{self.note.body.rstrip()}\n",
+            "metadata.json": self.note.model_dump_json(exclude={"title", "body", "terms"}, indent=2, exclude_none=True)
+            + "\n",
+            "note.md": f"# {self.note.title}\n\n{self.note.body}\n",
             "terms.json": ReadingTerms(terms=self.note.terms).model_dump_json(indent=2, exclude_none=True) + "\n",
             "draft.md": self.draft,
             "reader-report.md": self.reader_report,
@@ -84,3 +87,31 @@ class ReadingResult:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(content)
         return folder
+
+    @classmethod
+    def load(cls, directory: Path | str) -> Self:
+        folder = Path(directory)
+        metadata = json.loads((folder / "metadata.json").read_bytes())
+        title, separator, body = (folder / "note.md").read_bytes().decode().partition("\n\n")
+        if not separator or not title.startswith("# ") or not body.strip():
+            raise ValueError(f"Invalid note in {folder}")
+        terms = ReadingTerms.model_validate_json((folder / "terms.json").read_bytes())
+        note = Note.model_validate(dict(metadata, title=title[2:], body=body.removesuffix("\n"), terms=terms.terms))
+        images = folder / "figures"
+        figures = {
+            path.relative_to(images).as_posix(): image_path(folder, path.relative_to(images).as_posix()).read_bytes()
+            for path in images.rglob("*")
+            if path.is_file()
+        }
+
+        def optional(name: str) -> str | None:
+            path = folder / name
+            return path.read_bytes().decode() if path.is_file() else None
+
+        return cls(
+            note,
+            figures,
+            (folder / "draft.md").read_bytes().decode(),
+            optional("reader-report.md"),
+            optional("process.md"),
+        )

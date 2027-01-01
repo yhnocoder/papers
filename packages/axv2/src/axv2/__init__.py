@@ -12,7 +12,9 @@ if TYPE_CHECKING:
     from .abstract import AbstractJudgment, AbstractResult, AbstractRun, abstract
     from .agent import ASTRA, FLASH, OPUS, SONNET, Model, Skill
     from .briefing import write_briefing
-    from .day import Day
+    from .day import Day, DayRevision, PublishConflict
+    from .diff import DayDiff, NoteDiff
+    from .featured import feature, publish_featured
     from .full_text import FullTextPaper
     from .main_text import MainTextJudgment, MainTextPaper, MainTextResult, MainTextRun, main_text, prepare_main_text
     from .notes import Briefing, BriefingSection, Note, ReadingResult
@@ -28,10 +30,12 @@ if TYPE_CHECKING:
         ReadingRun,
         ReadingTaskConfig,
         reading,
+        revalidate_reading,
         write_featured_note,
         write_interested_note,
         write_skim_note,
     )
+    from .writing.feature import feature_flow
 
 __all__ = [
     "ASTRA",
@@ -47,6 +51,8 @@ __all__ = [
     "Briefing",
     "BriefingSection",
     "Day",
+    "DayDiff",
+    "DayRevision",
     "FullTextPaper",
     "Grouping",
     "MainTextJudgment",
@@ -55,7 +61,9 @@ __all__ = [
     "MainTextRun",
     "Model",
     "Note",
+    "NoteDiff",
     "Paper",
+    "PublishConflict",
     "PublishReport",
     "ReadingPaper",
     "ReadingResult",
@@ -65,12 +73,16 @@ __all__ = [
     "Skill",
     "abstract",
     "daily",
+    "feature",
+    "feature_flow",
     "group",
     "main_text",
     "prepare_main_text",
+    "publish_featured",
     "publish_web",
     "reading",
     "related_papers",
+    "revalidate_reading",
     "translate",
     "write_briefing",
     "write_featured_note",
@@ -86,9 +98,12 @@ def __getattr__(name: str):
     from sys import modules
 
     for module, exports in (
+        ("featured", ("feature", "publish_featured")),
+        ("writing.feature", ("feature_flow",)),
         ("full_text", ("FullTextPaper",)),
         ("notes", ("Briefing", "BriefingSection", "Note", "ReadingResult")),
-        ("day", ("Day",)),
+        ("day", ("Day", "DayRevision", "PublishConflict")),
+        ("diff", ("DayDiff", "NoteDiff")),
         ("publishing", ("PublishReport", "publish_web")),
         ("related", ("RelatedPaper", "related_papers")),
         (
@@ -101,6 +116,7 @@ def __getattr__(name: str):
                 "ReadingRun",
                 "ReadingPaper",
                 "reading",
+                "revalidate_reading",
                 "write_skim_note",
                 "write_featured_note",
                 "write_interested_note",

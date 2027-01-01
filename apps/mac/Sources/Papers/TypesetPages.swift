@@ -4,6 +4,12 @@ import MarkdownCore
 import MarkdownUI
 
 final class TypesetPages: NativePublication, @unchecked Sendable {
+    struct Opening: Sendable {
+        let mark: ReadingMark?
+        let show: @Sendable (Magazine, Int) -> Void
+    }
+
+    private var opening: Opening?
     private let source: EditionSource
     fileprivate let cacheFolder: URL?
     private var pending = [Int: PendingGroup]()
@@ -121,22 +127,6 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
     private var captionTheme: MarkdownTheme
     private(set) var spreads = [Int]()
 
-    private convenience init(copying base: TypesetPages, insert: FeaturedInsert) throws {
-        var updated = base.source
-        for proof in insert.proofs {
-            guard let content = proof.content,
-                  let i = updated.papers.firstIndex(where: { $0.reference == content.reference }) else { continue }
-            updated.papers[i] = content.replacing(updated.papers[i])
-            updated.terms.merge(content.terms) { current, _ in current }
-        }
-        self.init(copying: base, source: updated)
-        prepared = base.prepared
-        for proof in insert.proofs {
-            if let id = proof.article.id { prepared[id] = nil }
-        }
-        try assemble(insert: insert)
-    }
-
     private init(copying base: TypesetPages, source: EditionSource) {
         self.source = source
         cacheFolder = base.cacheFolder
@@ -157,7 +147,7 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
     }
 
     init(_ issue: Magazine, complete: Bool = false, spaced: Bool = false, cache: URL? = nil,
-         onMiss: (@Sendable () -> Void)? = nil) throws {
+         opening: Opening? = nil, onMiss: (@Sendable () -> Void)? = nil) throws {
         cacheFolder = cache
         guard let source = issue.source, source.date == issue.date else { throw CocoaError(.fileReadCorruptFile) }
         self.source = source
@@ -203,7 +193,9 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
             theme.typography.metrics.paragraphGap = theme.typography.metrics.lineHeight / 2
         }
         if complete {
-            try assemble(insert: nil, onMiss: onMiss)
+            self.opening = opening
+            defer { self.opening = nil }
+            try assemble(onMiss: onMiss)
             return
         }
         for (first, ids) in [(3, ["2612.16829"]), (19, ["2612.16206", "2612.16393", "2612.16518"])] {
@@ -353,11 +345,8 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
                 let sans = bylineFont
                 header = [title, english, Text(who, font: sans, color: .paperMuted, x: 0, y: y + 8)]
                 var edge: CGFloat = 628
-                var translation = book.insert?.proofs.first { $0.article.id == paper.id }?.translation
-                if featured, translation == nil, book.folder.lastPathComponent == "objects",
-                   case .ready(let file) = FeatureTranslation.saved(paper.reference, in: book.folder.deletingLastPathComponent()) {
-                    translation = .ready(file)
-                }
+                let translation: FeatureTranslation? = featured && book.folder.lastPathComponent == "objects"
+                    ? .saved(paper.reference, in: book.folder.deletingLastPathComponent()) : nil
                 for label in ["en", paper.reference, translation?.label, category].compactMap({ $0 }) {
                     let kern: CGFloat = label == category ? 0.96 : 0
                     let w = ceil((label as NSString).size(withAttributes: [.font: sans, .kern: kern]).width) + 1
@@ -365,7 +354,7 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
                     header.append(Text(label, font: sans, color: kern == 0 ? .paperInk : .paperMuted, x: edge, y: y + 8, kern: kern))
                     edge -= 14
                 }
-                if let translation, translation != .working {
+                if let translation {
                     let frame = header[5].rect.offsetBy(dx: page.isMultiple(of: 2) ? 64 : 36, dy: 0)
                     let action: Target.Action
                     if case .ready(let url) = translation { action = .paper(url) }
@@ -380,6 +369,7 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
             let space = 894 - y
             let lead = nextFigure < figures.count ? figures[nextFigure] : nil
             if previous != nil && space < minimumBody + (lead?.height ?? 0) {
+                finished(through: page)
                 page += 1
                 continue
             }
@@ -398,6 +388,7 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
                 body = flow.fill(columns(body.usedHeight / CGFloat(remaining)), from: cursor, following: columns(829))
             }
             if previous != nil && body.isEmpty {
+                finished(through: page)
                 page += 1
                 continue
             }
@@ -443,6 +434,7 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
                                                   flow: flow, body: body, y: bodyY))
             if body.isFinished { break }
             cursor = body.end
+            finished(through: page)
             page += 1
         }
         guard nextFigure == article.figures.count else { throw MagazineError("\(paper.reference) 有 \(article.figures.count - nextFigure) 张图未排入") }
@@ -546,10 +538,10 @@ final class TypesetPages: NativePublication, @unchecked Sendable {
 
 extension Magazine {
     func typeset(spaced: Bool = UserDefaults.standard.bool(forKey: "spacedParagraphs"), cache: URL? = nil,
-                 onMiss: (@Sendable () -> Void)? = nil) throws -> Magazine {
+                 opening: TypesetPages.Opening? = nil, onMiss: (@Sendable () -> Void)? = nil) throws -> Magazine {
         guard source != nil else { return self }
         let folder = cache ?? (publication as? TypesetPages)?.cacheFolder
-        return try TypesetPages(self, complete: true, spaced: spaced, cache: folder, onMiss: onMiss).published()
+        return try TypesetPages(self, complete: true, spaced: spaced, cache: folder, opening: opening, onMiss: onMiss).published()
     }
 }
 
@@ -560,8 +552,11 @@ extension TypesetPages {
         return result
     }
 
-    func publishing(_ insert: FeaturedInsert) throws -> Magazine {
-        try TypesetPages(copying: self, insert: insert).published()
+    func inkBands(on page: Int) throws -> PrintedSpread.Bands? {
+        guard let first = try layout(on: page).pages[page]?.first, first.header.count >= 3 else { return nil }
+        let last = try layout(on: page + 1).pages[page + 1]?.last
+        return .init(english: first.header[1].rect.minY, byline: first.rules.first ?? first.header[2].rect.minY,
+                     illustration: first.top, columns: first.y, continuationBottom: last?.bottom ?? 880)
     }
 
     private struct Sheet {
@@ -593,8 +588,39 @@ extension TypesetPages {
         book.links[page, default: []].append(.init(frame: frame.offsetBy(dx: x, dy: 0), target: target))
     }
 
-    private func assemble(insert: FeaturedInsert?, onMiss: (@Sendable () -> Void)? = nil) throws {
-        book.insert = insert
+    private func finished(through last: Int) {
+        guard let opening, last >= 3 else { return }
+        var partial = book
+        partial.pages = last
+        let focus: Int
+        if let mark = opening.mark {
+            guard let confirmed = mark.settledPage(in: partial) else { return }
+            focus = confirmed
+        } else {
+            focus = book.featuredCount > 0 ? 3 : 1
+        }
+        let first = partial.spread(focus)
+        guard first + 2 <= last else { return }
+        let includesContents = first == 1 || (first == 3 && hasCover)
+        if includesContents, book.featuredPages.count < book.featuredCount { return }
+        self.opening = nil
+        let copy = TypesetPages(copying: self, source: source)
+        copy.book.pages = last
+        for number in max(1, first - 1)...first + 2 {
+            copy.pages[number] = pages[number]
+            copy.matter[number] = matter[number]
+            copy.labels[number] = labels[number]
+            copy.targets[number] = targets[number]
+        }
+        if includesContents {
+            let notes = papers(in: "Interested")
+            copy.contents(hasCover ? 2 : 1, notes: notes, skim: papers(in: "Skim"),
+                          related: papers(in: "Related"), summary: false)
+        }
+        opening.show(copy.published(), first)
+    }
+
+    private func assemble(onMiss: (@Sendable () -> Void)? = nil) throws {
         let cache = PaginationCache(folder: cacheFolder, book: book, originals: archivedBodies())
         if let layout = cache?.load() {
             layout.restore(into: &book)
@@ -605,14 +631,7 @@ extension TypesetPages {
             return
         }
         onMiss?()
-        let picks = insert?.proofs.compactMap(\.article.id) ?? []
-        let selected = try picks.map { id in
-            guard let paper = source.papers.first(where: { $0.id == id && ($0.tier == "interested" || $0.tier == "featured") }) else {
-                throw MagazineError("无法找到精选笔记 \(id)")
-            }
-            return paper
-        }
-        let featured = selected + source.papers.filter { $0.tier == "featured" && !picks.contains($0.id) }
+        let featured = source.papers.filter { $0.tier == "featured" }
         book.readingAnchors = [:]
         book.sections = ["目录": 1]
         book.skimCount = source.papers.filter { $0.tier == "skim" }.count
@@ -623,11 +642,13 @@ extension TypesetPages {
         book.featuredCount = featured.count
         book.featuredPages = [:]
         let contentsPage = hasCover ? 2 : 1
+        book.readingAnchors[contentsPage] = [.init(key: "contents")]
         var page = contentsPage
         var groups = [PaginationCache.Group]()
         func append(_ part: PaginationCache.Part) throws {
             let first = page + 1
             page = try place(part, at: first)
+            finished(through: page)
             switch part {
             case .stories, .digest:
                 var start = first
@@ -707,7 +728,10 @@ extension TypesetPages {
                 if featured && pages[page] != nil { page += 1 }
                 let start = page
                 try story(paper(id), featured: featured, page: &page)
-                if featured { book.featuredPages[id] = start...page }
+                if featured {
+                    book.featuredPages[id] = start...page
+                    finished(through: page)
+                }
             }
         case .digest(let section, let ids):
             try digest(ids.map(paper), section: section, page: &page)
@@ -910,6 +934,7 @@ extension TypesetPages {
             matter[page]?.fragments.append(.init(mapping: mapping, flow: flow, fragment: fragment, palette: theme.palette, x: 0, y: 65))
             anchor(page, fragment, mapping)
             register(refs, page, fragment, y: 65)
+            finished(through: page)
             if fragment.isFinished { break }
             cursor = fragment.end
         } while true
@@ -926,8 +951,12 @@ extension TypesetPages {
             }
             var row = label()
             if row.rect.maxY + 8 > 894 {
-                if x > 0 { page += 1; startSheet(page, section: section, title: title); x = 0 }
-                else { x = 329.5 }
+                if x > 0 {
+                    finished(through: page)
+                    page += 1
+                    startSheet(page, section: section, title: title)
+                    x = 0
+                } else { x = 329.5 }
                 y = 94
                 row = label()
             }
@@ -959,6 +988,7 @@ extension TypesetPages {
             if x == 0 {
                 x = 329.5
             } else {
+                finished(through: page)
                 page += 1
                 startSheet(page, section: section)
                 x = 0
@@ -1059,8 +1089,10 @@ extension TypesetPages {
             sheet.text.append(Text(label, font: folioFont, color: label == "Featured" ? .paperAccent : .paperMuted,
                                    x: 0, y: y + 17))
             sheet.text.append(text)
-            sheet.text.append(Text(target.map(String.init) ?? "↗", font: folioFont, color: .paperMuted,
-                                   x: 590, y: y + 17, width: 38, alignment: .right))
+            if let number = target.map(String.init) ?? (label == "Dropped" ? "↗" : nil) {
+                sheet.text.append(Text(number, font: folioFont, color: .paperMuted,
+                                       x: 590, y: y + 17, width: 38, alignment: .right))
+            }
             if let target { link(page, CGRect(x: 0, y: y, width: 628, height: text.rect.height + 24), to: target) }
             y += text.rect.height + 24
         }
@@ -1077,8 +1109,8 @@ extension TypesetPages {
         }
         if let first = notes.first {
             row("Interested", (summary ? "" : first.title + " 等 ") + "\(notes.count) 篇", book.sections["Interested"])
-        } else if let guide = book.sections["Interested"] {
-            row("Interested", "导读", guide)
+        } else if book.featuredCount > 0, let guide = source.guides["interested"] ?? nil, !guide.isEmpty {
+            row("Interested", "导读", book.sections["Interested"])
         }
         if let first = skim.first {
             row("Skim", (summary ? "" : first.title + " 等 ") + "\(skim.count) 篇", book.sections["Skim"])

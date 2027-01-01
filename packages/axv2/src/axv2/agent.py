@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from pydantic.dataclasses import dataclass
 
 from .config import cache_dir
+from .feature_progress import stopping
 from .recovery import track_child
 from .usage import account, record_usage
 
@@ -90,7 +91,7 @@ def run_with_fallback[T](primary: str | Model, fallbacks: tuple[Model, ...], exe
     logger = get_run_logger()
     cancelled = CANCEL.get(Event())
     for i, model in enumerate(models):
-        if cancelled.is_set():
+        if cancelled.is_set() or stopping():
             raise InterruptedError("Flow interrupted")
         logger.info("Agent %d/%d · %s / %s", i + 1, len(models), model.runtime, model.name)
         with TemporaryDirectory() as tmp:
@@ -230,11 +231,11 @@ def run_agent(
         prompt,
     ]
     cancelled = CANCEL.get(Event())
-    if cancelled.is_set():
+    if cancelled.is_set() or stopping():
         raise InterruptedError("Flow interrupted")
     with TemporaryFile() as output, TemporaryFile() as errors, ExitStack() as stack:
         with concurrency(LAUNCH, strict=True, lease_duration=60):
-            if cancelled.is_set():
+            if cancelled.is_set() or stopping():
                 raise InterruptedError("Flow interrupted")
             if Variable.get(stopped):
                 raise AgentError(limit_message)
@@ -253,7 +254,7 @@ def run_agent(
             stack.callback(terminate, child)
         try:
             while child.poll() is None:
-                if cancelled.is_set():
+                if cancelled.is_set() or stopping():
                     raise InterruptedError("Flow interrupted")
                 if on_tick:
                     on_tick()

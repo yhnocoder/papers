@@ -222,16 +222,20 @@ def translate_paper(paper: str):
         signal.signal(signal.SIGTERM, previous)
 
 
-@commands.command("feature", help="Write a Featured note for one paper and print its local manifest path.")
+@commands.command("feature", help="Write and translate a Featured paper, then print its saved draft folder.")
 def feature_paper(paper: str, force: bool = False):
     from ..featured import feature
 
     print(feature(paper, force=force))
 
 
-@commands.command("feature-glossary", help="Index one selection of saved Featured notes, reviewing new terms together.")
+@commands.command("feature-glossary", help="Review terms for saved Featured drafts without publishing.")
 def feature_glossary_command(papers: list[str]):
-    from ..featured import feature_glossary
+    from ..config import library_dir
+    from ..featured import feature_glossary, folder, load_featured
+    from ..glossary import snapshot
 
-    result = feature_glossary(resolve_many(papers))
+    root = library_dir()
+    reading = [load_featured(p, (folder(p, root) / "current").read_text().strip(), root) for p in resolve_many(papers)]
+    result = feature_glossary(reading, snapshot())
     print(result.model_dump_json(indent=2))

@@ -20,6 +20,8 @@ final class FeatureTray: NSView {
     private let rows = TrayRows()
     private let tabs = NSView()
     private var group: FeatureDraft.Group
+    private var details = [String: NSTextField]()
+    private var clock: Task<Void, Never>?
     private let margin: CGFloat = 16
     private let header: CGFloat = 46
     private let height: CGFloat = 70
@@ -46,6 +48,24 @@ final class FeatureTray: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func reveal(_ id: String) {
+        guard let row = details[id]?.superview else { return }
+        row.scrollToVisible(row.bounds)
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        clock?.cancel()
+        guard superview != nil else { return }
+        clock = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self else { return }
+                for (id, label) in details { label.stringValue = draft.detail(id) }
+            }
+        }
+    }
 
     func enter() {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
@@ -88,7 +108,7 @@ final class FeatureTray: NSView {
         tabs.frame = CGRect(x: 0, y: 7, width: bounds.width - margin + 6, height: 34)
         var x = tabs.bounds.width
         for item in draft.groups.reversed() {
-            let label = "\(item.rawValue)  \(draft.ids(item).count)"
+            let label = item == .active ? draft.status : "\(item.rawValue)  \(draft.ids(item).count)"
             let tab = FeatureButton(label) { [weak tools] in tools?.select(item) }
             tab.attributedTitle = NSAttributedString(string: label, attributes: [
                 .font: NSFont.systemFont(ofSize: 12, weight: item == group ? .semibold : .regular),
@@ -101,6 +121,7 @@ final class FeatureTray: NSView {
             tabs.addSubview(tab)
         }
         let offset = list.contentView.bounds.origin
+        details.removeAll()
         for row in rows.subviews { row.removeFromSuperview() }
         rows.rowHeight = height
         let width = bounds.width - 2 * margin
@@ -119,19 +140,27 @@ final class FeatureTray: NSView {
             let title = NSTextField(wrappingLabelWithString: article.title)
             title.font = NSFont(name: "Songti SC Bold", size: 14)
             title.textColor = .paperInk
-            title.maximumNumberOfLines = 3
+            title.maximumNumberOfLines = group == .active ? 2 : 3
             title.cell?.truncatesLastVisibleLine = true
             title.preferredMaxLayoutWidth = width - 72
-            let h = min(60, ceil(title.intrinsicContentSize.height))
-            title.frame = CGRect(x: 32, y: (height - h) / 2, width: width - 72, height: h)
+            let h = min(group == .active ? 39 : 60, ceil(title.intrinsicContentSize.height))
+            title.frame = CGRect(x: 32, y: (height - h + (group == .active ? 18 : 0)) / 2, width: width - 72, height: h)
             row.addSubview(title)
+            if group == .active {
+                let detail = NSTextField(labelWithString: draft.detail(id))
+                detail.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+                detail.textColor = .paperMuted
+                detail.frame = CGRect(x: 32, y: title.frame.minY - 18, width: width - 72, height: 16)
+                row.addSubview(detail)
+                details[id] = detail
+            }
             let open = FeatureButton("前往 \(article.title)") { [weak tools] in tools?.jump(id) }
             open.frame = CGRect(x: 0, y: 0, width: width - 42, height: height)
             open.toolTip = article.title
             row.addSubview(open)
-            if group == .candidates || (group == .completed && !draft.generating) {
+            if draft.canUndo(id) || (group == .completed && draft.editable && !draft.generating) {
                 let remove = FeatureButton("移出选稿 · \(article.title)") { [weak draft, group] in
-                    if group == .candidates { draft?.toggle(id) } else { draft?.removeCompleted(id) }
+                    if group == .completed { draft?.removeCompleted(id) } else { draft?.toggle(id) }
                 }
                 remove.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "移出选稿")
                 remove.contentTintColor = .paperMuted

@@ -1,4 +1,5 @@
 import AppKit
+import Synchronization
 import UniformTypeIdentifiers
 
 @MainActor
@@ -123,9 +124,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             Overview.prepareInk()
             let studio = Studio()
             let preview = OpeningBook(frame: .zero)
-            let cover = initial.source.map { progress.opensAtCover($0) } == true && archive[initial.date].completed.isEmpty
+            let canPreview = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            let cover = canPreview && initial.source.map { progress.opensAtCover($0) } == true
+            let opening = canPreview ? TypesetPages.Opening(mark: progress.mark(for: initial.date)) { book, page in
+                Task { @MainActor in preview.read(book, at: page, studio: studio) }
+            } : nil
             let pagination = Task.detached(priority: .userInitiated) {
-                try initial.typeset(cache: cache) {
+                try initial.typeset(cache: cache, opening: opening) {
                     Task { @MainActor in preview.prepare(studio, date: initial.date, cover: cover) }
                 }
             }
@@ -145,7 +150,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             window.backgroundColor = NSColor(srgbRed: 0.22, green: 0.18, blue: 0.10, alpha: 1)
             window.contentView = preview
             let issue = try await pagination.value
-            preview.finishPreview()
+            if !preview.visible { preview.finishPreview() }
             let notebook = Notebook(db: db)
             self.notebook = notebook
             let reader = Reader(issue, editions: [issue], progress: progress, notebook: notebook, archive: archive,
@@ -235,11 +240,20 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        notebook?.flush() == false ? .terminateCancel : .terminateNow
+        guard notebook?.flush() != false else { return .terminateCancel }
+        guard let reader = window?.contentView as? Reader else { return .terminateNow }
+        guard let jobs = reader.confirmFeatureExit() else { return .terminateCancel }
+        guard !jobs.isEmpty else { return .terminateNow }
+        Task {
+            for job in jobs { await job.value }
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         transfer?.cancel()
+        (window?.contentView as? Reader)?.stopFeatures()
         progress?.flush()
         archive?.flush()
     }
@@ -353,7 +367,11 @@ func checkPagination(_ baseline: Magazine, folder: URL) throws -> Magazine {
             precondition(original.elementsEqual(restored) { $0.frame == $1.frame && $0.action == $1.action })
         }
     }
-    let spread = issue.spread(issue.pages / 2)
+    let middle = issue.spread(issue.pages / 2)
+    let sample = stride(from: 3, to: issue.pages - 2, by: 2).filter { first in
+        (first - 1...first + 2).allSatisfy { issue.readingAnchors[$0]?.first?.key.hasPrefix("paper.") == true }
+    }.min { abs($0 - middle) < abs($1 - middle) }
+    let spread = sample ?? middle
     let frame = Frame(size: CGSize(width: 1512, height: 982), scale: 2, page: spread, presentation: .window(buttonBottom: 28))
     let press = try Press(pages: PrintedPages(issue), count: issue.pages)
     let regular = try press.spread(frame)
@@ -371,7 +389,26 @@ func checkPagination(_ baseline: Magazine, folder: URL) throws -> Magazine {
     var data = try Data(contentsOf: file)
     data[data.count - 1] ^= 1
     try data.write(to: file)
-    let recovered = try baseline.typeset(cache: folder)
+    let preview = Mutex<(Magazine, Int)?>(nil)
+    let opening = TypesetPages.Opening(mark: ReadingMark(issue, page: spread)) { partial, first in
+        preview.withLock { value in
+            precondition(value == nil)
+            value = (partial, first)
+        }
+    }
+    let recovered = try baseline.typeset(cache: folder, opening: opening)
+    if let sample {
+        guard let (partial, first) = preview.withLock({ $0 }), first == sample,
+              partial.pages >= first + 2, partial.pages < recovered.pages else {
+            throw MagazineError("未能提前恢复第 \(sample) 页及背页")
+        }
+        press.changeIssue(partial)
+        let early = try press.overprint(frame, on: PrintedSpread(backdrop: regular.backdrop, image: paper))
+        guard let pixels = early.image.dataProvider?.data, CFEqual(pixels, expected) else {
+            throw MagazineError("第 \(sample) 页提前绘制的跨页或透印不一致")
+        }
+        print("Verified early spread and reverse pages", first - 1, "through", first + 2)
+    }
     precondition((recovered.publication as? TypesetPages)?.restoredPagination == false)
     precondition(recovered.readingAnchors == issue.readingAnchors)
     print("Verified page cache", issue.date, issue.pages, "pages", data.count, "bytes")
@@ -410,50 +447,15 @@ func checkTypesetting(_ directory: URL, issues: [Magazine]) throws {
             return issue.paperPages?[id] == article.page && range.contains(article.page)
         })
         print(issue.date, issue.pages, issue.sections, issue.articles.count, "articles", issue.links.values.joined().count, "links", Date().timeIntervalSince(start))
-        let candidates = source.papers.filter { $0.tier == "interested" && !$0.figures.isEmpty }
-        if let candidate = candidates.max(by: { $0.figures.count < $1.figures.count }) {
-            let id = candidate.id
-            let began = Date()
-            var record = FeatureRecord()
-            record.candidates = [id]
-            record.confirm()
-            record.complete(id)
-            let draft = FeatureDraft(issue, record: record)
-            guard let preview = draft.edition() else { throw CocoaError(.fileReadCorruptFile) }
-            precondition(preview.articles.filter { $0.id == id }.count == 1 && preview.articles.first?.id == id)
-            draft.markRead()
-            guard let printed = draft.edition() else { throw CocoaError(.fileReadCorruptFile) }
-            precondition((printed.publication as? TypesetPages)?.restoredPagination == true)
-            try checkSelection(printed, sample: true)
-            try checkReadingTools(printed, source: source)
-            precondition(printed.articles.filter { $0.id == id }.count == 1)
-            precondition(printed.paperPages?[id] == 3 && printed.articles.first?.id == id)
-            guard let pages = printed.featuredPages[id] else { throw CocoaError(.fileReadCorruptFile) }
-            let shown = pages.flatMap { printed.plates[$0] ?? [] }.map(\.file)
-            precondition(Set(candidate.figures.keys) == Set(shown))
-            func sourceLinks(_ issue: Magazine) -> Set<URL> {
-                guard let publication = issue.publication as? TypesetPages else { return [] }
-                return Set((1...issue.pages).flatMap(publication.targets(on:)).compactMap { target in
-                    guard case .paper(let url) = target.action, url.path.contains(candidate.reference) else { return nil }
-                    return url
-                })
+        if issue.featuredCount > 0 {
+            let bound = issue
+            for paper in source.papers where paper.tier == "featured" {
+                guard let pages = issue.featuredPages[paper.id] else { throw CocoaError(.fileReadCorruptFile) }
+                let shown = pages.flatMap { issue.plates[$0] ?? [] }.map(\.file)
+                precondition(Set(paper.figures.keys) == Set(shown))
+                precondition(issue.articles.filter { $0.id == paper.id }.count == 1)
+                print("Verified published Featured content", paper.id, shown.count, "figures")
             }
-            let links = sourceLinks(issue)
-            precondition(links == sourceLinks(printed))
-            print("Verified Featured content", id, shown.count, "figures", links.count, "source links")
-            precondition(printed.links.values.joined().allSatisfy { (1...printed.pages).contains($0.target) })
-            for page in range { precondition((1...printed.pages).contains(printed.remap(page, from: issue))) }
-            for page in 1...printed.pages {
-                precondition(range.contains(issue.remap(page, from: printed)))
-                let ctx = CGContext.canvas(SpreadGeometry.page.size, scale: 0.25)
-                try PrintedPages(printed).draw(page, in: ctx)
-            }
-            precondition(FeatureDraft(issue, record: draft.record).edition()?.articles.map(\.id) == printed.articles.map(\.id))
-            print("Verified Featured promotion and restoration", id, Date().timeIntervalSince(began))
-        }
-        if let json = try LibraryDatabase(directory).rows("SELECT record FROM feature_selections WHERE day=?", [issue.date]).first?["record"],
-           let record = try? JSONDecoder().decode(FeatureRecord.self, from: Data(json.utf8)),
-           let bound = FeatureDraft(issue, record: record).edition() {
             if bound.interestedCount == 0, let guide = source.guides["interested"] ?? nil, !guide.isEmpty {
                 guard let page = bound.sections["Interested"] else { throw MagazineError("精选后缺少 Interested 导读") }
                 let next = bound.sections.values.filter { $0 > page }.min() ?? bound.pages

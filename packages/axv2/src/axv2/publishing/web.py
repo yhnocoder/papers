@@ -8,7 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .storage import Storage, target
+from .storage import Storage, ensure_schema, target
 
 
 def build(content: bytes, root: Path) -> None:
@@ -41,10 +41,11 @@ def upload_assets(storage: Storage, folder: Path) -> None:
 def publish_web(day: str | date, *, local: Path | str | None = None, force: bool = False) -> bool:
     day = date.fromisoformat(day).isoformat() if isinstance(day, str) else day.isoformat()
     storage = target(local)
-    rows = storage.batch([("SELECT revision,web_source FROM magazines WHERE day=?", [day])])[0]
+    ensure_schema(storage)
+    rows = storage.batch([("SELECT magazine_revision,web_source FROM publications WHERE day=?", [day])])[0]
     if not rows:
         raise ValueError(f"No published magazine for {day}")
-    source = rows[0]["revision"]
+    source = rows[0]["magazine_revision"]
     if not force and rows[0]["web_source"] == source:
         return False
     content = storage.get(f"magazines/{source}/magazine.json")
@@ -62,8 +63,8 @@ def publish_web(day: str | date, *, local: Path | str | None = None, force: bool
     updated = storage.batch(
         [
             (
-                """UPDATE magazines SET web_source=?,web_revision=?,web_counts=?
-           WHERE day=? AND revision=? RETURNING day""",
+                """UPDATE publications SET web_source=?,web_revision=?,web_counts=?
+           WHERE day=? AND magazine_revision=? RETURNING day""",
                 [source, revision, counts, day, source],
             )
         ]

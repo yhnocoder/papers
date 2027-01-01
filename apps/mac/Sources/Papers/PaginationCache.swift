@@ -67,7 +67,6 @@ struct PaginationCache {
     private struct Inputs: Encodable {
         let source: EditionSource
         let originals: [String: String]
-        let picks: [String]
         let spaced: Bool
         let environment: [String]
     }
@@ -86,14 +85,13 @@ struct PaginationCache {
 
     init?(folder: URL?, book: Magazine, originals: [String: String]) {
         guard let folder, let source = book.source else { return nil }
-        let picks = book.insert?.proofs.compactMap(\.article.id) ?? []
-        let inputs = Inputs(source: source, originals: originals, picks: picks,
+        let inputs = Inputs(source: source, originals: originals,
                             spaced: book.spacedParagraphs, environment: Self.environment)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(inputs) else { return nil }
         key = Data(SHA256.hash(data: data))
-        let name = book.date + (picks.isEmpty ? "" : "-featured") + (book.spacedParagraphs ? "-spaced" : "")
+        let name = book.date + (book.spacedParagraphs ? "-spaced" : "")
         file = folder.appending(path: name + ".layout")
     }
 

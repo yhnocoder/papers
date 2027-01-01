@@ -87,15 +87,14 @@ def briefing_flow(
     if not sections:
         return Briefing()
 
-    def write(kind: str) -> BriefingSection | None:
-        if kind in sections:
-            return draft.with_options(tags=[model_tag(model)], refresh_cache=force)(
-                kind, sections[kind], skill, model, timeout, experiment, fallback
-            )
-        return None
-
     with agent_sessions(model):
-        return Briefing(interested=write("interested"), skim=write("skim"))
+        writer = draft.with_options(tags=[model_tag(model)], refresh_cache=force)
+        pending = {
+            kind: writer.submit(kind, sections[kind], skill, model, timeout, experiment, fallback)
+            for kind in ("interested", "skim")
+            if kind in sections
+        }
+        return Briefing(**{kind: future.result() for kind, future in pending.items()})
 
 
 def write_briefing(

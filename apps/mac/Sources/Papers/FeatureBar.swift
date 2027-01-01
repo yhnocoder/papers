@@ -59,15 +59,14 @@ final class FeatureDock: NSView {
          toggle: @escaping () -> Void, read: @escaping () -> Void) {
         self.expanded = expanded
         record = draft.record
-        active = draft.generating && !expanded
-        ready = draft.ready && !expanded && !record.unread.isEmpty && !active && draft.remaining == 0
+        active = draft.generating && !draft.paused && !expanded
+        ready = draft.ready && !expanded && !record.unread.isEmpty && !draft.generating && !draft.translating && draft.remaining == 0
         if expanded { status = "收起" }
-        else if active {
-            status = draft.remaining == 0 ? "生成深读 \(draft.counter)" : "生成 \(draft.counter)  +\(draft.remaining)"
-        } else if ready { status = "阅读 Featured" }
-        else if draft.remaining > 0 && draft.ready { status = "待生成 \(draft.remaining) 篇" }
-        else if draft.ready { status = "已完成 \(draft.record.completed.count) 篇" }
-        else { status = "已选 \(draft.selected.count) 篇" }
+        else if draft.generating { status = draft.status }
+        else if draft.translating { status = "补译中" }
+        else if ready { status = "阅读 Featured" }
+        else if draft.remaining > 0 { status = "待重试 \(draft.remaining) 篇" }
+        else { status = "已发布 \(draft.record.completed.count) 篇" }
         let textWidth = ceil((status as NSString).size(withAttributes: [.font: Self.font]).width)
         let width = 28 + textWidth + (ready ? 12 : 1) + Self.arrowWidth
         super.init(frame: CGRect(x: 0, y: 0, width: width, height: 26))
@@ -130,6 +129,7 @@ final class FeatureBar: NSView {
     private let list: FeatureButton
     var listLayer: CALayer? { list.layer }
     private let action: FeatureButton
+    private let countdown: FeatureDraft.Countdown?
     private var selectedTab: FeatureButton?
     private var tabs = [FeatureButton]()
     private var entries = [FeatureButton]()
@@ -151,14 +151,19 @@ final class FeatureBar: NSView {
         self.group = group
         self.tools = tools
         list = FeatureButton("选稿清单") { [weak tools] in tools?.toggleDetails() }
+        let undo = group == .active ? draft.countdown : nil
+        countdown = undo
         let label: String
         switch group {
-        case .candidates:
-            label = draft.generating || draft.ready ? "追加生成 \(draft.remaining) 篇" : "生成深读 \(draft.remaining) 篇"
-        case .active: label = "停止生成"
+        case .candidates: label = "重试 \(draft.remaining) 篇"
+        case .active:
+            if let undo { label = Self.undoLabel(undo.remaining) }
+            else if draft.paused { label = "发布 Featured" }
+            else if draft.record.active.isEmpty { label = "查看进度" }
+            else { label = "停止生成" }
         case .completed: label = "阅读 Featured"
         }
-        action = FeatureButton(label) { [weak tools] in tools?.perform(group) }
+        action = FeatureButton(label) { [weak tools] in tools?.perform(group, undo: undo) }
         super.init(frame: .zero)
         setAccessibilityRole(.group)
         setAccessibilityLabel("选稿条")
@@ -167,11 +172,13 @@ final class FeatureBar: NSView {
         list.contentTintColor = .footerInk
         list.toolTip = "选稿清单"
         addSubview(list)
-        action.attributedTitle = Self.title(group == .active ? "▪  " + label : label, weight: .medium)
+        action.attributedTitle = Self.title(label, weight: .medium)
         addSubview(action)
         for item in draft.groups {
-            let title = "\(item.rawValue)  \(draft.ids(item).count)"
-            let tab = FeatureButton(title) { [weak tools] in tools?.select(item) }
+            let title = item == .active ? draft.status : "\(item.rawValue)  \(draft.ids(item).count)"
+            let tab = FeatureButton(title) { [weak tools] in
+                if item == .active && item == group { tools?.toggleDetails() } else { tools?.select(item) }
+            }
             tab.attributedTitle = Self.title(title, weight: item == group ? .semibold : .regular,
                                             alpha: item == group ? 1 : 0.75)
             tab.setAccessibilityValue(item == group ? 1 : 0)
@@ -182,6 +189,46 @@ final class FeatureBar: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    private static func undoLabel(_ seconds: Double) -> String {
+        "撤销 \(max(1, Int(ceil(seconds))))s"
+    }
+
+    private func showCountdown(_ timer: FeatureDraft.Countdown) {
+        let remaining = timer.remaining
+        guard remaining > 0 else { return }
+        action.toolTip = "撤销刚选的这篇，不影响其他论文"
+        action.wantsLayer = true
+        let track = CALayer()
+        track.frame = CGRect(x: 9, y: action.bounds.height - 3, width: action.bounds.width - 18, height: 2)
+        track.backgroundColor = NSColor.footerInk.withAlphaComponent(0.2).cgColor
+        track.cornerRadius = 1
+        track.masksToBounds = true
+        action.layer?.addSublayer(track)
+        let fill = CALayer()
+        fill.anchorPoint = .zero
+        fill.backgroundColor = NSColor.footerInk.cgColor
+        fill.bounds.size.height = track.bounds.height
+        track.addSublayer(fill)
+        let drain = CABasicAnimation(keyPath: "bounds.size.width")
+        drain.fromValue = track.bounds.width * (remaining / (timer.duration / .seconds(1)))
+        drain.toValue = 0
+        drain.duration = remaining
+        drain.timingFunction = CAMediaTimingFunction(name: .linear)
+        fill.add(drain, forKey: "countdown")
+        Task { [weak action] in
+            while action != nil {
+                let next = Int(ceil(timer.remaining)) - 1
+                guard next > 0 else { return }
+                do { try await Task.sleep(until: timer.deadline - .seconds(next), clock: .continuous) }
+                catch { return }
+                let label = Self.undoLabel(timer.remaining)
+                action?.attributedTitle = Self.title(label, weight: .medium)
+                action?.setAccessibilityLabel(label)
+                action?.needsDisplay = true
+            }
+        }
+    }
 
     private static func title(_ name: String, weight: NSFont.Weight = .regular, alpha: CGFloat = 1,
                               size: CGFloat = 12.5) -> NSAttributedString {
@@ -217,7 +264,7 @@ final class FeatureBar: NSView {
         list.frame = CGRect(x: bounds.width - 32, y: 3, width: 32, height: 28)
         let room = list.frame.minX - 8
         let tabWidths = tabs.map { ceil($0.attributedTitle.size().width) + 14 }
-        let actionWidth = ceil(action.attributedTitle.size().width) + 20
+        let actionWidth = ceil(countdown == nil ? action.attributedTitle.size().width : Self.title("停止生成", weight: .medium).size().width) + 20
         let fixed = tabWidths.reduce(0, +) + 26 + actionWidth
         let width = fitEntries(in: room - fixed)
         let left = max(0, min(room - fixed - width, (superview?.bounds.midX ?? frame.midX) - frame.minX - (fixed + width)/2))
@@ -235,7 +282,9 @@ final class FeatureBar: NSView {
             entry.frame.origin.x += x
             addSubview(entry)
         }
+        let firstLayout = action.frame.isEmpty
         action.frame = CGRect(x: x + width + 10, y: 4, width: actionWidth, height: 26)
+        if let countdown, firstLayout { showCountdown(countdown) }
         needsDisplay = true
     }
 
@@ -265,9 +314,12 @@ final class FeatureBar: NSView {
                 short = Self.title(String(name) + "…", weight: .medium)
             }
             number.append(short)
-            let button = FeatureButton("前往 \(article.title)") { [weak tools] in tools?.jump(id) }
+            let active = group == .active
+            let button = FeatureButton((active ? "查看进度 " : "前往 ") + article.title) { [weak tools] in
+                if active { tools?.showProgress(id) } else { tools?.jump(id) }
+            }
             button.attributedTitle = number
-            button.toolTip = article.title
+            button.toolTip = active ? "查看生成进度 · " + article.title : article.title
             button.frame = CGRect(x: x, y: 2, width: ceil(number.size().width) + 16, height: 30)
             entries.append(button)
             x = button.frame.maxX

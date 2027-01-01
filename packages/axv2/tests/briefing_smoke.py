@@ -4,6 +4,7 @@ import shutil
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Barrier
 from unittest.mock import patch
 
 
@@ -15,6 +16,8 @@ def smoke(saved: Path):
     notes = [Note.model_validate(row) for row in data["notes"]]
     original = Skill.load(saved / "interested" / "skill")
 
+    both_started = Barrier(2, timeout=15)
+
     def replay(folder, skill, model, timeout, *, expect):
         assert expect == ["briefing.md"]
         kind = (folder / "notes.md").read_text().splitlines()[0].removeprefix("# ").lower()
@@ -23,6 +26,7 @@ def smoke(saved: Path):
         for path in folder.rglob("*"):
             if path.is_file():
                 assert path.read_bytes() == (session / path.relative_to(folder)).read_bytes()
+        both_started.wait()
         shutil.copyfile(session / "briefing.md", folder / "briefing.md")
 
     with patch("axv2.briefing.run_agent", replay):

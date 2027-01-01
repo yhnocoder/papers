@@ -29,259 +29,284 @@ struct FeatureBarState {
 @MainActor
 final class FeatureDraft {
     enum Group: String, CaseIterable {
-        case candidates = "待生成"
-        case active = "生成中"
-        case completed = "已完成"
+        case candidates = "待重试"
+        case active = "处理中"
+        case completed = "已发布"
     }
+
+    typealias Command = @MainActor ([String], FeatureProgress) async throws -> String
 
     var original: Magazine
-    private let articles: [String: Magazine.Article]
-    private let plates: [Magazine.Plate]
     private(set) var record: FeatureRecord
-    private var layouts = [String: FeatureProof]()
-    private var tasks = [String: Task<String?, Never>]()
-    private var reviews = [UUID: Task<Void, Never>]()
-    private var translations = [String: Task<Void, Never>]()
-    private let job: FeatureJob?
-    var onError: ((Error) -> Void)?
-    var onProofChange: (() -> Void)?
-    private var printing: Task<Void, Never>?
-    var onChange: (() -> Void)?
-    var onPrint: ((Magazine.Article, Int, CGImage?) -> Void)?
+    private let run: Command
+    private let grace: Duration
+    private var tasks = [String: Task<Void, Never>]()
+    struct Countdown {
+        let id: String
+        let deadline: ContinuousClock.Instant
+        let duration: Duration
 
-    init(_ issue: Magazine, record: FeatureRecord = FeatureRecord(), root: URL? = nil) {
-        job = root.map(FeatureJob.init)
-        original = issue.original
-        plates = original.plates.values.flatMap { $0 }
-        var notes = [String: Magazine.Article]()
-        for article in original.articles where article.note != nil {
-            if let id = article.id { notes[id] = article }
-        }
-        articles = notes
-        self.record = record
-        self.record.retain(Set(notes.keys))
-        for proof in issue.insert?.proofs ?? [] {
-            if let id = proof.article.id { layouts[id] = proof }
-        }
-        for id in self.record.completed where layouts[id] == nil {
-            guard let article = articles[id], let note = article.note else { continue }
-            var proof = FeatureProof(article: article, note: note, source: picture(for: article))
-            if let root {
-                guard let version = note.version, record.versions[id] == version,
-                      let content = try? FeatureContent.read("\(id)v\(version)", in: root, revision: record.revisions[id]) else {
-                    self.record.retry(id)
-                    continue
-                }
-                self.record.pin(id, revision: content.revision)
-                proof.content = content
-                proof.translation = .saved(content.reference, in: root)
-            }
-            layouts[id] = proof
-        }
+        var remaining: Double { max(0, ContinuousClock.now.duration(to: deadline) / .seconds(1)) }
     }
 
+    private var delayed = [String: Countdown]()
+    var countdown: Countdown? { record.batch.last(where: { delayed[$0] != nil }).flatMap { delayed[$0] } }
+    private var publisher: Task<Void, Never>?
+    private var printing: Task<Void, Never>?
+    private var translations = [String: Task<Void, Never>]()
+    private var progress = [String: FeatureProgress]()
+    private var release: FeatureProgress?
+    var onProgress: (() -> Void)?
+    var runningCount: Int { tasks.count + translations.count }
+    var busy: Bool { runningCount > 0 || publishing }
+
+    func detail(_ id: String) -> String {
+        if delayed[id] != nil { return "即将生成，可撤销" }
+        if let job = progress[id] { return job.detail }
+        if paused { return "待重新发布" }
+        if let release, publishingIDs.contains(id) { return release.publication }
+        return "已就绪，等待同批稿件"
+    }
+
+    private var publishingIDs = Set<String>()
+    var onChange: (() -> Void)?
+    var onReload: (() -> Void)?
+    var onError: ((Error) -> Void)?
+    var onPrint: ((Magazine.Article, Int, CGImage?) -> Void)?
+
+    init(_ issue: Magazine, record: FeatureRecord, grace: Duration = .seconds(5), run: @escaping Command) {
+        original = issue
+        self.record = record
+        self.record.reconcile(issue)
+        self.grace = grace
+        self.run = run
+    }
+
+    var editable: Bool { record.baseRevision != nil }
     var generating: Bool { record.generating }
+    var publishing: Bool { publisher != nil }
+    var translating: Bool { !translations.isEmpty }
     var ready: Bool { !record.completed.isEmpty }
-    var proofs: [FeatureProof] { record.completed.compactMap { layouts[$0] } }
     var remaining: Int { record.candidates.count }
     var selected: Set<String> { Set(record.selected) }
-    var counter: String {
-        let count = record.batch.count
-        return count == 0 ? "" : "\(count - record.active.count)/\(count)"
+    var counter: String { "\(record.batch.count - record.active.count)/\(record.batch.count)" }
+    var paused: Bool { record.needsRetry && record.active.isEmpty }
+    var status: String {
+        if paused { return "待发布" }
+        if record.active.isEmpty { return release?.publication ?? "发布中" }
+        if record.active.allSatisfy({ delayed[$0] != nil }) { return "即将生成" }
+        if record.active.count == 1, let id = record.active.first, let job = progress[id] {
+            let stage = job.stage
+            return "\(stage) \(counter)"
+        }
+        return "生成深读 \(counter)"
     }
 
     func ids(_ group: Group) -> [String] {
         switch group {
         case .candidates: record.candidates
-        case .active: record.active
-        case .completed: record.completed
+        case .active: record.batch + record.removals
+        case .completed: record.completed.filter { !record.removals.contains($0) }
         }
     }
 
     var groups: [Group] { Group.allCases.filter { !ids($0).isEmpty } }
     func group(of id: String) -> Group? { Group.allCases.first { ids($0).contains(id) } }
-    func articles(in group: Group) -> [Magazine.Article] { ids(group).compactMap { articles[$0] } }
+    func articles(in group: Group) -> [Magazine.Article] {
+        ids(group).compactMap { id in original.articles.first { $0.id == id } }
+    }
+
+    func canUndo(_ id: String) -> Bool {
+        delayed[id] != nil || record.candidates.contains(id) || (paused && ids(.active).contains(id))
+    }
 
     func toggle(_ id: String) {
-        guard articles[id] != nil else { return }
-        if let index = record.candidates.firstIndex(of: id) {
-            record.candidates.remove(at: index)
+        guard editable else { return }
+        if canUndo(id) {
+            tasks.removeValue(forKey: id)?.cancel()
+            delayed[id] = nil
+            record.forget(id)
         } else if !selected.contains(id) {
-            record.candidates.append(id)
-        } else { return }
-        onChange?()
+            enqueue(id, delay: grace)
+        }
+        changed()
     }
 
     func removeCompleted(_ id: String) {
-        guard !generating, record.completed.contains(id) else { return }
-        record.retain(selected.subtracting([id]))
-        translations.removeValue(forKey: id)?.cancel()
-        layouts[id] = nil
-        onChange?()
+        guard editable, !generating, let paper = original.source?.papers.first(where: { $0.id == id }) else { return }
+        record.restore(id, version: paper.version)
+        changed()
     }
 
     func generate() {
-        guard remaining > 0 else { return }
-        let added = record.candidates
-        record.confirm()
-        onChange?()
-        resume()
-        if onPrint != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            printSlips(for: added)
-        }
+        guard editable else { return }
+        for id in record.candidates { enqueue(id, delay: .zero) }
+        changed()
     }
 
-    private func picture(for article: Magazine.Article) -> Magazine.Plate? {
-        plates.first { $0.file == article.figure }
+    func retryPublication() {
+        guard paused else { return }
+        record.needsRetry = false
+        changed()
     }
 
     func resume() {
-        guard let job else { return }
-        let selection = record.active.filter { tasks[$0] == nil }
-        for id in selection {
-            guard let article = articles[id], let note = article.note, let version = note.version else {
-                record.retry(id)
-                onError?(MagazineError("找不到 \(id) 的论文版本"))
-                onChange?()
-                continue
-            }
-            let reference = "\(id)v\(version)"
-            let picture = picture(for: article)
-            translate(id)
-            tasks[id] = Task { [weak self] in
-                defer {
-                    if !Task.isCancelled {
-                        self?.tasks[id] = nil
-                        self?.onChange?()
-                    }
-                }
-                do {
-                    try await job.run("feature", references: [reference])
-                    let content = try FeatureContent.read(reference, in: job.root)
-                    var proof = await Self.prepare(article, note: note, picture: picture)
-                    guard let self, !Task.isCancelled else { return nil }
-                    proof.content = content
-                    proof.translation = translations[id] == nil ? .saved(reference, in: job.root) : .working
-                    layouts[id] = proof
-                    record.complete(id, version: version, revision: content.revision)
-                    return id
-                } catch {
-                    guard let self, !Task.isCancelled else { return nil }
-                    record.retry(id)
-                    onError?(error)
-                    return nil
-                }
+        guard editable else { return }
+        for id in record.active where tasks[id] == nil { start(id, delay: .zero) }
+        publishIfIdle()
+    }
+
+    private func enqueue(_ id: String, delay: Duration) {
+        guard let version = original.articles.first(where: { $0.id == id })?.note?.version else {
+            onError?(MagazineError("找不到 \(id) 的论文版本"))
+            return
+        }
+        record.enqueue(id, version: version)
+        start(id, delay: delay)
+    }
+
+    private func start(_ id: String, delay: Duration) {
+        let deadline = ContinuousClock.now + delay
+        if delay > .zero { delayed[id] = Countdown(id: id, deadline: deadline, duration: delay) }
+        tasks[id] = Task { [weak self, run, record] in
+            do {
+                if delay > .zero { try await Task.sleep(until: deadline, clock: .continuous) }
+                try Task.checkCancellation()
+                let job = FeatureProgress()
+                job.changed = { [weak self] in self?.onProgress?() }
+                self?.progress[id] = job
+                self?.began(id)
+                let path = try await run(["papers", "feature", record.reference(id)], job)
+                guard let self, !Task.isCancelled else { return }
+                let revision = URL(filePath: path).lastPathComponent
+                guard revision.wholeMatch(of: /[a-f0-9]{64}/) != nil else { throw MagazineError("\(id) 缺少稿件版本") }
+                tasks[id] = nil
+                progress[id] = nil
+                self.record.written(id, revision: revision)
+                changed()
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                tasks[id] = nil
+                progress[id] = nil
+                self.record.retry(id)
+                changed()
+                onError?(error)
             }
         }
-        let writers = selection.compactMap { tasks[$0] }
-        guard !writers.isEmpty else { return }
-        let batch = UUID()
-        reviews[batch] = Task { [weak self] in
-            var finished = [String]()
-            for writer in writers {
-                if let id = await writer.value { finished.append(id) }
-            }
-            guard let self, !Task.isCancelled else { return }
-            defer { reviews[batch] = nil }
-            let references = finished.compactMap { layouts[$0]?.content?.reference }
-            guard !references.isEmpty else { return }
+    }
+
+    private func began(_ id: String) {
+        delayed[id] = nil
+        if onPrint != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            printSlip(for: id)
+        }
+        onChange?()
+    }
+
+    private func changed() {
+        publishIfIdle()
+        onChange?()
+    }
+
+    private func publishIfIdle() {
+        guard editable, generating, !record.needsRetry, record.active.isEmpty, publisher == nil else { return }
+        let snapshot = record
+        let date = original.date
+        let publication = FeatureProgress()
+        publication.changed = { [weak self] in self?.onProgress?() }
+        release = publication
+        publishingIDs = Set(snapshot.batch + snapshot.removals)
+        publisher = Task { [weak self, run] in
             do {
-                try await job.run("feature-glossary", references: references)
-                var changed = false
-                for id in finished {
-                    guard let old = layouts[id]?.content else { continue }
-                    let content = try FeatureContent.read(old.reference, in: job.root)
-                    if content.revision != old.revision || content.contexts != old.contexts || content.terms != old.terms {
-                        record.pin(id, revision: content.revision)
-                        layouts[id]?.content = content
-                        changed = true
-                    }
-                }
-                if changed { onChange?(); onProofChange?() }
+                try Task.checkCancellation()
+                let revision = try await run(snapshot.publication(for: date), publication)
+                guard let self, !Task.isCancelled else { return }
+                guard revision.wholeMatch(of: /[a-f0-9]{64}/) != nil else { throw MagazineError("缺少发布版本") }
+                release = nil
+                publisher = nil
+                record.published(snapshot, revision: revision)
+                onReload?()
+                changed()
             } catch {
-                if !Task.isCancelled { onError?(MagazineError("词典整理失败，深读稿仍可阅读。\(error.localizedDescription)")) }
+                guard let self, !Task.isCancelled else { return }
+                release = nil
+                publisher = nil
+                record.needsRetry = true
+                onChange?()
+                onError?(MagazineError("Featured 未确认发布，已保留稿件。\(error.localizedDescription)"))
             }
         }
     }
 
     func translate(_ id: String) {
-        guard let job, translations[id] == nil, let version = articles[id]?.note?.version else { return }
-        let reference = "\(id)v\(version)"
-        if layouts[id] != nil {
-            layouts[id]?.translation = .working
-            onProofChange?()
-        }
-        translations[id] = Task { [weak self] in
+        guard translations[id] == nil, let paper = original.source?.papers.first(where: { $0.id == id }) else { return }
+        translations[id] = Task { [weak self, run] in
+            defer {
+                if !Task.isCancelled {
+                    self?.translations[id] = nil
+                    self?.onChange?()
+                }
+            }
             do {
-                try await job.run("translate", references: [reference])
+                _ = try await run(["papers", "translate", paper.reference], FeatureProgress())
+                if !Task.isCancelled { self?.onReload?() }
             } catch {
-                if !Task.isCancelled { self?.onError?(MagazineError("中文全译失败，深读稿可独立阅读。\(error.localizedDescription)")) }
+                if !Task.isCancelled { self?.onError?(error) }
             }
-            guard let self, !Task.isCancelled else { return }
-            translations[id] = nil
-            if layouts[id] != nil {
-                layouts[id]?.translation = .saved(reference, in: job.root)
-                onProofChange?()
-            }
+        }
+        onChange?()
+    }
+
+    private func printSlip(for id: String) {
+        guard let article = original.articles.first(where: { $0.id == id }),
+              let index = record.selected.firstIndex(of: id) else { return }
+        let file = article.figure.map { original.resource($0) }
+        printing?.cancel()
+        printing = Task { [weak self] in
+            let thumb = await Task.detached(priority: .userInitiated) {
+                file.flatMap { try? image($0, limit: 320) }
+            }.value
+            guard let self, !Task.isCancelled, tasks[id] != nil else { return }
+            onPrint?(article, index + 1, thumb)
         }
     }
 
-    private func printSlips(for ids: [String]) {
-        let order = record.selected
-        printing?.cancel()
-        printing = Task { [weak self] in
-            for id in ids.prefix(3) {
-                guard let self, !Task.isCancelled, tasks[id] != nil,
-                      let article = articles[id], let index = order.firstIndex(of: id) else { return }
-                let file = picture(for: article).map { original.resource($0.file) }
-                let thumb = await Task.detached(priority: .userInitiated) {
-                    file.flatMap { try? image($0, limit: 320) }
-                }.value
-                guard !Task.isCancelled, tasks[id] != nil else { return }
-                onPrint?(article, index + 1, thumb)
-            }
-        }
+    func stopForExit() -> [Task<Void, Never>] {
+        let jobs = Array(tasks.values) + Array(translations.values) + [publisher].compactMap { $0 }
+        suspend()
+        for id in record.active { record.retry(id) }
+        if record.generating { record.needsRetry = true }
+        return jobs
     }
 
     func suspend() {
         printing?.cancel()
         printing = nil
         for task in tasks.values { task.cancel() }
+        progress.removeAll()
+        release = nil
         tasks.removeAll()
         for task in translations.values { task.cancel() }
         translations.removeAll()
-        for review in reviews.values { review.cancel() }
-        reviews.removeAll()
+        publisher?.cancel()
+        publisher = nil
+        delayed.removeAll()
     }
 
     func cancel() {
         for id in record.active {
+            delayed[id] = nil
             tasks.removeValue(forKey: id)?.cancel()
-            translations.removeValue(forKey: id)?.cancel()
+            progress[id] = nil
+            record.retry(id)
         }
         printing?.cancel()
-        record.stop()
+        changed()
+    }
+
+    func markRead(_ ids: Set<String>) {
+        guard !record.unread.isDisjoint(with: ids) else { return }
+        record.markRead(ids)
         onChange?()
-    }
-
-    func markRead() {
-        guard !record.unread.isEmpty else { return }
-        record.markRead()
-        onChange?()
-    }
-
-    @concurrent private static func prepare(_ article: Magazine.Article, note: Magazine.Note,
-                                            picture: Magazine.Plate?) async -> FeatureProof {
-        FeatureProof(article: article, note: note, source: picture)
-    }
-
-    func edition() -> Magazine? {
-        guard ready else { return nil }
-        let insert = FeaturedInsert(in: original, proofs: proofs)
-        if let publication = original.publication {
-            do { return try publication.publishing(insert) }
-            catch { NSLog("Featured layout failed: %@", String(describing: error)); return nil }
-        }
-        return insert.publish()
     }
 }

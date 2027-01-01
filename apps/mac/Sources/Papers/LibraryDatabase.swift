@@ -19,19 +19,21 @@ final class LibraryDatabase {
         db = connection
         sqlite3_busy_timeout(db, 5000)
         try execute("PRAGMA foreign_keys=ON")
-        let tables = try rows("SELECT name FROM sqlite_master WHERE type='table'")
-        let present = Set(tables.compactMap { $0["name"] })
-        if !present.isSuperset(of: ["feature_selections", "reading_progress", "personal_notes", "annotations"]) {
-            try transaction { try script("reader") }
-        }
-        if !present.isSuperset(of: ["terms", "term_locks", "paper_terms", "context_edits", "magazines", "editions", "papers"]) {
+        if try !tables().isSuperset(of: ["feature_selections", "reading_progress", "personal_notes", "annotations",
+                                          "terms", "term_locks", "paper_terms", "context_edits", "publications", "day_versions", "papers"]) {
             try transaction {
-                let scripts = ["glossary/schema", "publication", "migrations/library/0001_magazines"]
-                for name in scripts {
-                    guard sqlite3_exec(db, try sql(name), nil, nil, nil) == SQLITE_OK else { throw error }
+                try script("reader")
+                try script("glossary/schema")
+                if try !tables().contains("publications") {
+                    try script("migrations/library/0001_magazines")
+                    try script("migrations/library/0002_publications")
                 }
             }
         }
+    }
+
+    private func tables() throws -> Set<String> {
+        Set(try rows("SELECT name FROM sqlite_master WHERE type='table'").compactMap { $0["name"] })
     }
 
     deinit { sqlite3_close(db) }

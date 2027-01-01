@@ -8,7 +8,7 @@ const asset = /^\/press\/([\w.-]+\.[a-f0-9]{12}\.\w+)$/;
 export async function library(url: URL, query: Query, read: Read): Promise<Response | null> {
   const path = url.pathname;
   if (path === "/api/magazines") {
-    const issues = await query("SELECT day AS date, revision FROM magazines ORDER BY day DESC");
+    const issues = await query("SELECT day AS date, magazine_revision AS revision FROM publications ORDER BY day DESC");
     return Response.json({ issues }, { headers: { "Cache-Control": "no-cache" } });
   }
   const glossary = /^\/api\/glossary\/(\d{4}-\d{2}-\d{2})$/.exec(path);
@@ -30,15 +30,15 @@ export async function library(url: URL, query: Query, read: Read): Promise<Respo
   }
   const day = dated.exec(path)?.[1];
   if (day) {
-    const [issue] = await query<{ web_revision: string }>("SELECT web_revision FROM magazines WHERE day=?", day);
+    const [issue] = await query<{ web_revision: string }>("SELECT web_revision FROM publications WHERE day=?", day);
     if (issue?.web_revision) return read(`web/${issue.web_revision}/index.html`, false);
   }
   if (path === "/") {
-    const [latest] = await query<{ day: string }>("SELECT day FROM magazines WHERE web_revision IS NOT NULL ORDER BY day DESC LIMIT 1");
+    const [latest] = await query<{ day: string }>("SELECT day FROM publications WHERE web_revision IS NOT NULL ORDER BY day DESC LIMIT 1");
     if (latest) return Response.redirect(new URL(`/${latest.day}`, url).href, 302);
   }
   if (path === "/api/dates") {
-    const results = await query<{ day: string; web_counts: string }>("SELECT day, web_counts FROM magazines WHERE web_revision IS NOT NULL ORDER BY day");
+    const results = await query<{ day: string; web_counts: string }>("SELECT day, web_counts FROM publications WHERE web_revision IS NOT NULL ORDER BY day");
     if (results.length) {
       const dates = results.map((row) => row.day);
       const counts = Object.fromEntries(results.map((row) => [row.day, JSON.parse(row.web_counts)]));

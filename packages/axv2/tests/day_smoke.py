@@ -37,6 +37,110 @@ def sample() -> Day:
     )
 
 
+def replace_batch():
+    day = sample()
+    first = day.notes[0]
+    other = day.related.pop()
+    second = first.model_copy(
+        update={
+            "paper": other.paper,
+            "title": other.title,
+            "body": other.summary,
+            "terms": {},
+        }
+    )
+    day.notes.append(second)
+    day.validate()
+    snapshot = glossary.Snapshot(terms=day.glossary.terms)
+    short = first.model_copy(update={"body": first.body.split("![")[0].rstrip()})
+    revised = second.model_copy(update={"body": other.summary.split("；")[0]})
+    batch = [ReadingResult(n, {}, n.body) for n in (revised, short)]
+    review = glossary.Review().resolve([revised, short], snapshot)
+    invalid = ReadingResult(first, {}, first.body)
+    try:
+        day.replace_note([batch[0], invalid], glossary.Review().resolve([revised, first], snapshot))
+    except ValueError as error:
+        assert "Missing or invalid figures" in str(error)
+    else:
+        raise AssertionError("Accepted a batch with a missing image")
+    assert day.notes == [first, second] and day.figures
+    day.replace_note(batch, review, snapshot=snapshot)
+    assert day.notes == [short, revised] and not day.figures
+
+
+def versions(root: Path):
+    from axv2 import PublishConflict
+    from axv2.publishing.publish import publish_to
+    from axv2.publishing.storage import Local
+
+    library = root / "versions"
+    original = sample()
+    name = original.notes[0].paper.name
+    assert original.diff().added == {name}
+    first = original.publish(local=library)
+    assert not original.diff()
+    left = Day.current(original.date, local=library)
+    right = Day.current(original.date, local=library)
+    note = left[name]
+    left[name] = note.model_copy(update={"title": note.original_title})
+    assert left.diff().modified[name].changes == ["title"]
+    right[name] = note.model_copy(update={"body": note.body.replace(".svg)", '.svg "width=70%")')})
+    saved = right.save(root / "draft")
+    second = left.publish(local=library)
+    assert left.base_revision == second.revision and not left.diff()
+    assert not left.publish(local=library).published
+    right = Day.load(saved)
+    assert right.base_revision == first.revision
+    delta = right.diff()
+    assert delta.modified[name].changes == ["body"] and "width=70%" in delta.modified[name].body
+    assert right.diff(left).modified[name].changes == ["title", "body"]
+    for stale in (right, sample()):
+        try:
+            stale.publish(local=library)
+        except PublishConflict:
+            pass
+        else:
+            raise AssertionError("Overwrote a new publication")
+    assert right.diff() == delta and Day.current(left.date, local=library).notes == left.notes
+    left[name] = right[name]
+    third = left.publish(local=library)
+    assert not left.diff()
+    assert [v.revision for v in Day.history(left.date, local=library)] == [
+        third.revision,
+        second.revision,
+        first.revision,
+    ]
+    old = Day.load_revision(left.date, first.revision[:12], local=library)
+    assert old.notes == original.notes and old.figures == original.figures
+    assert old.publish(local=library, force=True).revision == first.revision
+    assert not old.diff()
+    assert Day.current(left.date, local=library).notes == original.notes
+    try:
+        old[name] = note.model_copy(update={"paper": old.related[0].paper})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Changed the paper identity by assignment")
+
+    class RacingLocal(Local):
+        def batch(self, statements):
+            if any("INSERT INTO publications" in sql for sql, _ in statements):
+                right.publish(local=library)
+            return super().batch(statements)
+
+    old[name] = note.model_copy(update={"title": note.original_title, "body": right[name].body})
+    try:
+        publish_to(old, RacingLocal(library))
+    except PublishConflict:
+        pass
+    else:
+        raise AssertionError("Concurrent publish overwrote another writer")
+    assert old.base_revision == first.revision and old.diff()
+    assert len(Day.history(old.date, local=library)) == 3
+    assert Day.current(old.date, local=library).notes == right.notes
+    print("Verified revisions, diffs, stale drafts, force, rollback and racing publishers")
+
+
 def smoke(root: Path):
     day = sample()
     note = day.notes[0]
@@ -58,10 +162,15 @@ def smoke(root: Path):
             pass
         else:
             raise AssertionError(f"Unexpected figure width accepted: {marker}")
-    path = day.save(root / "day")
+    path = day.save()
     assert Day.load(path) == day
     assert day.publish().published
+    assert not Day.load(path).diff()
     assert not Day.load(path).publish().published
+    newer = sample()
+    newer.save()
+    assert newer.created > day.created
+    assert Day.current("2026-12-11").created == day.created
     library = root / "library"
     db = library / "library.sqlite"
     assert glossary.references(day.notes[0].paper, path=db) == {
@@ -71,24 +180,23 @@ def smoke(root: Path):
     glossary.set_context(day.notes[0].paper, "opsd", "只改这版笔记里的用法。")
     original = Note.model_validate(json.loads((FIXTURES / "day.json").read_text())["note"])
     featured = original.model_copy(update={"kind": "featured"})
-    manifest = save_featured(
-        ReadingResult(featured, day.figures[featured.paper.name], featured.body), current_glossary()
-    )
-    revision = json.loads(manifest.read_text())["revision"]
-    result = feature_glossary([featured.paper])
+    reading = ReadingResult(featured, day.figures[featured.paper.name], featured.body)
+    archive = save_featured(reading)
+    assert ReadingResult.load(archive) == reading
+    result = feature_glossary([reading], current_glossary())
     assert not result.new_terms
-    assert json.loads(manifest.read_text())["revision"] == revision
-    assert glossary.references(featured.paper, revision=revision)["opsd"] == "只改这版笔记里的用法。"
-    chosen = day.with_featured({featured.paper.name: revision})
+    assert glossary.references(featured.paper)["opsd"] == "只改这版笔记里的用法。"
+    chosen = day.with_featured({featured.paper.name: archive.name})
     assert chosen.featured[0].kind == "featured" and not chosen.interested
     assert chosen.publish(local=root / "featured").published
+    assert Day.current(day.date, local=root / "featured").featured == chosen.featured
     assert not day.featured
     assert not current_glossary().locked
     glossary.update("opsd", name="OPSD", path=db)
     assert current_glossary().locked == ("opsd",)
     assert current_glossary().terms[0].name == "OPSD"
     with sqlite3.connect(db) as conn:
-        version = conn.execute("SELECT revision FROM magazines").fetchone()[0]
+        version = conn.execute("SELECT magazine_revision FROM publications").fetchone()[0]
         exported = day.export_magazine(root / "export")
         published = library / "objects" / "magazines" / version / "magazine.json"
         assert exported.read_bytes() == published.read_bytes()
@@ -106,7 +214,10 @@ def smoke(root: Path):
         assert day.briefing.interested
         day.briefing = Briefing(interested=BriefingSection(body=day.briefing.interested.body.partition("。")[2]))
         day.save()
-        report = Day.load(path).publish()
+        assert Day.current(day.date).briefing != day.briefing
+        day = Day.load(path)
+        report = day.publish()
+        assert Day.current(day.date).briefing == day.briefing
         assert report.published and not report.changed and report.uploaded == 1
         note = day.notes[0]
         assert glossary.references(note.paper)["opsd"] == "只改这版笔记里的用法。"
@@ -143,7 +254,8 @@ def smoke(root: Path):
     day.replace_note(result, review.resolve([short], snapshot), snapshot=snapshot)
     glossary.update("opsd", definition="人工修订。")
     day.save()
-    assert Day.load(path).publish().published
+    day = Day.load(path)
+    assert day.publish().published
     assert glossary.get("opsd").definition == "人工修订。"
     glossary.set_locked("opsd", False)
     snapshot = current_glossary()
@@ -161,4 +273,6 @@ if __name__ == "__main__":
             os.environ, {"HOME": tmp, "AXV2_OFFLINE": "1", "AXV_LIBRARY": str(Path(tmp) / "library")}, clear=True
         ),
     ):
+        versions(Path(tmp))
+        replace_batch()
         smoke(Path(tmp))

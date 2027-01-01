@@ -2,8 +2,11 @@
 import PackageDescription
 import Foundation
 
-let search = URL(filePath: #filePath).deletingLastPathComponent()
-    .appending(path: "../../packages/glossary-search/target/release/libglossary_search.a")
+func searchLibrary(_ profile: String) -> String {
+    URL(filePath: #filePath).deletingLastPathComponent()
+        .appending(path: "../../packages/glossary-search/target/\(profile)/libglossary_search.a")
+        .standardizedFileURL.path
+}
 
 let package = Package(
     name: "Papers",
@@ -16,6 +19,9 @@ let package = Package(
         .systemLibrary(name: "CGlossary"),
         .executableTarget(name: "Papers", dependencies: [.target(name: "CGlossary")] +
             ["MarkdownUI", "MarkdownCore", "CodeUI"].map { .product(name: $0, package: "better-swift-markdown") },
-            linkerSettings: [.unsafeFlags([search.standardizedFileURL.path])])
+            linkerSettings: [
+                .unsafeFlags([searchLibrary("debug")], .when(configuration: .debug)),
+                .unsafeFlags([searchLibrary("release")], .when(configuration: .release))
+            ])
     ]
 )

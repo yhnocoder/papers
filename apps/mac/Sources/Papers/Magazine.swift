@@ -58,7 +58,7 @@ struct Magazine: Decodable, Sendable {
     var skimCount: Int = 0
     var interestedCount: Int { articles.count - featuredCount - skimCount }
     var featuredPages = [String: ClosedRange<Int>]()
-    var insert: FeaturedInsert?
+    var dayRevision: String?
     var publication: (any NativePublication)?
     var readingAnchors = [Int: [ReadingAnchor]]()
     var spacedParagraphs = false
@@ -222,9 +222,7 @@ extension CGContext {
     }
 }
 
-protocol NativePublication: AnyObject, PageContent, Sendable {
-    func publishing(_ insert: FeaturedInsert) throws -> Magazine
-}
+protocol NativePublication: AnyObject, PageContent, Sendable {}
 
 protocol PageContent {
     func draw(_ page: Int, in context: CGContext) throws
@@ -251,11 +249,7 @@ final class PrintedPages: PageContent {
             try publication.draw(page, in: context)
             return
         }
-        if let insert = issue.insert {
-            try insert.draw(page, in: context) { try self.bitmap("\($0).png") }
-        } else {
-            context.paint(try bitmap("\(page).png"), at: SpreadGeometry.page)
-        }
+        context.paint(try bitmap("\(page).png"), at: SpreadGeometry.page)
         context.saveGState()
         defer { context.restoreGState() }
         context.setBlendMode(.multiply)

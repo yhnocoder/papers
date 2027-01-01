@@ -5,15 +5,11 @@ from datetime import UTC
 from hashlib import sha256
 from pathlib import Path
 
-from ..config import library_dir
 from ..day import Day, save_file
-from ..glossary import Mention, references
-from ..glossary.store import connection
 from ..notes import IMAGE, LINK, Note
-from ..papers import Paper
 from ..papers.figures import render_svg
 from ..related import RelatedPaper
-from .storage import Local, Row
+from .storage import Row
 
 SCHEMA_VERSION = 1
 
@@ -30,12 +26,16 @@ def note_key(name: str, revision: str) -> str:
     return f"papers/{name[:4]}/{name}/{revision}.json"
 
 
+def figure_name(src: str, data: bytes) -> str:
+    return f"{sha256(data).hexdigest()}{Path(src).suffix.lower()}"
+
+
 def note_document(note: Note, figures: dict[str, bytes]) -> tuple[str, dict[str, bytes]]:
     name = note.paper.name
     files = {}
     images = {}
     for src, data in figures.items():
-        key = f"figures/{sha256(data).hexdigest()}{Path(src).suffix.lower()}"
+        key = f"figures/{figure_name(src, data)}"
         images[f"figures/{src}"] = key
         files[key] = data
     document = note.model_dump(mode="json", include={"paper", "title", "original_title", "body"})
@@ -43,28 +43,6 @@ def note_document(note: Note, figures: dict[str, bytes]) -> tuple[str, dict[str,
     version = digest(document)
     files[note_key(name, version)] = encode(dict(document, annotations=[])).encode()
     return version, files
-
-
-def load_version(paper: Paper, revision: str, kind: str) -> tuple[Note, dict[str, bytes]]:
-    storage = Local(library_dir())
-    with connection(storage.db) as db:
-        row = db.execute(
-            "SELECT object_key FROM note_versions WHERE paper=? AND revision=?", (paper.name, revision)
-        ).fetchone()
-    if not row:
-        raise ValueError(f"Unknown note revision: {paper.name} {revision}")
-    document = json.loads(storage.get(row["object_key"]))
-    content = {k: document[k] for k in ("paper", "title", "original_title", "body", "figures")}
-    if digest(content) != revision or Paper.model_validate(content["paper"]) != paper:
-        raise ValueError(f"Invalid archived note: {paper.name} {revision}")
-    files = {}
-    for name, key in content.pop("figures").items():
-        data = storage.get(key)
-        if Path(key).stem != sha256(data).hexdigest():
-            raise ValueError(f"Invalid figure for {paper.name}: {key}")
-        files[name.removeprefix("figures/")] = data
-    terms = {key: Mention(context=context) for key, context in references(paper, revision=revision).items()}
-    return Note.model_validate(dict(content, kind=kind, terms=terms)), files
 
 
 def documents(day: Day) -> tuple[dict[str, Row], dict[str, dict[str, bytes]]]:

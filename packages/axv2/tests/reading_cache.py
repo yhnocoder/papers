@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 
 def smoke(saved: Path, tmp: Path):
-    from axv2 import Model, ReadingPaper, ReadingTaskConfig, Skill, glossary, reading
+    from axv2 import Model, ReadingPaper, ReadingTaskConfig, Skill, glossary, reading, revalidate_reading
 
     inputs = json.loads((saved / "inputs.json").read_text())
     papers = [ReadingPaper.model_validate(p) for p in inputs["papers"]]
@@ -49,6 +49,30 @@ def smoke(saved: Path, tmp: Path):
         assert agent.called
     with patch("axv2.writing.flow.run_agent", side_effect=AssertionError("Expected refreshed notes")):
         assert reading(interested, interested=configs["interested"], snapshot=snapshot).notes == refreshed.notes
+
+    def damaged(folder, *args, **kwargs):
+        replay(folder, *args, **kwargs)
+        note = folder / "notes" / interested[0].id / "note.md"
+        note.write_text(note.read_text().removeprefix("# "))
+
+    with patch("axv2.writing.flow.run_agent", damaged):
+        try:
+            reading(interested, interested=configs["interested"], snapshot=snapshot, force=True)
+        except RuntimeError as error:
+            assert "Expected # title" in str(error)
+        else:
+            raise AssertionError("Accepted a missing title marker")
+    (manifest,) = (tmp / ".cache/axv/failures").glob("*/reading-*/batch.json")
+    saved_batch = manifest.parent
+    try:
+        revalidate_reading(saved_batch)
+    except ValueError as error:
+        assert "Expected # title" in str(error)
+    else:
+        raise AssertionError("Accepted the uncorrected file")
+    note = saved_batch / "notes" / interested[0].id / "note.md"
+    note.write_text("# " + note.read_text())
+    assert revalidate_reading(saved_batch) == refreshed.results
     print(f"Restored {len(again)} notes with original figures and reviews")
 
 

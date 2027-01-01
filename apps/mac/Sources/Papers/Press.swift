@@ -17,12 +17,20 @@ struct PrintedSpread: Sendable {
     var exposure: Exposure?
     var paper: CGImage?
 
+    struct Bands: Sendable {
+        let english: CGFloat
+        let byline: CGFloat
+        let illustration: CGFloat
+        let columns: CGFloat
+        let continuationBottom: CGFloat
+    }
+
     struct Exposure: Sendable {
         static let left = CGRect(x: 30, y: 55, width: 640, height: 848)
         static let right = left.offsetBy(dx: 2 * (SpreadGeometry.page.width - left.midX), dy: 0)
         let paper: CGImage
         let pixels: CGRect
-        let bands: FeatureProof.Bands
+        let bands: PrintedSpread.Bands
     }
 }
 
@@ -76,6 +84,13 @@ final class Press {
         let ctx = CGContext.canvas(frame.size, scale: frame.scale)
         try book(frame, in: ctx, mode: .stock)
         return PrintedSpread(backdrop: background, image: ctx.makeImage()!)
+    }
+
+    func overprint(_ frame: Frame, on stock: PrintedSpread) throws -> PrintedSpread {
+        let ctx = CGContext.canvas(frame.size, scale: frame.scale)
+        ctx.paint(stock.image, at: CGRect(origin: .zero, size: frame.size))
+        try book(frame, in: ctx, mode: .ink)
+        return PrintedSpread(backdrop: stock.backdrop, image: ctx.makeImage()!)
     }
 
     func spread(_ frame: Frame, paperReady: ((PrintedSpread) throws -> Void)? = nil) throws -> PrintedSpread {
@@ -140,7 +155,7 @@ final class Press {
         return ghost
     }
 
-    func paper(for frame: Frame, bands: FeatureProof.Bands) throws -> PrintedSpread.Exposure {
+    func paper(for frame: Frame, bands: PrintedSpread.Bands) throws -> PrintedSpread.Exposure {
         let geometry = frame.geometry
         let scale = CGAffineTransform(scaleX: frame.scale, y: frame.scale)
         let bodies = [PrintedSpread.Exposure.left, PrintedSpread.Exposure.right].map {
@@ -212,7 +227,6 @@ final class Press {
 actor Studio {
     private var press: Press?
     private var date: String?
-    private var insert: FeaturedInsert?
     private var publication: (any NativePublication)?
 
     private struct OpeningPages: PageContent {
@@ -237,18 +251,24 @@ actor Studio {
         await show(paper)
         guard cover else { return }
         try Task.checkCancellation()
-        let printed = try press.spread(frame)
+        let printed = try press.overprint(frame, on: paper)
         await show(printed)
+    }
+
+    func preview(_ frame: Frame, issue: Magazine, stock: PrintedSpread) throws -> PrintedSpread? {
+        try Task.checkCancellation()
+        guard let press, date == nil else { return nil }
+        press.changeIssue(issue)
+        return try press.overprint(frame, on: stock)
     }
 
     func render(_ frame: Frame, issue: Magazine, reveal: Bool, developing: Bool = false,
                 paperReady: (@MainActor @Sendable (PrintedSpread) -> Void)? = nil) throws -> PrintedSpread {
         try Task.checkCancellation()
         if press == nil { press = try Press(pages: PrintedPages(issue), count: issue.pages) }
-        else if date != issue.date || insert !== issue.insert || publication !== issue.publication { press?.changeIssue(issue) }
+        else if date != issue.date || publication !== issue.publication { press?.changeIssue(issue) }
         publication = issue.publication
         date = issue.date
-        insert = issue.insert
         var spread: PrintedSpread
         if let paperReady {
             spread = try press!.spread(frame) { paper in
@@ -262,7 +282,7 @@ actor Studio {
         } else {
             spread = try press!.spread(frame)
         }
-        if reveal, frame.page == issue.sections["Featured"], let bands = issue.insert?.proofs.first?.bands {
+        if reveal, let bands = try (issue.publication as? TypesetPages)?.inkBands(on: frame.page) {
             try Task.checkCancellation()
             spread.exposure = try press!.paper(for: frame, bands: bands)
         }

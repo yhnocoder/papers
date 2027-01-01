@@ -268,17 +268,14 @@ struct GlossaryShelf {
             LEFT JOIN context_edits e ON e.paper=r.paper AND e.revision=r.revision AND e.term_id=r.term_id
             """)
         let byPaper = Dictionary(grouping: refs) { $0["paper"]! }
-        for book in books.sorted(by: { $0.date > $1.date }) {
-            var seen = Set<String>()
-            for edition in book.insert == nil ? [book] : [book, book.original] {
-                for p in edition.source?.papers ?? [] {
-                    guard let revision = p.revision, seen.insert(revision).inserted,
-                          let page = edition.paperPages?[p.id] else { continue }
-                    for row in byPaper[p.reference] ?? [] where row["revision"] == revision {
-                        let link = GlossaryCitation(paper: p.reference, tier: p.tier, date: edition.date, page: page,
-                                                    title: p.title, revision: revision, context: row["context"])
-                        citations[row["term_id"]!, default: []].append(link)
-                    }
+        for edition in books.sorted(by: { $0.date > $1.date }) {
+            for p in edition.source?.papers ?? [] {
+                guard let revision = p.revision,
+                      let page = edition.paperPages?[p.id] else { continue }
+                for row in byPaper[p.reference] ?? [] where row["revision"] == revision {
+                    let link = GlossaryCitation(paper: p.reference, tier: p.tier, date: edition.date, page: page,
+                                                title: p.title, revision: revision, context: row["context"])
+                    citations[row["term_id"]!, default: []].append(link)
                 }
             }
         }

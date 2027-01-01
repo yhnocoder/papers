@@ -1,42 +1,11 @@
 import Foundation
 
-struct FeatureContent: Decodable, Sendable {
-    let reference, revision, title, body: String
-    var source_body: String?
-    let contexts: [String: String?]
-    let terms: [String: EditionSource.Term]
-    let figures: [String: EditionSource.Figure]
-
-    static func read(_ reference: String, in root: URL, revision: String? = nil) throws -> Self {
-        var folder = root.appending(path: "featured/\(reference.prefix(4))/\(reference)")
-        if let revision {
-            guard revision.wholeMatch(of: /[a-f0-9]{64}/) != nil else { throw MagazineError("笔记版本无效") }
-            folder.append(path: revision)
-        }
-        let path = folder.appending(path: "feature.json")
-        let note = try JSONDecoder().decode(Self.self, from: Data(contentsOf: path))
-        guard note.reference == reference, revision == nil || note.revision == revision, !note.body.isEmpty, !note.title.isEmpty,
-              note.figures.keys.allSatisfy({ name in
-                  name.wholeMatch(of: #/figures/[a-f0-9]{64}\.png/#) != nil &&
-                  FileManager.default.fileExists(atPath: root.appending(path: "objects/\(name)").path)
-              }) else { throw MagazineError("\(reference) 深读稿不完整") }
-        return note
-    }
-
-    func replacing(_ paper: EditionSource.Paper) -> EditionSource.Paper {
-        EditionSource.Paper(id: paper.id, originalTitle: paper.originalTitle, authors: paper.authors, tier: "featured",
-                            title: title, version: paper.version, directions: paper.directions, summary: nil, body: body,
-                            revision: revision, contexts: contexts, figures: figures, sourceBody: source_body)
-    }
-}
-
 enum FeatureTranslation: Equatable, Sendable {
-    case ready(URL), working, missing
+    case ready(URL), missing
 
     var label: String {
         switch self {
         case .ready: "zh"
-        case .working: "翻译中"
         case .missing: "补译"
         }
     }
@@ -47,34 +16,100 @@ enum FeatureTranslation: Equatable, Sendable {
     }
 }
 
+@MainActor
+final class FeatureProgress {
+    private let started = ContinuousClock.now
+    private var writing = "启动中"
+    private var translation = ""
+    var publication = "准备发布"
+    var changed: (() -> Void)?
+
+    var stage: String {
+        if writing == "写稿完成" && translation == "翻译中" { return "等待翻译" }
+        return writing
+    }
+
+    var detail: String {
+        let elapsed = started.duration(to: .now).components.seconds
+        return [writing, translation, String(format: "%02lld:%02lld", elapsed / 60, elapsed % 60)]
+            .filter { !$0.isEmpty }.joined(separator: "  ·  ")
+    }
+
+    func receive(_ events: String) {
+        for event in events.split(whereSeparator: \.isNewline) {
+            switch event {
+            case "preparing": writing = "准备原文"
+            case "writing": writing = "撰写初稿"
+            case "reviewing": writing = "等待试读意见"
+            case "revising": writing = "修订中"
+            case "checking": writing = "校验稿件"
+            case "written": writing = "写稿完成"
+            case "translating": translation = "翻译中"
+            case "translated": translation = "翻译完成"
+            case "translation_failed": translation = "翻译失败，可补译"
+            case "glossary": publication = "整理术语"
+            case "publishing": publication = "写入书库"
+            default: continue
+            }
+        }
+        changed?()
+    }
+}
+
 struct FeatureJob: Sendable {
     let root: URL
 
-    @MainActor
-    func run(_ command: String, references: [String]) async throws {
-        guard !references.isEmpty, references.allSatisfy({ $0.wholeMatch(of: /[0-9]{4}\.[0-9]{4,5}v[1-9][0-9]*/) != nil }) else {
-            throw MagazineError("需要带版本的论文编号")
-        }
+    @concurrent
+    func run(_ arguments: [String], progress: FeatureProgress) async throws -> String {
         var env = ProcessInfo.processInfo.environment
         let home = URL.homeDirectory.path
-        let paths = ["\(home)/.local/bin", "\(home)/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin", "/Library/TeX/texbin"]
+        func builtPath(_ name: String) -> String? {
+            Bundle.main.url(forResource: name, withExtension: "path")
+                .flatMap { try? String(contentsOf: $0, encoding: .utf8).trimmingCharacters(in: .newlines) }
+        }
+        var paths = ["\(home)/.local/bin", "\(home)/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin", "/Library/TeX/texbin"]
             + (env["PATH"] ?? "/usr/bin:/bin").split(separator: ":").map(String.init)
+        if let node = builtPath("node"), node.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: node + "/node") {
+            paths.append(node)
+        }
         env["PATH"] = paths.joined(separator: ":")
         env["AXV_LIBRARY"] = root.path
         env["PREFECT_LOGGING_LEVEL"] = "ERROR"
-        let built = Bundle.main.url(forResource: "axv2", withExtension: "path")
-            .flatMap { try? String(contentsOf: $0, encoding: .utf8).trimmingCharacters(in: .newlines) }
-        let options = [env["AXV2_EXECUTABLE"], built].compactMap { $0 } + paths.map { $0 + "/axv2" }
+        let options = [env["AXV2_EXECUTABLE"], builtPath("axv2")].compactMap { $0 } + paths.map { $0 + "/axv2" }
         guard let executable = options.first(where: { $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: $0) }) else {
             throw MagazineError("找不到 axv2，请安装 axv2 或设置 AXV2_EXECUTABLE。")
         }
         let job = Process()
         job.executableURL = URL(filePath: executable)
-        job.arguments = ["papers", command] + references
+        job.arguments = arguments
+        let events = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try Data().write(to: events)
+        env["AXV_FEATURE_PROGRESS"] = events.path
+        let stop = events.appendingPathExtension("stop")
+        let monitor = Task {
+            var previous = ""
+            while !Task.isCancelled {
+                if let data = try? String(contentsOf: events, encoding: .utf8), data.hasSuffix("\n"), data != previous {
+                    previous = data
+                    await progress.receive(data)
+                }
+                try await Task.sleep(for: .milliseconds(600))
+            }
+        }
+        defer {
+            monitor.cancel()
+            try? FileManager.default.removeItem(at: stop)
+            try? FileManager.default.removeItem(at: events)
+        }
         job.environment = env
         job.currentDirectoryURL = root
         job.standardInput = FileHandle.nullDevice
-        job.standardOutput = FileHandle.nullDevice
+        let output = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try Data().write(to: output)
+        defer { try? FileManager.default.removeItem(at: output) }
+        let result = try FileHandle(forWritingTo: output)
+        defer { try? result.close() }
+        job.standardOutput = result
         let log = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try Data().write(to: log)
         defer { try? FileManager.default.removeItem(at: log) }
@@ -91,12 +126,20 @@ struct FeatureJob: Sendable {
                 } catch { continuation.resume(throwing: error) }
             }
         } onCancel: {
-            if job.isRunning { job.terminate() }
+            try? Data().write(to: stop)
+            Task.detached {
+                try? await Task.sleep(for: .seconds(2))
+                if job.isRunning { job.terminate() }
+            }
         }
         try Task.checkCancellation()
         guard job.terminationStatus == 0 else {
             let detail = (try? String(contentsOf: log, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw MagazineError("\(references.joined(separator: ", ")) · \(detail?.suffix(500) ?? "执行失败")")
+            throw MagazineError("\(arguments.prefix(3).joined(separator: " ")) · \(detail?.suffix(500) ?? "执行失败")")
         }
+        guard let line = try String(contentsOf: output, encoding: .utf8).split(whereSeparator: \.isNewline).last else {
+            throw MagazineError("axv2 没有返回结果")
+        }
+        return String(line)
     }
 }

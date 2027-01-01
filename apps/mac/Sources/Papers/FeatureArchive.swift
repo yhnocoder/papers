@@ -6,12 +6,14 @@ struct FeatureRecord: Codable, Equatable, Sendable {
     private(set) var completed = [String]()
     private(set) var unread = Set<String>()
     private(set) var versions = [String: Int]()
-
     private(set) var revisions = [String: String]()
+    private(set) var removals = [String]()
+    private(set) var baseRevision: String?
+    var needsRetry = false
 
-    var active: [String] { batch.filter { !completed.contains($0) } }
-    var selected: [String] { completed + active + candidates }
-    var generating: Bool { !batch.isEmpty }
+    var active: [String] { batch.filter { revisions[$0] == nil } }
+    var selected: [String] { completed + batch + candidates }
+    var generating: Bool { !batch.isEmpty || !removals.isEmpty }
 
     init() {}
 
@@ -23,59 +25,98 @@ struct FeatureRecord: Codable, Equatable, Sendable {
         unread = try data.decode(Set<String>.self, forKey: .unread)
         versions = try data.decode([String: Int].self, forKey: .versions)
         revisions = try data.decodeIfPresent([String: String].self, forKey: .revisions) ?? [:]
-        stop()
+        removals = try data.decodeIfPresent([String].self, forKey: .removals) ?? []
+        baseRevision = try data.decodeIfPresent(String.self, forKey: .baseRevision)
+        needsRetry = try data.decodeIfPresent(Bool.self, forKey: .needsRetry) ?? false
     }
 
-    mutating func confirm() {
-        batch += candidates
-        candidates.removeAll()
+    mutating func reconcile(_ issue: Magazine) {
+        let published = issue.articles.prefix(issue.featuredCount).compactMap(\.id)
+        let interested = Set(issue.articles.compactMap { $0.note != nil ? $0.id : nil })
+        let recovered = batch.filter { published.contains($0) }
+        if baseRevision == nil {
+            candidates += completed.filter { interested.contains($0) && !candidates.contains($0) }
+        }
+        completed = published
+        unread.formUnion(recovered)
+        unread.formIntersection(completed)
+        candidates.removeAll { !interested.contains($0) }
+        removals.removeAll { !published.contains($0) }
+        batch.removeAll { !interested.contains($0) || candidates.contains($0) }
+        for id in batch where issue.articles.first(where: { $0.id == id })?.note?.version != versions[id] {
+            retry(id)
+        }
+        revisions = revisions.filter { batch.contains($0.key) }
+        versions = versions.filter { batch.contains($0.key) || removals.contains($0.key) }
+        if generating && issue.dayRevision != baseRevision { needsRetry = true }
+        baseRevision = issue.dayRevision
+        if !generating { needsRetry = false }
     }
 
-    mutating func complete(_ id: String, version: Int? = nil, revision: String? = nil) {
-        guard active.contains(id) else { return }
-        revisions[id] = revision
+    mutating func enqueue(_ id: String, version: Int) {
+        guard !batch.contains(id), !completed.contains(id) else { return }
+        candidates.removeAll { $0 == id }
+        batch.append(id)
         versions[id] = version
-        let done = Set(completed + [id])
-        completed = completed.filter { !batch.contains($0) } + batch.filter { done.contains($0) }
-        unread.insert(id)
-        if active.isEmpty { batch.removeAll() }
     }
 
-    mutating func include(_ paper: EditionSource.Paper) {
-        completed.append(paper.id)
-        versions[paper.id] = paper.version
-        revisions[paper.id] = paper.revision
+    mutating func written(_ id: String, revision: String) {
+        if active.contains(id) { revisions[id] = revision }
     }
 
-    mutating func pin(_ id: String, revision: String) {
-        if completed.contains(id) { revisions[id] = revision }
+    mutating func forget(_ id: String) {
+        batch.removeAll { $0 == id }
+        candidates.removeAll { $0 == id }
+        removals.removeAll { $0 == id }
+        revisions[id] = nil
+        versions[id] = nil
+        if !generating { needsRetry = false }
     }
 
     mutating func retry(_ id: String) {
-        batch.removeAll { $0 == id }
-        completed.removeAll { $0 == id }
-        unread.remove(id)
-        revisions[id] = nil
-        versions[id] = nil
-        if !candidates.contains(id) { candidates.append(id) }
-        if active.isEmpty { batch.removeAll() }
+        forget(id)
+        candidates.append(id)
     }
 
-    mutating func markRead() { unread.removeAll() }
-
-    mutating func stop() {
-        candidates = active + candidates
-        batch.removeAll()
+    mutating func restore(_ id: String, version: Int) {
+        guard completed.contains(id), !removals.contains(id) else { return }
+        removals.append(id)
+        versions[id] = version
     }
 
-    mutating func retain(_ ids: Set<String>) {
-        completed.removeAll { !ids.contains($0) }
-        batch.removeAll { !ids.contains($0) }
-        candidates.removeAll { !ids.contains($0) }
-        revisions = revisions.filter { ids.contains($0.key) }
-        versions = versions.filter { ids.contains($0.key) }
-        unread.formIntersection(completed)
-        if active.isEmpty { batch.removeAll() }
+    mutating func published(_ snapshot: Self, revision: String) {
+        baseRevision = revision
+        for id in snapshot.batch {
+            completed.append(id)
+            unread.insert(id)
+            forget(id)
+        }
+        for id in snapshot.removals {
+            completed.removeAll { $0 == id }
+            unread.remove(id)
+            forget(id)
+        }
+        needsRetry = false
+    }
+
+    mutating func markRead(_ ids: Set<String>) { unread.subtract(ids) }
+
+    func reference(_ id: String) throws -> String {
+        guard let version = versions[id], version > 0, id.wholeMatch(of: /[0-9]{4}\.[0-9]{4,5}/) != nil else {
+            throw MagazineError("找不到 \(id) 的论文版本")
+        }
+        return "\(id)v\(version)"
+    }
+
+    func publication(for date: String) throws -> [String] {
+        guard let baseRevision, generating, active.isEmpty else { throw MagazineError("稿件尚未就绪") }
+        var arguments = ["magazine", "publish-featured", date, "--base", baseRevision]
+        for id in batch {
+            guard let revision = revisions[id] else { throw MagazineError("\(id) 尚未交稿") }
+            arguments += ["--add", try reference(id) + "@" + revision]
+        }
+        for id in removals { arguments += ["--remove", try reference(id)] }
+        return arguments
     }
 }
 
@@ -84,7 +125,6 @@ final class FeatureArchive {
     let root: URL
     private let writer = DispatchQueue(label: "Papers.FeatureArchive", qos: .utility)
     private var records = [String: FeatureRecord]()
-    private var published = [String: [EditionSource.Paper]]()
 
     init(_ db: LibraryDatabase) throws {
         root = db.root
@@ -94,28 +134,13 @@ final class FeatureArchive {
         }
     }
 
-    func restoring(_ editions: [Magazine]) -> [Magazine] {
-        editions.map { issue in
-            guard let record = records[issue.date] else { return issue }
-            published[issue.date] = issue.source?.papers.filter {
-                $0.tier == "featured" && record.versions[$0.id] == $0.version && record.revisions[$0.id] == $0.revision
-            }
-            let draft = FeatureDraft(issue, record: record, root: root)
-            self[issue.date] = draft.record
-            return draft.edition() ?? issue
-        }
-    }
-
     subscript(date: String) -> FeatureRecord {
         get { records[date] ?? FeatureRecord() }
         set {
-            var saved = newValue
-            for paper in published[date] ?? [] where !saved.completed.contains(paper.id) {
-                saved.include(paper)
-            }
+            let saved = newValue.selected.isEmpty ? nil : newValue
             guard records[date] != saved else { return }
-            records[date] = saved.selected.isEmpty ? nil : saved
-            writer.async { [root, record = records[date]] in
+            records[date] = saved
+            writer.async { [root, record = saved] in
                 do {
                     let db = try LibraryDatabase(root)
                     if let record {

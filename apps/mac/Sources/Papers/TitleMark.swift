@@ -64,6 +64,7 @@ final class TitleMark: NSButton {
 
     private func label() {
         let name = selected ? "已选" : "选入 Featured"
+        toolTip = selected ? "已选入 Featured" : "选入 Featured，5 秒内再次点击可撤销"
         setAccessibilityLabel("\(name) · \(article.headline)")
         setAccessibilityValue(selected ? 1 : 0)
     }

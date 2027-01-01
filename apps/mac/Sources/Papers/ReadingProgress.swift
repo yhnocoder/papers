@@ -19,7 +19,7 @@ extension Magazine {
     }
 }
 
-private struct ReadingMark: Codable, Equatable {
+struct ReadingMark: Codable, Equatable, Sendable {
     let anchor: ReadingAnchor?
     let page: Int
     let paperID: String?
@@ -27,13 +27,11 @@ private struct ReadingMark: Codable, Equatable {
     let featuredID: String?
     let featuredSide: Int?
 
-    init(_ book: Magazine, page number: Int) {
-        anchor = book.readingAnchors[number]?.first
-        let selected = book.featuredID(on: number)
+    init(_ issue: Magazine, page: Int) {
+        anchor = issue.readingAnchors[page]?.first
+        let selected = issue.featuredID(on: page)
         featuredID = selected
-        featuredSide = selected.flatMap { book.featuredPages[$0] }.map { number - $0.lowerBound }
-        let issue = book.original
-        let page = book.originalPage(number)
+        featuredSide = selected.flatMap { issue.featuredPages[$0] }.map { page - $0.lowerBound }
         self.page = page
         let section = issue.sections.values.lazy.filter { $0 <= page }.max() ?? 1
         let papers = page <= (issue.relatedLast ?? issue.pages) ? issue.paperPages : nil
@@ -43,13 +41,27 @@ private struct ReadingMark: Codable, Equatable {
         offset = page - (paper?.value ?? page)
     }
 
+    func settledPage(in book: Magazine) -> Int? {
+        if let anchor {
+            if let match = book.page(containing: anchor) { return match }
+            guard let paperID, anchor.key == "paper." + paperID,
+                  let start = book.paperPages?[paperID], start <= book.pages,
+                  book.readingAnchors.values.joined().contains(where: { $0.key == anchor.key && $0.digest != anchor.digest })
+            else { return nil }
+        }
+        if let featuredID, book.featuredPages[featuredID] == nil { return nil }
+        if let paperID {
+            guard let start = book.paperPages?[paperID], start + offset <= book.pages else { return nil }
+        } else if page > book.pages { return nil }
+        return resolve(in: book)
+    }
+
     func resolve(in book: Magazine) -> Int {
         if let anchor, let page = book.page(containing: anchor) { return page }
         if let featuredID, let pages = book.featuredPages[featuredID] {
             return min(pages.lowerBound + (featuredSide ?? 0), pages.upperBound)
         }
-        let source = resolveOriginal(in: book.original)
-        return book.fromOriginal(source)
+        return resolveOriginal(in: book)
     }
 
     private func resolveOriginal(in issue: Magazine) -> Int {
@@ -78,6 +90,8 @@ final class ReadingProgress {
             if lastIssue == nil { lastIssue = day }
         }
     }
+
+    func mark(for date: String) -> ReadingMark? { marks[date] }
 
     func opensAtCover(_ source: EditionSource) -> Bool {
         guard source.hasCover else { return false }
@@ -131,5 +145,31 @@ final class ReadingProgress {
 
     func flush() {
         writer.sync {}
+    }
+}
+
+extension Magazine {
+    private func project(_ page: Int, from old: Magazine) -> Int {
+        if page <= 2 { return page }
+        if page > (old.relatedLast ?? old.pages) { return max(1, pages - (old.pages - page)) }
+        let section = old.sections.filter { $0.value <= page }.max { $0.value < $1.value }
+        let start = section?.value ?? 1
+        let rows = old.paperPages ?? [:]
+        let anchor = rows.filter { $0.value >= start && $0.value <= page }
+            .max { a, b in a.value == b.value ? a.key > b.key : a.value < b.value }
+        if let anchor, let target = paperPages?[anchor.key] {
+            let next = (Array((paperPages ?? [:]).values) + sections.values).filter { $0 > target }.min() ?? (pages + 1)
+            return min(target + page - anchor.value, next - 1)
+        }
+        if let section, let target = sections[section.key] { return min(pages, target + page - start) }
+        return min(page, pages)
+    }
+
+    func remap(_ page: Int, from old: Magazine) -> Int {
+        if let anchor = old.readingAnchors[page]?.first, let target = self.page(containing: anchor) { return target }
+        if let id = old.featuredID(on: page), let previous = old.featuredPages[id], let current = featuredPages[id] {
+            return min(current.lowerBound + page - previous.lowerBound, current.upperBound)
+        }
+        return project(page, from: old)
     }
 }

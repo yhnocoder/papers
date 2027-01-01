@@ -1,11 +1,17 @@
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
+from tempfile import mkdtemp
 
 import httpx
+from prefect import get_run_logger
+from prefect.runtime import task_run
+from pydantic import BaseModel
 
 from ..agent import MissingOutput
+from ..config import cache_dir
 from ..glossary import GlossaryIndex, ReadingTerms, Snapshot
 from ..notes import IMAGE, Note, ReadingResult
 from ..papers.figures import Figure, image_path, valid_image
@@ -149,3 +155,29 @@ def result(folder: Path, p: ReadingPaper, snapshot: Snapshot, reviewer: str | No
         reader_report=read(dest, "reader-report.md") if reviewer else None,
         process=read(dest, "process.md") if p.kind == "interested" else None,
     )
+
+
+class ReadingBatch(BaseModel):
+    papers: list[ReadingPaper]
+    snapshot: Snapshot
+    reviewer: str | None
+
+    def check(self, folder: Path) -> list[ReadingResult]:
+        return [result(folder, p, self.snapshot, self.reviewer) for p in self.papers]
+
+    def preserve(self, folder: Path) -> None:
+        notes = folder / "notes"
+        if notes.is_symlink() or not notes.is_dir() or not any(notes.glob("*/*")):
+            return
+        root = cache_dir() / "failures" / str(task_run.id)
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        saved = Path(mkdtemp(dir=root, prefix="reading-"))
+        (saved / "batch.json").write_text(self.model_dump_json(), encoding="utf-8")
+        shutil.move(notes, saved / "notes")
+        get_run_logger().warning("已保留整批稿件，修复后调用 axv2.revalidate_reading(%r)", str(saved))
+
+
+def revalidate_reading(folder: Path | str) -> list[ReadingResult]:
+    path = Path(folder).expanduser().resolve()
+    batch = ReadingBatch.model_validate_json((path / "batch.json").read_bytes())
+    return batch.check(path)

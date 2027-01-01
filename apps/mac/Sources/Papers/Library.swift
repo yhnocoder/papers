@@ -3,6 +3,11 @@ import Foundation
 import ImageIO
 
 struct Library: Sendable {
+    struct Revision: Equatable, Sendable {
+        let day: String?
+        let magazine: String
+    }
+
     private struct Catalog: Decodable {
         struct Issue: Decodable {
             let date, revision: String
@@ -69,13 +74,14 @@ struct Library: Sendable {
         return source
     }
 
-    func installed(skipping loaded: [String: String] = [:]) throws -> [Magazine] {
+    func installed(skipping loaded: [String: Revision] = [:], only day: String? = nil) throws -> [Magazine] {
         let db = try LibraryDatabase(folder)
         let unversioned = try db.rows("SELECT DISTINCT paper FROM paper_terms WHERE revision=''")
         let pending = Set(unversioned.compactMap { $0["paper"] })
-        let rows = try db.rows("SELECT day,revision FROM magazines ORDER BY day DESC")
+        let rows = try db.rows("SELECT day,day_revision,magazine_revision AS revision FROM publications ORDER BY day DESC")
         return rows.compactMap { row in
-            guard let date = row["day"], let revision = row["revision"], loaded[date] != revision else { return nil }
+            guard let date = row["day"], day == nil || day == date, let revision = row["revision"],
+                  loaded[date] != Revision(day: row["day_revision"], magazine: revision) else { return nil }
             do {
                 let data = try Data(contentsOf: manifest(revision))
                 let source = try decode(data)
@@ -90,6 +96,7 @@ struct Library: Sendable {
                 }
                 var book = Magazine.open(source, in: objects)
                 book.revision = revision
+                book.dayRevision = row["day_revision"]
                 return book
             } catch {
                 NSLog("打不开 %@: %@", date, error.localizedDescription)
@@ -105,17 +112,17 @@ struct Library: Sendable {
         if (try? Data(contentsOf: url)) != data { try data.write(to: url, options: .atomic) }
         let db = try LibraryDatabase(folder)
         try db.transaction {
-            let old = try db.rows("SELECT revision FROM magazines WHERE day=?", [source.date]).first?["revision"]
+            let old = try db.rows("SELECT magazine_revision AS revision FROM publications WHERE day=?", [source.date]).first?["revision"]
             if old == revision { return }
             if old != nil {
-                guard try db.rows("SELECT day FROM editions WHERE day=?", [source.date]).isEmpty else {
-                    throw MagazineError("\(source.date) 已由本机发布，请通过 axv 更新该期。")
+                guard try db.rows("SELECT day FROM publications WHERE day=? AND day_revision IS NOT NULL", [source.date]).isEmpty else {
+                    throw MagazineError("\(source.date) 已由本机发布，请通过 axv2 更新该期。")
                 }
             }
             try GlossaryStore(db: db).include(source)
             try db.execute("""
-                INSERT INTO magazines(day,revision) VALUES(?,?)
-                ON CONFLICT(day) DO UPDATE SET revision=excluded.revision
+                INSERT INTO publications(day,magazine_revision) VALUES(?,?)
+                ON CONFLICT(day) DO UPDATE SET magazine_revision=excluded.magazine_revision
                 """, [source.date, revision])
         }
     }
@@ -187,6 +194,9 @@ struct Library: Sendable {
         }
         try Task.checkCancellation()
         try register(source, data: data)
+        book.dayRevision = try LibraryDatabase(folder).rows(
+            "SELECT day_revision FROM publications WHERE day=? AND magazine_revision=?", [source.date, book.revision]
+        ).first?["day_revision"]
         return book
     }
 
@@ -197,11 +207,11 @@ struct Library: Sendable {
         return try await install(Data(contentsOf: url), from: url.deletingLastPathComponent())
     }
 
-    @concurrent func synchronize(skipping loaded: [String:String] = [:], _ receive: @MainActor @Sendable (Magazine) -> Void) async throws {
+    @concurrent func synchronize(skipping loaded: [String: Revision] = [:], _ receive: @MainActor @Sendable (Magazine) -> Void) async throws {
         for book in try installed(skipping: loaded) { try await receive(book.typeset(cache: paginationFolder)) }
         guard let server else { return }
         let db = try LibraryDatabase(folder)
-        let localRevisions = Dictionary(uniqueKeysWithValues: try db.rows("SELECT day,revision FROM magazines").map { ($0["day"]!, $0["revision"]!) })
+        let localRevisions = Dictionary(uniqueKeysWithValues: try db.rows("SELECT day,magazine_revision AS revision FROM publications").map { ($0["day"]!, $0["revision"]!) })
         let local = ["localhost", "127.0.0.1", "[::1]"].contains(server.host ?? "")
         guard server.host != nil, server.scheme == "https" || (local && server.scheme == "http") else {
             throw MagazineError("请使用 HTTPS 站点或本机 HTTP 地址。")

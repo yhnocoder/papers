@@ -9,8 +9,10 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
     private var editions: [Magazine]
     private var reflow: Task<Void, Never>?
     var glossary: GlossaryStore?
-    var revisions: [String:String] {
-        Dictionary(uniqueKeysWithValues: editions.compactMap { book in book.revision.map { (book.date, $0) } })
+    var revisions: [String: Library.Revision] {
+        Dictionary(uniqueKeysWithValues: editions.compactMap { book in
+            book.revision.map { (book.date, .init(day: book.dayRevision, magazine: $0)) }
+        })
     }
     private let progress: ReadingProgress
     let archive: FeatureArchive?
@@ -67,12 +69,10 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         self.studio = studio
         openingBook = preview
         notes = ReadingNotes(notebook)
-        let restored = archive?.restoring(editions) ?? editions
-        self.editions = restored
+        self.editions = editions
         self.progress = progress
         self.archive = archive
-        let initial = restored.first { $0.date == primary.date } ?? primary
-        path = progress.restore(primary: initial, editions: restored)
+        path = progress.restore(primary: primary, editions: editions)
         (path.issue.publication as? TypesetPages)?.prepareSpread(path.spread)
         super.init(frame: .zero)
         wantsLayer = true
@@ -90,7 +90,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         addSubview(meter)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Papers · \(issue.date)")
-        features.resume(restored)
+        features.resume(editions)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -116,7 +116,13 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         refresh()
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool { notes.notebook.flush() }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard features.busy else { return notes.notebook.flush() }
+        NSApp.terminate(nil)
+        return false
+    }
+
+    func confirmFeatureExit() -> [Task<Void, Never>]? { features.confirmExit() }
 
     func windowWillClose(_ notification: Notification) {
         hideTerm()
@@ -124,8 +130,10 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         requested = nil
         stopInk()
         turns.stop()
-        features.stop()
+        stopFeatures()
     }
+
+    func stopFeatures() { features.stop() }
 
     func windowDidResignKey(_ notification: Notification) { passageMenu?.dismiss(); hideTerm(); clearGuideHover(); features.track(nil) }
 
@@ -279,10 +287,13 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         ink?.stop()
     }
 
-    func prepareInk() {
-        guard ink == nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        do { ink = InkReveal(renderer: try InkRenderer()) }
-        catch { NSLog("Featured: %@", String(describing: error)) }
+    private func prepareFeatureReveal() -> Int? {
+        guard features.shouldReveal(page), !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return nil }
+        if ink == nil {
+            do { ink = InkReveal(renderer: try InkRenderer()) }
+            catch { NSLog("Featured: %@", String(describing: error)) }
+        }
+        return ink == nil ? nil : page
     }
 
     var showsEditingTools: Bool {
@@ -315,17 +326,17 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
 
     func applyStyle(_ spaced: Bool) async throws {
         guard issue.spacedParagraphs != spaced else { return }
-        let updated = try await Self.typeset(issue.original, spaced: spaced)
-        try replaceLayout(updated)
+        let updated = try await Self.typeset(issue, spaced: spaced)
+        replaceLayout(updated)
         UserDefaults.standard.set(spaced, forKey: "spacedParagraphs")
         reflow?.cancel()
         reflow = Task {
             for old in editions where old.spacedParagraphs != spaced {
                 do {
-                    let book = try await Self.typeset(old.original, spaced: spaced)
+                    let book = try await Self.typeset(old, spaced: spaced)
                     guard !Task.isCancelled else { return }
-                    if editions.contains(where: { $0.original.sameLayout(as: old.original) }) {
-                        try replaceLayout(book)
+                    if editions.contains(where: { $0.sameLayout(as: old) }) {
+                        replaceLayout(book)
                     }
                 } catch { if !Task.isCancelled { presentError(error) } }
             }
@@ -336,19 +347,15 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         try book.typeset(spaced: spaced)
     }
 
-    private func replaceLayout(_ book: Magazine) throws {
-        var updated = book
-        if let proofs = editions.first(where: { $0.date == book.date })?.insert?.proofs, let publication = book.publication {
-            updated = try publication.publishing(FeaturedInsert(in: book, proofs: proofs))
-        }
+    private func replaceLayout(_ book: Magazine) {
         features.rebase(book)
-        bindFeatures(updated)
+        bindFeatures(book)
     }
 
     func addEdition(_ book: Magazine) {
         guard !editions.contains(where: { $0.date == book.date }) else { return }
         if let pages = book.publication as? TypesetPages, !pages.restoredPagination { unshown.insert(book.date) }
-        let edition = archive?.restoring([book]).first ?? book
+        let edition = book
         editions.append(edition)
         editions.sort { $0.date > $1.date }
         if let saved = progress.page(in: edition) { path.remember(saved, for: edition.date) }
@@ -360,9 +367,8 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         if let previous = editions.first(where: { $0.date == book.date }) {
             if previous.revision != book.revision { unshown.insert(book.date) }
             features.discard(book.date)
-            let updated = archive?.restoring([book]).first ?? book
-            bindFeatures(updated)
-            features.resume([updated])
+            bindFeatures(book)
+            features.resume([book])
         } else {
             unshown.insert(book.date)
             addEdition(book)
@@ -372,7 +378,7 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         }
     }
 
-    func bindFeatures(_ edition: Magazine) {
+    func bindFeatures(_ edition: Magazine, reading id: String? = nil) {
         guard let index = editions.firstIndex(where: { $0.date == edition.date }) else { return }
         let previous = editions[index]
         editions[index] = edition
@@ -387,7 +393,16 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
         work?.cancel()
         staged = nil
         requested = nil
-        turns.changeIssue()
+        stopInk()
+        var reveal: Int?
+        if let id, let target = edition.featuredPages[id]?.lowerBound {
+            features.dismissDetails()
+            clearGuideHover()
+            hideTerm()
+            path.move(.jump(target))
+            reveal = prepareFeatureReveal()
+        }
+        turns.changeIssue(concealing: reveal)
         refresh()
         footer.fit(nav, showingTools: showsEditingTools)
         window?.invalidateCursorRects(for: self)
@@ -797,10 +812,8 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
                 guard let self else { return }
                 self.window?.makeFirstResponder(self)
                 guard let ref, let book = self.editions.first(where: { $0.date == ref.date }) else { return }
-                guard let target = [book, book.original].first(where: { edition in
-                    edition.source?.papers.contains { $0.reference == ref.paper && $0.revision == ref.revision } == true
-                }) else { return }
-                self.navigate(.open(target, ref.page))
+                guard book.source?.papers.contains(where: { $0.reference == ref.paper && $0.revision == ref.revision }) == true else { return }
+                self.navigate(.open(book, ref.page))
             }
         } catch { NSApp.presentError(error) }
     }
@@ -902,9 +915,8 @@ final class Reader: NSView, NSWindowDelegate, NSMenuItemValidation, NSViewToolTi
             return
         }
         path = next
-        if from != page, features.shouldReveal(page), !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            prepareInk()
-            if ink != nil { turns.changeIssue(concealing: page) }
+        if from != page, let reveal = prepareFeatureReveal() {
+            turns.changeIssue(concealing: reveal)
         }
         if from == page { rememberPosition() }
         updateFooter()

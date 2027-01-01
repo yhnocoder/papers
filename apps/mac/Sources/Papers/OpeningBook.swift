@@ -4,6 +4,10 @@ final class OpeningBook: NSView {
     private var backdrop: CGImage?
     private var paper: CALayer?
     private var preview: Task<Void, Never>?
+    private var stock: (Frame, PrintedSpread)?
+    private var reading = false
+    private var developing = false
+    private var onDeveloped: (@MainActor () -> Void)?
     var visible: Bool { paper != nil }
 
     override var isFlipped: Bool { true }
@@ -21,6 +25,7 @@ final class OpeningBook: NSView {
                 try await studio.preview(frame, date: date, cover: cover) { [weak self] spread in
                     guard let self, let window = self.window as? ReaderWindow, window.contentView === self, !Task.isCancelled else { return }
                     let first = !visible
+                    if first { stock = (frame, spread) }
                     show(spread.image, backdrop: spread.backdrop, scale: frame.scale)
                     if first { window.showBook() }
                 }
@@ -29,9 +34,29 @@ final class OpeningBook: NSView {
         }
     }
 
+    func read(_ issue: Magazine, at page: Int, studio: Studio) {
+        guard window?.contentView === self else { return }
+        preview = Task { [weak self, preparation = preview] in
+            await preparation?.value
+            guard let self, let (base, stock) = self.stock, !Task.isCancelled,
+                  let window = window as? ReaderWindow else { return }
+            self.stock = nil
+            let frame = Frame(size: bounds.size, scale: window.backingScaleFactor, page: page, presentation: window.presentation)
+            guard frame.size == base.size, frame.scale == base.scale, frame.presentation == base.presentation else { return }
+            do {
+                guard let spread = try await studio.preview(frame, issue: issue, stock: stock),
+                      !Task.isCancelled, self.window === window else { return }
+                reading = true
+                show(spread.image, backdrop: spread.backdrop, scale: frame.scale)
+            } catch is CancellationError {
+            } catch { NSLog("Opening spread: %@", String(describing: error)) }
+        }
+    }
+
     func finishPreview() {
         preview?.cancel()
         preview = nil
+        stock = nil
     }
 
     func show(_ image: CGImage, backdrop: CGImage, scale: CGFloat) {
@@ -47,13 +72,29 @@ final class OpeningBook: NSView {
         CATransaction.setDisableActions(true)
         layer?.insertSublayer(sheet, at: 0)
         CATransaction.commit()
-        if let paper { develop(paper) { paper.removeFromSuperlayer() } }
+        if let paper {
+            let text = reading
+            if text { developing = true }
+            develop(paper) { [weak self] in
+                paper.removeFromSuperlayer()
+                guard text, let self else { return }
+                developing = false
+                onDeveloped?()
+                onDeveloped = nil
+            }
+        }
         paper = sheet
     }
 
     func reveal(_ completion: @escaping @MainActor () -> Void) {
-        guard let layer else { completion(); return }
-        develop(layer, completion)
+        finishPreview()
+        if developing {
+            onDeveloped = completion
+        } else if !reading, let layer {
+            develop(layer, completion)
+        } else {
+            completion()
+        }
     }
 
     private func develop(_ paper: CALayer, _ completion: @escaping @MainActor () -> Void) {

@@ -1,16 +1,19 @@
 import json
 import mimetypes
+import sqlite3
 from dataclasses import dataclass
-from datetime import UTC
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 
+from pydantic import TypeAdapter
+
 from .. import glossary
-from ..day import Day, DayGlossary
+from ..day import Day, DayGlossary, PublishConflict
 from ..glossary import Snapshot
 from ..glossary.store import ADD_EDGES, INSERT_REFERENCES, snapshot_from_rows, snapshot_query
-from .magazine import SCHEMA_VERSION, digest, documents, encode, magazine, note_key
-from .storage import Cloudflare, Row, Statement, Storage, ensure_schema, remote_enabled, target
+from .magazine import SCHEMA_VERSION, digest, documents, encode, figure_name, magazine, note_key
+from .storage import Cloudflare, Local, Row, Statement, Storage, ensure_schema, remote_enabled, target
 
 
 @dataclass(frozen=True)
@@ -113,39 +116,96 @@ def register_versions(versions: dict[str, str]) -> Statement:
     )
 
 
-def publish(day: Day, *, local: Path | str | None = None) -> PublishReport:
+def publish(day: Day, *, local: Path | str | None = None, force: bool = False) -> PublishReport:
     day.validate()
     if not day.notes and not day.related:
         raise ValueError("Cannot publish an empty day")
-    return publish_to(day, target(local))
+    return publish_to(day, target(local), force=force)
 
 
-def publish_to(day: Day, storage: Storage) -> PublishReport:
-    date = day.date.isoformat()
-    rows, objects = documents(day)
+def edition_revision(day: Day, rows: dict[str, Row]) -> str:
     briefing = day.briefing.model_dump(mode="json")
     links = digest(sorted(day.glossary.relations))
     bylines = {name: value.model_dump() for name, value in day.bylines.items()}
     identity = [rows, briefing, links, bylines, day.glossary.model_dump(mode="json"), SCHEMA_VERSION]
     if day.featured:
         identity.append([note.paper.name for note in day.featured])
-    revision = digest(identity)
+    return digest(identity)
+
+
+DAY = TypeAdapter(Day)
+
+
+def snapshot_key(revision: str, created: datetime) -> str:
+    return f"editions/{revision[:2]}/{revision}/{created.astimezone(UTC):%Y%m%dT%H%M%S%fZ}.json"
+
+
+def save_snapshot(storage: Local, day: Day, revision: str) -> None:
+    snapshot = {
+        "day": DAY.dump_python(day, mode="json", exclude={"figures", "path", "base_revision", "base_library"}),
+        "figures": {
+            name: {src: figure_name(src, data) for src, data in images.items()} for name, images in day.figures.items()
+        },
+    }
+    storage.put(snapshot_key(revision, day.created), encode(snapshot).encode(), "application/json")
+
+
+def read_snapshot(root: Path, revision: str, created: datetime) -> Day | None:
+    path = root / "objects" / snapshot_key(revision, created)
+    if not path.is_file():
+        path = root / "objects/editions" / revision / path.name
+        if not path.is_file():
+            return None
+    record = json.loads(path.read_bytes())
+    day = DAY.validate_python(record["day"])
+    for name, images in record["figures"].items():
+        day.figures[name] = {}
+        for src, key in images.items():
+            if Path(key).name != key:
+                raise ValueError(f"Invalid archived figure: {key}")
+            day.figures[name][src] = (root / "objects" / "figures" / key).read_bytes()
+    day.validate()
+    return day
+
+
+def publish_to(day: Day, storage: Storage, *, force: bool = False) -> PublishReport:
+    report = _publish(day, storage, force)
+    day._published(report.revision, storage.root.resolve() if isinstance(storage, Local) else None)
+    return report
+
+
+def _publish(day: Day, storage: Storage, force: bool) -> PublishReport:
+    date = day.date.isoformat()
+    rows, objects = documents(day)
+    briefing = day.briefing.model_dump(mode="json")
+    links = digest(sorted(day.glossary.relations))
+    revision = edition_revision(day, rows)
     generation = day.created.astimezone(UTC).isoformat()
     ensure_schema(storage)
-    editions, entries = storage.batch(
-        [("SELECT * FROM editions WHERE day=?", [date]), ("SELECT * FROM papers WHERE day=?", [date])]
+    publications, entries = storage.batch(
+        [
+            (
+                """SELECT p.day_revision, p.magazine_revision, v.links_hash
+                FROM publications p LEFT JOIN day_versions v ON p.day=v.day AND p.day_revision=v.revision
+                WHERE p.day=?""",
+                [date],
+            ),
+            ("SELECT * FROM papers WHERE day=?", [date]),
+        ]
     )
-    current = editions[0] if editions else None
-    if current and current["revision"] == revision:
+    current = publications[0] if publications else None
+    actual = current["day_revision"] if current else None
+    installed = current["magazine_revision"] if current else None
+    if current and not force and day.base_revision != actual and (day.base_revision is not None or revision != actual):
+        raise PublishConflict(f"{date}: editing {day.base_revision or 'a new Day'}, published {actual}")
+    if actual == revision:
         return PublishReport(date, revision, (), (), 0, False)
-    if current and current["generated_at"] > generation:
-        raise ValueError(f"A newer Day has already been published for {date}")
     previous = {row["paper"]: row for row in entries}
-    if not current:
-        imported = storage.batch([("SELECT revision FROM magazines WHERE day=?", [date])])[0]
-        if imported:
-            data = storage.get(f"magazines/{imported[0]['revision']}/magazine.json")
-            previous = {f"{p['id']}v{p['version']}": {} for p in json.loads(data)["papers"]}
+    if installed and not actual:
+        if not force:
+            raise PublishConflict(f"{date}: a magazine already exists without a Day revision")
+        data = storage.get(f"magazines/{installed}/magazine.json")
+        previous = {f"{p['id']}v{p['version']}": {} for p in json.loads(data)["papers"]}
     changed = tuple(sorted(k for k in rows if rows[k] != previous.get(k)))
     removed = tuple(sorted(previous.keys() - rows.keys()))
     versions = [k for k in changed if k in objects and rows[k]["revision"] != previous.get(k, {}).get("revision")]
@@ -163,21 +223,22 @@ def publish_to(day: Day, storage: Storage) -> PublishReport:
     statements: list[Statement] = [
         (
             """
-        INSERT INTO editions(day,interested,skim,generated_at,links_hash,revision)
-        SELECT ?1,json_extract(?2,'$.interested.body'),json_extract(?2,'$.skim.body'),?3,?6,
-            CASE WHEN COALESCE((SELECT revision FROM editions WHERE day=?1),'')=?4 THEN ?5 END
-        WHERE true
-        ON CONFLICT(day) DO UPDATE SET interested=excluded.interested,skim=excluded.skim,
-            generated_at=excluded.generated_at,links_hash=excluded.links_hash,revision=excluded.revision,updated_at=excluded.updated_at
-    """,
-            [date, encode(briefing), generation, current["revision"] if current else "", revision, links],
+            INSERT INTO day_versions(day,revision,generated_at,links_hash,interested,skim)
+            VALUES(?1,?2,?3,?4,json_extract(?5,'$.interested.body'),json_extract(?5,'$.skim.body'))
+            ON CONFLICT(day,revision) DO UPDATE SET generated_at=excluded.generated_at,
+                links_hash=excluded.links_hash,interested=excluded.interested,skim=excluded.skim,
+                published_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            """,
+            [date, revision, generation, links, encode(briefing)],
         ),
         (
             """
-            INSERT INTO magazines(day, revision) VALUES (?, ?)
-            ON CONFLICT(day) DO UPDATE SET revision=excluded.revision
+            INSERT INTO publications(day,day_revision,magazine_revision)
+            VALUES(?1,?2,CASE WHEN (SELECT magazine_revision FROM publications WHERE day=?1) IS ?4
+                AND (SELECT day_revision FROM publications WHERE day=?1) IS ?5 THEN ?3 END)
+            ON CONFLICT(day) DO UPDATE SET day_revision=excluded.day_revision,magazine_revision=excluded.magazine_revision
             """,
-            [date, magazine_revision],
+            [date, revision, magazine_revision, installed, actual],
         ),
     ]
     if removed:
@@ -204,5 +265,12 @@ def publish_to(day: Day, storage: Storage) -> PublishReport:
         )
     if replace or day.glossary.previous or not current or current["links_hash"] != links:
         statements.extend(term_changes(day, rows, replace))
-    storage.batch(statements)
+    if isinstance(storage, Local):
+        save_snapshot(storage, day, revision)
+    try:
+        storage.batch(statements)
+    except (sqlite3.IntegrityError, RuntimeError) as error:
+        if "NOT NULL constraint failed: publications.magazine_revision" in str(error):
+            raise PublishConflict(f"{date}: another writer published during this operation") from error
+        raise
     return PublishReport(date, revision, changed, removed, uploaded, True)

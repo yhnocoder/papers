@@ -1,3 +1,4 @@
+import logging
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
@@ -9,6 +10,7 @@ from typing import TYPE_CHECKING, Self
 from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter
 
 from .config import library_dir
+from .diff import DayDiff, compare
 from .glossary import Definition, GlossaryResult, Mention, Snapshot, Term
 from .notes import IMAGE, Briefing, Note, ReadingResult
 from .papers import Paper, paper_names
@@ -24,7 +26,20 @@ class Byline(BaseModel):
     directions: list[str]
 
 
+class PublishConflict(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class DayRevision:
+    revision: str
+    created: datetime
+    published_at: datetime | None
+
+
 class Run(BaseModel):
+    base_revision: str | None = None
+    base_library: Path | None = None
     day: Date
     created: AwareDatetime
     submitted: dict[str, AwareDatetime]
@@ -108,6 +123,29 @@ class Day:
     path: Path | None = None
     bylines: dict[str, Byline] = field(default_factory=dict)
 
+    base_revision: str | None = field(default=None, compare=False)
+    base_library: Path | None = field(default=None, repr=False, compare=False)
+
+    def _position(self, name: str) -> int:
+        for i, note in enumerate(self.notes):
+            if name in (note.paper.name, note.paper.id):
+                return i
+        raise KeyError(name)
+
+    def __getitem__(self, name: str) -> Note:
+        return self.notes[self._position(name)]
+
+    def __setitem__(self, name: str, note: Note) -> None:
+        index = self._position(name)
+        if self.notes[index].paper != note.paper:
+            raise ValueError(f"Wrong paper version for {name}")
+        self.notes[index] = note
+
+    def diff(self, other: "Day | None" = None) -> DayDiff:
+        if other is None and self.base_revision:
+            other = self.load_revision(self.date, self.base_revision, local=self.base_library)
+        return compare(self, other)
+
     @classmethod
     def assemble(
         cls,
@@ -130,32 +168,39 @@ class Day:
     def featured(self) -> list[Note]:
         return [n for n in self.notes if n.kind == "featured"]
 
-    def with_featured(self, selections: dict[str, str] | None = None) -> Self:
-        from . import featured, glossary
-        from .publishing.magazine import load_version
+    def with_featured(
+        self,
+        selections: dict[str, str] | list[ReadingResult] | None = None,
+        glossary: GlossaryResult | None = None,
+        *,
+        snapshot: Snapshot | None = None,
+        remove: list[str] | None = None,
+    ) -> Self:
+        from . import featured
+        from .glossary import snapshot as current_snapshot
 
+        root = self.base_library or library_dir()
         if selections is None:
-            selections = featured.selections(self.date.isoformat())
-        current = glossary.snapshot()
-
-        available = {n.paper.name: n for n in self.interested + self.featured}
-        if missing := selections.keys() - available.keys():
-            raise ValueError(f"Not in Interested or Featured: {sorted(missing)}")
-        notes = [n for n in self.notes if n.paper.name not in selections]
-        figures = self.figures.copy()
-        definitions = {t.id: t for t in self.glossary.terms}
-        for name, revision in selections.items():
-            note, files = load_version(available[name].paper, revision, "featured")
-            if note.terms.keys() != note.mentions(note.body).keys():
-                raise ValueError(f"Unresolved references in {name}. Run feature-glossary before publishing.")
-            notes.append(note)
-            figures.pop(name, None)
-            if files:
-                figures[name] = files
-        definitions.update({t.id: t for t in current.terms})
-        terms = vocabulary(notes, definitions.values(), self.glossary.relations, {}, self.glossary.previous)
-        edition = replace(self, notes=notes, figures=figures, glossary=terms, path=None, created=datetime.now(UTC))
-        edition.validate()
+            selections = {} if remove else featured.selections(self.date.isoformat(), root, base=self.base_revision)
+        day = featured.restore_interested(self, remove) if remove else self
+        available = {n.paper.name: n.paper for n in day.interested + day.featured}
+        if isinstance(selections, dict):
+            if missing := selections.keys() - available.keys():
+                raise ValueError(f"Not in Interested or Featured: {sorted(missing)}")
+            batch = [featured.load_featured(available[name], rev, root) for name, rev in selections.items()]
+        else:
+            batch = selections
+        names = paper_names([r.note.paper for r in batch])
+        if any(r.note.kind != "featured" or r.note.paper.name not in available for r in batch):
+            raise ValueError("Expected Featured notes for existing Interested or Featured papers")
+        if set(names).intersection(remove or ()):
+            raise ValueError("Cannot add and remove the same paper")
+        edition = replace(day, path=None, created=datetime.now(UTC))
+        if batch:
+            current = snapshot or current_snapshot(path=root / "library.sqlite")
+            result = glossary or featured.feature_glossary(batch, current)
+            edition.notes = [n for n in day.notes if n.paper.name not in names] + [r.note for r in batch]
+            edition.replace_notes(batch, result, snapshot=current)
         return edition
 
     @property
@@ -166,20 +211,27 @@ class Day:
     def skim(self) -> list[Note]:
         return [n for n in self.notes if n.kind == "skim"]
 
-    def replace_note(
-        self, reading: ReadingResult, glossary: GlossaryResult, *, snapshot: Snapshot | None = None
+    def replace_notes(
+        self,
+        reading: ReadingResult | list[ReadingResult],
+        glossary: GlossaryResult,
+        *,
+        snapshot: Snapshot | None = None,
     ) -> None:
-        name = reading.note.paper.name
-        index = next((i for i, n in enumerate(self.notes) if n.paper.name == name), None)
-        if index is None or self.notes[index].kind != reading.note.kind:
-            raise ValueError(f"Expected an existing {reading.note.kind} note for {name}")
+        batch = [reading] if isinstance(reading, ReadingResult) else reading
+        names = paper_names([r.note.paper for r in batch])
+        positions = {n.paper.name: i for i, n in enumerate(self.notes)}
         notes = self.notes.copy()
-        (notes[index],) = resolve_notes([reading.note], glossary)
         figures = self.figures.copy()
-        if reading.figures:
-            figures[name] = reading.figures
-        else:
-            figures.pop(name, None)
+        resolved = resolve_notes([r.note for r in batch], glossary)
+        for name, result, note in zip(names, batch, resolved, strict=True):
+            if name not in positions or notes[positions[name]].kind != note.kind:
+                raise ValueError(f"Expected an existing {note.kind} note for {name}")
+            notes[positions[name]] = note
+            if result.figures:
+                figures[name] = result.figures
+            else:
+                figures.pop(name, None)
         known = snapshot.terms if snapshot else ()
         source = {term.id: term for term in (*self.glossary.terms, *glossary.new_terms)}
         for term in known:
@@ -194,6 +246,8 @@ class Day:
         )
         replace(self, notes=notes, figures=figures, glossary=terms).validate()
         self.notes, self.figures, self.glossary = notes, figures, terms
+
+    replace_note = replace_notes
 
     def validate(self) -> None:
         names = paper_names([n.paper for n in [*self.notes, *self.related]])
@@ -226,13 +280,19 @@ class Day:
             if (papers and not section) or (section and any(p.name not in allowed for p in section.papers)):
                 raise ValueError(f"Missing or mismatched {kind} briefing")
 
+    @staticmethod
+    def archive_path(root: Path, date: Date, created: datetime) -> Path:
+        return root / "daily" / date.isoformat() / created.astimezone(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+
     def save(self, path: Path | str | None = None) -> Path:
         self.validate()
         folder = Path(path) if path else self.path
         if folder is None:
-            folder = library_dir() / "daily" / self.date.isoformat() / self.created.strftime("%Y%m%dT%H%M%S%fZ")
+            folder = self.archive_path(library_dir(), self.date, self.created)
         folder = folder.expanduser().resolve()
         run = Run(
+            base_revision=self.base_revision,
+            base_library=self.base_library,
             day=self.date,
             created=self.created,
             submitted=self.submitted,
@@ -255,6 +315,42 @@ class Day:
         self.path = folder
         return folder
 
+    def _published(self, revision: str, library: Path | None) -> None:
+        self.base_revision = revision
+        self.base_library = library
+        if self.path is None:
+            return
+        info = self.path / "run.json"
+        try:
+            raw = info.read_bytes()
+            run = Run.model_validate_json(raw)
+            if run.base_revision == revision and run.base_library == library:
+                return
+            if Day.load(self.path) == self and info.read_bytes() == raw:
+                run.base_revision = revision
+                run.base_library = library
+                save_file(info, run.model_dump_json(indent=2).encode())
+        except (OSError, ValueError) as error:
+            logging.getLogger(__name__).warning("Published %s but could not update %s: %s", revision, info, error)
+
+    @classmethod
+    def history(cls, date: Date | str, *, local: Path | str | None = None) -> list[DayRevision]:
+        from .publishing.history import history
+
+        return history(Date.fromisoformat(date) if isinstance(date, str) else date, local)
+
+    @classmethod
+    def load_revision(cls, date: Date | str, revision: str, *, local: Path | str | None = None) -> "Day":
+        from .publishing.history import load_day
+
+        return load_day(Date.fromisoformat(date) if isinstance(date, str) else date, revision, local)
+
+    @classmethod
+    def current(cls, date: Date | str, *, local: Path | str | None = None) -> "Day":
+        from .publishing.history import load_day
+
+        return load_day(Date.fromisoformat(date) if isinstance(date, str) else date, None, local)
+
     @classmethod
     def load(cls, path: Path | str) -> Self:
         folder = Path(path).expanduser().resolve()
@@ -271,6 +367,8 @@ class Day:
                 figures[p.name] = {key: image_path(src, key).read_bytes() for key in images}
         day = cls(
             date=run.day,
+            base_revision=run.base_revision,
+            base_library=run.base_library,
             created=run.created,
             notes=notes,
             figures=figures,
@@ -290,10 +388,10 @@ class Day:
 
         return export(self, Path(folder))
 
-    def publish(self, *, local: Path | str | None = None) -> "PublishReport":
+    def publish(self, *, local: Path | str | None = None, force: bool = False) -> "PublishReport":
         from .publishing import publish
 
-        return publish(self, local=local)
+        return publish(self, local=local, force=force)
 
 
 def save_file(path: Path, data: bytes):

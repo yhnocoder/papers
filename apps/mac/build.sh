@@ -1,10 +1,20 @@
 #!/bin/bash
 set -euo pipefail
+configuration=debug
 edition=""
-if [[ "${1:-}" == "--edition" ]]; then
-  edition=$(cd "${2:?pass a directory containing edition.json and its figures}" && pwd)
-  shift 2
-fi
+action=""
+while (( $# )); do
+  case "$1" in
+    --debug|--release) configuration="${1#--}" ;;
+    --edition)
+      edition=$(cd "${2:?pass a directory containing edition.json and its figures}" && pwd)
+      shift
+      ;;
+    --check-navigation|--compare) action="$1" ;;
+    *) echo "Usage: $0 [--debug|--release] [--edition DIR] [--check-navigation|--compare]" >&2; exit 2 ;;
+  esac
+  shift
+done
 cd "$(dirname "$0")"
 out=../../dist
 ref="$out/Reference"
@@ -29,14 +39,14 @@ if [[ -n "$edition" ]]; then
 fi
 font=../web/node_modules/@fontsource-variable/newsreader
 if [[ -d "$font" ]]; then
-  cp "$font/files/newsreader-latin-standard-normal.woff2" "$ref/Newsreader.woff2"
-  cp "$font/files/newsreader-latin-standard-italic.woff2" "$ref/NewsreaderItalic.woff2"
-  cp "$font/LICENSE" "$ref/Newsreader.LICENSE"
+  rsync -a "$font/files/newsreader-latin-standard-normal.woff2" "$ref/Newsreader.woff2"
+  rsync -a "$font/files/newsreader-latin-standard-italic.woff2" "$ref/NewsreaderItalic.woff2"
+  rsync -a "$font/LICENSE" "$ref/Newsreader.LICENSE"
 fi
 sans=../web/node_modules/@fontsource-variable/noto-sans-sc
 if [[ -d "$sans" ]]; then
   mkdir -p "$ref/Sans"
-  cp "$sans"/files/*.woff2 "$sans/LICENSE" "$ref/Sans/"
+  rsync -a "$sans"/files/*.woff2 "$sans/LICENSE" "$ref/Sans/"
 fi
 app="$out/Papers.app"
 resources="$app/Contents/Resources"
@@ -49,9 +59,9 @@ if [[ ! -f "$resources/Papers.icns" || "$ref/Icon.png" -nt "$resources/Papers.ic
   done
   iconutil -c icns "$icon" -o "$resources/Papers.icns"
 fi
-cp Info.plist "$app/Contents/"
-cp "$ref"/Newsreader.{woff2,LICENSE} "$ref/NewsreaderItalic.woff2" "$resources/"
-ditto "$ref/Sans" "$resources/Sans"
+rsync -a Info.plist "$app/Contents/"
+rsync -a "$ref"/Newsreader.{woff2,LICENSE} "$ref/NewsreaderItalic.woff2" "$resources/"
+rsync -a "$ref/Sans/" "$resources/Sans/"
 serif=.build/fonts/node_modules/@fontsource/noto-serif-sc
 if [[ ! -d "$serif" ]] || ! cmp -s Tools/fonts/package-lock.json .build/fonts/package-lock.json; then
   mkdir -p .build/fonts
@@ -59,31 +69,43 @@ if [[ ! -d "$serif" ]] || ! cmp -s Tools/fonts/package-lock.json .build/fonts/pa
   npm ci --prefix .build/fonts --ignore-scripts --no-audit --no-fund
 fi
 mkdir -p "$resources/Serif"
-cp "$serif"/files/*-{400,600,700,900}-normal.woff2 "$serif/LICENSE" "$resources/Serif/"
-cp ../web/site/{paper,oil,crease}.webp Resources/{Edges.bin,Desk.metal,Turn.metal,Ink.metal} "$resources/"
-ditto "$ref/Pages" "$resources/Pages"
-if [[ -d "$ref/Issues" ]]; then ditto "$ref/Issues" "$resources/Issues"; fi
-node Tools/import-edition.mjs ../../packages/press/test/fixtures/edition-2026-12-10.json "$ref/Pages" "$resources/Pages"
+rsync -a "$serif"/files/*-{400,600,700,900}-normal.woff2 "$serif/LICENSE" "$resources/Serif/"
+rsync -a ../web/site/{paper,oil,crease}.webp Resources/{Edges.bin,Desk.metal,Turn.metal,Ink.metal} "$resources/"
+rsync -a "$ref/Pages/" "$resources/Pages/"
+if [[ -d "$ref/Issues" ]]; then rsync -a "$ref/Issues/" "$resources/Issues/"; fi
+fixture=../../packages/press/test/fixtures/edition-2026-12-10.json
+manifest="$resources/Pages/magazine.json"
+if [[ "$capture" == true || ! -f "$manifest" || "$fixture" -nt "$manifest" || Tools/import-edition.mjs -nt "$manifest" || "$ref/Pages/issue.json" -nt "$manifest" ]]; then
+  node Tools/import-edition.mjs "$fixture" "$ref/Pages" "$resources/Pages"
+fi
 axv=../../packages/axv2/src/axv2
+if command -v node >/dev/null; then
+  node -p 'require("node:path").dirname(process.execPath)' > "$resources/node.path"
+fi
 if [[ -x ../../packages/axv2/.venv/bin/axv2 ]]; then
   echo "$(cd ../../packages/axv2 && pwd)/.venv/bin/axv2" > "$resources/axv2.path"
 fi
-cp -R "$axv/sql/" "$resources/SQL"
-cargo rustc --locked --manifest-path ../../packages/glossary-search/Cargo.toml --lib --release --features swift --crate-type staticlib
-swift build -c release --product Papers
-products=$(swift build -c release --show-bin-path)
+rsync -a --delete "$axv/sql/" "$resources/SQL/"
+profile=dev
+if [[ "$configuration" == release ]]; then profile=release; fi
+cargo rustc --locked --manifest-path ../../packages/glossary-search/Cargo.toml --lib --profile "$profile" --features swift --crate-type staticlib
+swift build -c "$configuration" --product Papers
+products=".build/$configuration"
+if [[ -n "${SWIFTPM_BUILD_DIR:-}" || ! -x "$products/Papers" ]]; then
+  products=$(swift build -c "$configuration" --show-bin-path)
+fi
 ditto "$products/better-swift-markdown_MarkdownUI.bundle" "$resources/better-swift-markdown_MarkdownUI.bundle"
 cp "$products/Papers" "$app/Contents/MacOS/Papers.new"
 mv "$app/Contents/MacOS/Papers.new" "$app/Contents/MacOS/Papers"
 codesign --force --sign - "$app"
-if [[ "${1:-}" == "--check-navigation" ]]; then
+if [[ "$action" == "--check-navigation" ]]; then
   cp "$ref/Newsreader.woff2" .build/
-  cp -R "$resources/SQL" .build/
+  rsync -a --delete "$resources/SQL/" .build/SQL/
   swiftc -swift-version 6 -module-cache-path .build/modules -I "$products" "$products"/{MarkdownUI,MarkdownCore,CodeUI,CodeCore,TypesetCore,TestGuard}.o \
-    Sources/Papers/{ArticleResources,TitleLayout,EditionSource,Magazine,Navigation,LibraryDatabase,ReadingProgress,Stack,OverviewLayout,FeaturedInsert,FeatureProof,FeatureDraft,FeatureJob,FeatureArchive,TitleMark}.swift Tests/{NavigationChecks,FeatureChecks}.swift -o .build/NavigationChecks
+    Sources/Papers/{ArticleResources,TitleLayout,EditionSource,Magazine,Navigation,LibraryDatabase,ReadingProgress,Stack,OverviewLayout,FeatureDraft,FeatureJob,FeatureArchive,TitleMark}.swift Tests/{NavigationChecks,FeatureChecks}.swift -o .build/NavigationChecks
   .build/NavigationChecks "$resources/Pages/issue.json"
 fi
-if [[ "${1:-}" == "--compare" ]]; then
+if [[ "$action" == "--compare" ]]; then
   "$app/Contents/MacOS/Papers" --export "$ref/Mac"
   cp Tools/compare.html "$ref/index.html"
 fi

@@ -127,7 +127,9 @@ final class ReaderWindow: NSWindow {
     }
 
     override func performClose(_ sender: Any?) {
-        if isImmersive { close() } else { super.performClose(sender) }
+        if isImmersive {
+            if delegate?.windowShouldClose?(self) != false { close() }
+        } else { super.performClose(sender) }
     }
 
     override func close() {

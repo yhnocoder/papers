@@ -7,10 +7,10 @@ from tempfile import NamedTemporaryFile
 from typing import Any, Protocol
 
 from ..config import library_dir
-from ..glossary.store import schema_sql
+from ..glossary.store import connection, schema_sql
 
 type Row = dict[str, Any]
-type Statement = tuple[str, list[str]]
+type Statement = tuple[str, list[str | None]]
 
 
 class Storage(Protocol):
@@ -21,16 +21,15 @@ class Storage(Protocol):
 
 
 def ensure_schema(storage: Storage) -> None:
-    (tables,) = storage.batch(
-        [
-            (
-                "SELECT name FROM sqlite_master WHERE name IN ('editions','magazines','context_edits','term_locks','paper_terms')",
-                [],
-            )
-        ]
-    )
-    if len(tables) != 5:
-        storage.batch([(sql, []) for sql in schema_sql()])
+    if isinstance(storage, Local):
+        with connection(storage.db, write=True):
+            return
+    tables = storage.batch([("SELECT name FROM sqlite_master WHERE type='table'", [])])[0]
+    present = {row["name"] for row in tables}
+    if "publications" not in present:
+        raise RuntimeError("Apply LIBRARY migrations before publishing to D1")
+    if "paper_terms" not in present:
+        storage.batch([(sql, []) for sql in schema_sql(published=True)])
 
 
 class Local:

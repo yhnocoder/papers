@@ -17,8 +17,10 @@ const originalFetch = globalThis.fetch;
 
 before(async () => {
   platform = await getPlatformProxy<Env>({ configPath: join(import.meta.dirname, "../wrangler.jsonc"), persist: false });
-  const library = await readFile(join(import.meta.dirname, "../../../packages/axv2/src/axv2/sql/migrations/library/0001_magazines.sql"), "utf8");
-  await platform.env.LIBRARY.prepare(library).run();
+  for (const file of ["0001_magazines", "0002_publications"]) {
+    const sql = await readFile(join(import.meta.dirname, `../../../packages/axv2/src/axv2/sql/migrations/library/${file}.sql`), "utf8");
+    await platform.env.LIBRARY.batch(sql.split(";").map(s => s.trim()).filter(Boolean).map(s => platform.env.LIBRARY.prepare(s)));
+  }
   const migration = await readFile(join(import.meta.dirname, "../../../packages/axv2/src/axv2/sql/migrations/feedback/0001_feedback.sql"), "utf8");
   for (const statement of migration.split(";").map((each) => each.replace(/\s+/g, " ").trim()).filter(Boolean)) {
     await platform.env.FEEDBACK.prepare(statement).run();
@@ -41,7 +43,7 @@ after(async () => {
 
 beforeEach(async () => {
   await platform.env.FEEDBACK.prepare("DELETE FROM feedback").run();
-  await platform.env.LIBRARY.prepare("DELETE FROM magazines").run();
+  await platform.env.LIBRARY.prepare("DELETE FROM publications").run();
 });
 
 afterEach(async () => {
@@ -234,7 +236,7 @@ test("the Mac can download the current magazine while Web serves its last comple
   const image = "a".repeat(64);
   const page = "b".repeat(64);
   const counts = { interested: 31, skim: 35, related: 52 };
-  await LIBRARY.prepare("INSERT INTO magazines(day,revision,web_revision,web_counts) VALUES(?,?,?,?)")
+  await LIBRARY.prepare("INSERT INTO publications(day,magazine_revision,web_revision,web_counts) VALUES(?,?,?,?)")
     .bind(day, revision, page, JSON.stringify(counts)).run();
   await ARCHIVE.put(`magazines/${revision}/magazine.json`, JSON.stringify({ date: day }));
   await ARCHIVE.put(`figures/${image}.png`, image);
