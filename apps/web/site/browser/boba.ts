@@ -1,3 +1,4 @@
+import { G, RADIUS } from "./liquid.ts";
 import { BASE, DT, HEIGHT, LEVEL, PEARL, Tea, radius } from "./tea.ts";
 
 const WIDTH = 216,
@@ -8,6 +9,7 @@ const SCALE = 0.688;
 const AXIS = 108,
   FLOOR = 205;
 const TAU = Math.PI * 2;
+const WATER = RADIUS * 1000;
 const TOP = HEIGHT * 1000;
 const R = radius(HEIGHT) * 1000;
 const B = BASE * 1000;
@@ -94,10 +96,9 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
     const pts = [];
     for (let j = 0; j <= 72; j++) {
       const t = (front < 0 ? Math.PI : 0) + (j * (front === 0 ? TAU : Math.PI)) / 72;
-      const x = Math.cos(t) * (wet ? radius(LEVEL) * 1000 - 1.9 : r);
-      const v = wet ? tea.surface(x / 1000) * 1000 : y;
-      const rad = wet ? radius(v / 1000) * 1000 - 1.9 : r;
-      pts.push(point(rad * Math.cos(t), v, rad * Math.sin(t)));
+      const x = Math.cos(t) * (wet ? WATER : r);
+      const z = Math.sin(t) * (wet ? WATER : r);
+      pts.push(point(x, wet ? tea.surface(x / 1000, z / 1000) * 1000 : y, z));
     }
     return pts;
   };
@@ -119,7 +120,7 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
   const patina = () => {
     ctx.save();
     ctx.globalCompositeOperation = "soft-light";
-    ctx.globalAlpha = 0.48;
+    ctx.globalAlpha = 0.35;
     ctx.drawImage(texture, -56, -216, 112, 244);
     ctx.restore();
   };
@@ -140,11 +141,121 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
     }
   };
   glint(-1, TOP, rim);
+  const { ice, drops, film } = tea.liquid;
+  function wetGlass(front: boolean) {
+    const start = front ? 0 : film.length / 2;
+    const wet = [];
+    const below = [];
+    const crest = [];
+    let peak = 0;
+    for (let i = start; i <= start + film.length / 2; i++) {
+      const f = film[i % film.length];
+      const prev = film[(i + film.length - 1) % film.length];
+      const next = film[(i + 1) % film.length];
+      const h = Math.max(f.surface, (f.height * 2 + prev.height + next.height) * 0.25);
+      wet.push(point(f.x * 1000, h * 1000, f.z * 1000));
+      const speed = Math.max(0, (prev.speed + 2 * f.speed + next.speed) / 4);
+      const rise = Math.min(HEIGHT - f.surface - 0.004, 0.008 * Math.tanh(speed ** 2 / (2 * G * 0.008)));
+      peak = Math.max(peak, rise);
+      crest.push(point(f.x * 1000, (f.surface + rise) * 1000, f.z * 1000));
+      below.push(point(f.x * 1000, f.surface * 1000, f.z * 1000));
+    }
+    below.reverse();
+    const stain = path([...wet, ...below]);
+    fill(stain, ramp(-WATER, 0, WATER, 0, ["#b1723e81", "#f6c48142", "#ffe7b732", "#bd733e78"]));
+    ctx.save();
+    ctx.clip(stain);
+    line(path(wet), "#ffedbf78", 1.1);
+    for (let i = 1; i < wet.length - 1; i++) {
+      const [x, y] = wet[i],
+        base = below[wet.length - 1 - i][1];
+      if (base - y < 2 || y < wet[i - 1][1] || y < wet[i + 1][1]) continue;
+      const w = 1.5 + random(i + 9) * 1.65;
+      const streak = new Path2D();
+      streak.moveTo(x - w * 1.8, y - 9);
+      streak.bezierCurveTo(x - w, y - 2, x - w * 1.3, y + 2, x, y + 2);
+      streak.bezierCurveTo(x + w * 1.2, y + 2, x + w * 0.6, y - 3, x + w * 1.8, y - 9);
+      fill(streak, ramp(x, y - 9, x, y + 2, ["#fed79b00", "#ffedbd88", "#e3a25fac"]));
+      line(streak, "#fff7cf87", 0.7);
+    }
+    ctx.restore();
+    if (peak < 0.0001) return;
+    const edge = new Path2D();
+    edge.moveTo(...crest[0]);
+    for (let i = 1; i < crest.length - 1; i++) {
+      const [x, y] = crest[i],
+        [u, v] = crest[i + 1];
+      edge.quadraticCurveTo(x, y, (x + u) / 2, (y + v) / 2);
+    }
+    edge.lineTo(...crest[crest.length - 1]);
+    const wave = new Path2D(edge);
+    for (const p of below) wave.lineTo(...p);
+    wave.closePath();
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, peak * 500);
+    fill(wave, ramp(-WATER, 0, WATER, 0, ["#ebb677c2", "#ffdfa099", "#fff0bed4", "#eaba7aae"]));
+    ctx.clip(wave);
+    line(edge, "#fffce1d4", 2.5);
+    ctx.restore();
+  }
+  function splatter(front: boolean) {
+    for (const d of drops) {
+      if (d.z >= 0 !== front) continue;
+      const [x, y] = point(d.x * 1000, d.y * 1000, d.z * 1000);
+      const r = d.r * 1000;
+      const height = Math.min(12, (d.top - d.y) * 1000);
+      const wet = Math.min(1, Math.max(0, (d.y - tea.surface(d.x, d.z)) / d.r));
+      const length = d.wall ? Math.max(r, height) : r * (1 + Math.abs(d.vy));
+      ctx.save();
+      ctx.globalAlpha = wet;
+      const drop = new Path2D();
+      drop.moveTo(x, y - length);
+      drop.bezierCurveTo(x - 0.68 * r, y - length * 0.28, x - 1.13 * r, y - 0.66 * r, x - r, y);
+      drop.bezierCurveTo(x - 0.93 * r, y + r * 1.55, x + 0.9 * r, y + r * 1.55, x + r, y);
+      drop.bezierCurveTo(x + 1.14 * r, y - 0.62 * r, x + 0.4 * r, y - length * 0.46, x, y - length);
+      const milk = ramp(x, y - length, x, y + r, [d.wall ? "#f8db9b00" : "#fff3c9", "#fbe1b5cd", "#ffdb95ed", "#bf703e"]);
+      fill(drop, milk);
+      fill(oval(x + r * 0.22, y - 0.35 * r, 0.42 * r, 0.57 * r), "#fff8dee6");
+      ctx.restore();
+    }
+  }
+  const sample = (x: number, z: number) => tea.surface(x / 1000, z / 1000) * 1000;
+  function reflections() {
+    for (let row = -5; row <= 5; row++) {
+      for (let col = -5; col <= 5; col++) {
+        const slot = col + row * 17;
+        const x = col * 7 + (random(slot) - 0.5) * 6;
+        const z = row * 7 + (random(slot + 347) - 0.5) * 6;
+        if (x * x + z * z > WATER ** 2) continue;
+        const dx = (sample(x + 3, z) - sample(x - 3, z)) / 6,
+          dz = (sample(x, z + 3) - sample(x, z - 3)) / 6;
+        const slope = 0.65 * dx - 0.76 * dz;
+        const shine = Math.exp(-((slope - 0.185) ** 2) * 140) * Math.min(1, Math.abs(dx + dz) * 8);
+        const tint = Math.min(0.39, Math.abs(slope) * 0.7 + shine * 0.15);
+        const [a, b] = point(x, sample(x, z), z);
+        ctx.save();
+        ctx.translate(a, b);
+        ctx.rotate(-Math.atan(dx));
+        ctx.scale(1, 0.52);
+        const light = ctx.createRadialGradient(0, 0, 0, 0, 0, 10);
+        light.addColorStop(0, slope > 0 ? `rgba(255,253,220,${tint})` : `rgba(113,55,18,${tint})`);
+        light.addColorStop(1, "#f8d17700");
+        fill(oval(0, 0, 10, 10), light);
+        if (shine > 0.34) {
+          ctx.globalAlpha = shine * 0.83;
+          fill(oval(0, 0, random(col + row * 17) * 4 + 0.4, 0.92), "#fffee0");
+        }
+        ctx.restore();
+      }
+    }
+  }
   const surface = path(circle(LEVEL * 1000, 0, 0, true));
   const drink = path([...circle(LEVEL * 1000, 0, -1, true), ...circle(5, B - 2, 1)]);
   drink.closePath();
   ctx.save();
   ctx.clip(glass);
+  wetGlass(false);
+  splatter(false);
   ctx.save();
   ctx.clip(drink);
   fill(drink, ramp(-R, 0, R, 0, ["#71402b", "#ac7451", "#d4a67b", "#e8c79e", "#f1d8b5", "#e6c299", "#c38955", "#81482d"]));
@@ -174,26 +285,36 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
     fill(oval(px + 1.8, py - 2.5, 1.9, 1.3), "#fce1bd30");
   }
   ctx.globalAlpha = 1;
+  ctx.restore();
   fill(surface, ramp(-42, 0, 40, 0, ["#bf804a", "#f8deb5", "#e6b478", "#f9d399", "#b67437"]));
-  line(surface, "#ffedcd9e", 1.5);
+  ctx.save();
+  ctx.clip(surface);
+  reflections();
+  ctx.restore();
+  line(surface, "#9b562c68", 2.1);
+  line(surface, "#fff2c7c4", 1.3);
   for (let i = 0; i < 72; i++) {
     const u = random(i + 75) * TAU;
-    const x = Math.cos(u) * (38 + random(i) * 3);
-    const [a, b] = point(x, tea.surface(x / 1000) * 1000, Math.sin(u) * 39);
+    const x = Math.cos(u) * (37 + random(i) * 3);
+    const [a, b] = point(x, sample(x, Math.sin(u) * 39), Math.sin(u) * 39);
     const r = 0.3 + random(i + 8) * 1.15;
     fill(oval(a, b, r, r * 0.74), i % 3 ? "#ffe6b1c2" : "#ae592f82");
   }
-  for (const [x, z, r] of [
-    [-24, -6, 11],
-    [0, -18, 9],
-    [20, 7, 10],
-    [-7, 18, 9],
-  ]) {
-    const drift = x + (tea.surface(0.04) - tea.surface(-0.04)) * 100;
-    const [a, b] = point(drift, tea.surface(drift / 1000) * 1000, z);
+  const nearWall = path([[R, -TOP - 8], ...circle(0, 0, 1, true), [-R, -TOP - 8]]);
+  for (const piece of [...ice].sort((a, b) => a.z - b.z)) {
+    const r = piece.r * 1000;
+    const [a, b] = point(piece.x * 1000, piece.y * 1000, piece.z * 1000);
     ctx.save();
+    ctx.clip(nearWall);
+    const water = sample(piece.x * 1000, piece.z * 1000);
+    ctx.globalAlpha = Math.min(1, Math.max(0.15, 1 - (water - piece.y * 1000) * 0.105));
+    ctx.save();
+    ctx.clip(surface);
+    const base = point(piece.x * 1000, water, piece.z * 1000);
+    fill(oval(base[0], base[1] + 2, r * 1.15, r * 0.55), "#95491946");
+    ctx.restore();
     ctx.translate(a, b);
-    ctx.rotate(-Math.atan((tea.surface((x + 2) / 1000) - tea.surface((x - 2) / 1000)) * 250) + x * 0.016);
+    ctx.rotate(-piece.tilt + piece.z * 10);
     const cube = path([
       [-r, 0],
       [-r * 0.6, -r * 0.7],
@@ -234,7 +355,6 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
     ctx.restore();
   }
   ctx.restore();
-  ctx.restore();
   const strawX = (y: number) => 4 + (y - 101) * 0.252;
   let dry = LEVEL * 1000;
   for (let i = 0; i < 4; i++) dry = tea.surface(strawX(dry) / 1000) * 1000;
@@ -258,6 +378,8 @@ function paint(ctx: CanvasRenderingContext2D, tea: Tea, texture: HTMLCanvasEleme
   ctx.restore();
   ctx.save();
   ctx.clip(glass);
+  wetGlass(true);
+  splatter(true);
   for (let i = 0; i < 450; i++) {
     const x = 2 * random(i) - 1;
     const y = random(i + 666) * 137;
@@ -345,7 +467,7 @@ export function boba(room: HTMLElement, scene: HTMLElement) {
       quiet += DT;
     }
     paint(ctx, tea, texture);
-    frame = quiet < 3 ? requestAnimationFrame(animate) : 0;
+    frame = quiet < 3 || tea.liquid.drops.length ? requestAnimationFrame(animate) : 0;
   }
   function wake() {
     quiet = 0;

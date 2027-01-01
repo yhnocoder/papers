@@ -1,29 +1,14 @@
-export const DT = 1 / 180;
+import { DT, G, LEVEL, Liquid } from "./liquid.ts";
+export { DT, LEVEL };
 export const BASE = 0.035;
 export const HEIGHT = 0.148;
-export const LEVEL = 0.117;
+
 export const PEARL = 0.0058;
 const TAPER = 0.062;
 export const radius = (y: number) => BASE + TAPER * y;
-const G = 9.80665;
+
 const MAX = 0.104;
 const clamp = (x: number, limit: number) => Math.max(-limit, Math.min(limit, x));
-
-class Mode {
-  value = 0;
-  velocity = 0;
-  private omega: number;
-  private drag: number;
-  constructor(root: number, drag: number) {
-    const k = root / radius(LEVEL);
-    this.omega = Math.sqrt(G * k * Math.tanh(k * LEVEL));
-    this.drag = drag;
-  }
-  step(target: number) {
-    this.velocity += DT * (this.omega ** 2 * (target - this.value) - this.drag * this.velocity);
-    this.value += DT * this.velocity;
-  }
-}
 
 function pearl(i: number) {
   const ring = i % 22;
@@ -41,18 +26,14 @@ export class Tea {
   velocity = 0;
   private pressure = 0;
   private contact = 0;
-  private wave = new Mode(1.841, 5.8);
-  private ripple = new Mode(5.331, 11);
+  readonly liquid = new Liquid();
   readonly pearls = Array.from({ length: 56 }, (_, i) => pearl(i));
   constructor() {
     for (let i = 0; i < 90; i++) this.roll(0);
   }
 
-  surface(x: number) {
-    const slope = clamp(this.wave.value, 0.2) + 0.158 * Math.tanh((this.wave.value - clamp(this.wave.value, 0.2)) / 0.158);
-    const r = radius(LEVEL);
-    const head = LEVEL - 0.5 * r * TAPER * slope * slope;
-    return head + x * (slope + 0.065 * Math.tanh(this.ripple.value / 0.065) * (2 * (x / r) ** 2 - 1.5));
+  surface(x: number, z = 0) {
+    return this.liquid.surface(x, z);
   }
 
   tap(reduced = false) {
@@ -63,7 +44,7 @@ export class Tea {
   step(hold: number | null) {
     if (hold !== null) this.contact = 0;
     if (this.contact > 0) {
-      hold = this.pressure * Math.sin(Math.PI * this.contact / 0.12);
+      hold = this.pressure * Math.sin((Math.PI * this.contact) / 0.12);
       this.contact -= DT;
     }
     const old = this.velocity;
@@ -79,9 +60,7 @@ export class Tea {
       this.angle = 0;
     } else this.angle = clamp(next, MAX);
     const angular = (this.velocity - old) / DT;
-    const drive = Math.tan(this.angle) - (0.063 * angular) / G;
-    this.wave.step(drive);
-    this.ripple.step(0.09 * (drive - this.wave.value));
+    this.liquid.step(this.angle, angular, this.velocity);
     this.roll(angular);
   }
 
@@ -89,7 +68,7 @@ export class Tea {
     const balls = this.pearls;
     for (const p of balls) {
       const { x, y, z } = p;
-      const drift = 0.008 * this.wave.velocity;
+      const drift = 0.3 * this.liquid.velocity(x, z);
       p.x += (x - p.oldX) * 0.94 + DT ** 2 * (1.65 * Math.sin(this.angle) - angular * y * 0.5 + drift * 10);
       p.y += (y - p.oldY) * 0.94 + DT ** 2 * (-1.65 * Math.cos(this.angle) + angular * x * 0.5);
       p.z += (z - p.oldZ) * 0.94;

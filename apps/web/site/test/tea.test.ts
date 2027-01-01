@@ -59,3 +59,38 @@ test("one tap gives the glass a small single rock and leaves the motion in the m
   assert.ok(peak > 0.01 && peak < 0.03);
   assert.ok(wave > 0.003 && wave < 0.01);
 });
+
+test("a quick reversal sends a wave around the straw, throws drops and leaves a film that drains into the drink", () => {
+  const tea = new Tea();
+  let relief = 0,
+    clearance = 0,
+    trail = 0,
+    wet = 0;
+  const { film, drops } = tea.liquid;
+  for (let tick = 0; tick < 900; tick++) {
+    const frame = Math.floor(tick / 6) + 1;
+    tea.step(frame <= 27 ? Math.atan2(36 * Math.sin((Math.PI * frame) / 5.3), 260) : null);
+    relief = Math.max(relief, Math.abs(tea.surface(-0.025, 0.02) - tea.surface(-0.025, -0.02)));
+    for (const d of drops) {
+      assert.ok(Math.hypot(d.x, d.z) + d.r < radius(d.y));
+      assert.ok(d.y + d.r < HEIGHT);
+      if (d.wall) trail = Math.max(trail, d.top - d.y);
+      else clearance = Math.max(clearance, d.y - tea.surface(d.x, d.z));
+    }
+    for (const f of film) wet = Math.max(wet, f.height - f.surface);
+    if (tick === 90) assert.ok(film.some((f) => f.height > f.surface + 0.001));
+  }
+  assert.ok(relief > 0.001);
+  assert.ok(clearance > 0.003);
+  assert.ok(trail > 0.003);
+  assert.ok(wet > 0.005);
+  assert.equal(drops.length, 0);
+  for (const f of film) assert.ok(Math.abs(f.height - LEVEL) < 0.0001);
+});
+
+test("holding the glass still creates neither new drops nor a permanent ripple", () => {
+  const tea = new Tea();
+  for (let i = 0; i < 540; i++) tea.step(0);
+  assert.equal(tea.liquid.drops.length, 0);
+  for (const f of tea.liquid.film) assert.equal(f.height, LEVEL);
+});
