@@ -1,6 +1,6 @@
-import { COLS, ROWS, WIDTH, HEIGHT, type Cover } from "./cover.ts";
+import { COLS, ROWS, WIDTH, HEIGHT } from "./cover.ts";
 import { SEGMENTS, type PageBlock } from "./page-block.ts";
-import { books, plane, PAGE, HEIGHT_PX, smooth } from "./room-camera.ts";
+import { books, SUN_X, SUN_Y, plane, PAGE, HEIGHT_PX, smooth } from "./room-camera.ts";
 
 const SHADOW_SAMPLES = 12;
 const vertex = `#version 300 es
@@ -60,12 +60,14 @@ void main(){
   }else{
     if(gl_FrontFacing) discard;
     vec3 n=normalize(surface);
-    float light=max(0.,dot(n,normalize(vec3(.32,-.57,1.))));
+    float light=max(0.,dot(n,normalize(vec3(${SUN_X},-${SUN_Y},1.))));
     vec3 paper=texture(photo,imageUV).rgb;
 
     vec3 sun=vec3(1.,.93,.79);
-    vec3 ambient=vec3(.44,.43,.42)+.09*n.z;
-    vec3 gain=(ambient+.63*sun*light)/(.53+.63*sun*.836);
+    vec3 ambient=vec3(.51,.475,.43)+vec3(.02,.055,.10)*n.z;
+    vec3 gain=(ambient+.63*sun*light)/(.53+.63*sun*${1 / Math.hypot(1, SUN_X, SUN_Y)});
+    float fiber=fract(sin(dot(floor(sheet*vec2(650.,923.)),vec2(11.72,34.57)))*11213.58);
+    gain+=vec3(.055*(fiber-.5)*sin(min(1.,world.z*6.)));
     float edge=min(min(sheet.x,1.-sheet.x)*728.,min(sheet.y,1.-sheet.y)*920.);
     color=vec4(mix(paper,vec3(.94,.84,.67),.36*exp(-edge*.5))*sqrt(gain),1.);
   }
@@ -134,7 +136,7 @@ export function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement) {
   const profile = new Float32Array((SEGMENTS + 1) * 2);
   const shape = uniform("profile[0]"),
     closed = uniform("closed");
-  return (book: number, cover: Cover, matrix: number[], shade: number, block: PageBlock) => {
+  return (book: number, angle: number, mesh: Float64Array, matrix: number[], shade: number, block: PageBlock) => {
     const dpr = Math.min(devicePixelRatio, 2);
     const w = Math.round(innerWidth * dpr),
       h = Math.round(innerHeight * dpr);
@@ -153,20 +155,10 @@ export function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement) {
       profile[2 * i + 1] = -block.drop[i] / WIDTH;
     }
     gl.uniform2fv(shape, profile);
-    const angle = cover.angle();
+
     gl.uniform1f(closed, 1 - smooth(angle / 0.65));
     const stride = 3 * (COLS + 1);
-    const edgeOn = 1 - smooth((Math.abs(Math.cos(angle)) - 0.22) / 0.45);
-    moving.set(cover.position);
-    if (edgeOn > 0) {
-      for (let i = 0; i < moving.length; i += 3) {
-        const radius = (WIDTH * (i % stride)) / (3 * COLS);
-        const y = (HEIGHT * Math.floor(i / stride)) / ROWS;
-        moving[i] += edgeOn * (radius * Math.cos(angle) - moving[i]);
-        moving[i + 1] += edgeOn * (y - moving[i + 1]);
-        moving[i + 2] += edgeOn * (radius * Math.sin(angle) - moving[i + 2]);
-      }
-    }
+    moving.set(mesh);
     for (let i = 0; i < moving.length; i += 3) {
       const l = i % stride === 0 ? i : i - 3,
         r = i % stride === stride - 3 ? i : i + 3;
@@ -193,7 +185,7 @@ export function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement) {
     for (let i = 0; i < SHADOW_SAMPLES; i++) {
       const radius = 0.12 * Math.sqrt((i + 0.5) / SHADOW_SAMPLES);
       const angle = i * Math.PI * (3 - Math.sqrt(5));
-      gl.uniform2f(slope, -0.32 + radius * Math.cos(angle), ((0.57 + radius * Math.sin(angle)) * WIDTH) / HEIGHT);
+      gl.uniform2f(slope, -SUN_X + radius * Math.cos(angle), ((SUN_Y + radius * Math.sin(angle)) * WIDTH) / HEIGHT);
       gl.stencilFunc(gl.NOTEQUAL, i + 1, 255);
       draw(1);
     }

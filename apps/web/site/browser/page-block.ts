@@ -112,7 +112,7 @@ export class Leaf {
 
 export class PageBlock {
   readonly leaves: Leaf[];
-  private height: number;
+  height: number;
   private velocity = 0;
 
   constructor(reading = false, count = 1) {

@@ -1,3 +1,5 @@
+import { lining, leftPage } from "./lining.ts";
+import { desk } from "./desk.ts";
 import { boba } from "./boba.ts";
 import { Cover, STEP } from "./cover.ts";
 import { PageBlock } from "./page-block.ts";
@@ -7,37 +9,6 @@ import { books, plane, projection, smooth, PAGE, HEIGHT_PX } from "./room-camera
 
 const TURN = 0.68;
 const TRAVEL = 1.42;
-
-function wood(image: HTMLImageElement, canvas: HTMLCanvasElement, index: number) {
-  const ctx = canvas.getContext("2d")!;
-  ctx.clearRect(0, 0, 1280, 720);
-  const [a, b, c, d, e, f, g, h] = books[index];
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(a - 2, b - 2);
-  ctx.lineTo(c + 2, d - 2);
-  ctx.lineTo(e + 5, f + 10);
-  ctx.lineTo(g - 5, h + 10);
-  ctx.closePath();
-  ctx.clip();
-  const left = Math.min(a, g) - 6,
-    top = Math.min(b, d) - 3;
-  const width = Math.max(c, e) - left + 6,
-    height = Math.max(f, h) - top + 12;
-  ctx.drawImage(image, (535 * image.naturalWidth) / 1280, (651 * image.naturalHeight) / 720, (156 * image.naturalWidth) / 1280, (36 * image.naturalHeight) / 720, left, top, width, height);
-  ctx.fillStyle = "rgba(72,32,10,.25)";
-  ctx.fillRect(left, top, width, height);
-  if (index < 2) {
-    ctx.beginPath();
-    ctx.moveTo(100, 633);
-    ctx.bezierCurveTo(165, 626, 210, 650, 266, 653);
-    ctx.bezierCurveTo(350, 664, 371, 667, 398, 720);
-    ctx.lineTo(100, 720);
-    ctx.clip();
-    ctx.drawImage(image, 0, 0, 1280, 720);
-  }
-  ctx.restore();
-}
 
 export function readingRoom(date: string, source: string, initial: boolean, spread: () => string, canEnter: () => boolean) {
   const root = document.documentElement;
@@ -50,10 +21,8 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
   room.id = "interior";
   const photo = new Image();
   photo.alt = "";
-  const patch = document.createElement("canvas");
-  patch.width = 1280;
-  patch.height = 720;
-  room.append(photo, patch);
+  room.append(photo);
+  const table = desk(photo, room);
   const surroundings = document.createElement("div");
   surroundings.id = "surroundings";
   surroundings.append(room);
@@ -93,6 +62,7 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
   let cover = new Cover();
   let block = new PageBlock();
   const bent = bentPage(book);
+  const left = leftPage(book);
   let progress = 0,
     speed = 0,
     releasedAt = 0,
@@ -114,7 +84,15 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     const travel = smooth(progress);
     const opening = cover.angle();
     const matrix = projection(selected, rect, innerWidth, innerHeight, parseFloat(root.style.getPropertyValue("--k")), progress, opening);
-    bent.render(block, matrix, progress);
+    const w = matrix[3] * PAGE + matrix[7] * HEIGHT_PX * 0.5 + matrix[15];
+    const x = (matrix[0] * PAGE + matrix[4] * HEIGHT_PX * 0.5 + matrix[12]) / w;
+    const y = (matrix[1] * PAGE + matrix[5] * HEIGHT_PX * 0.5 + matrix[13]) / w;
+    const scale = (Math.hypot(matrix[0] - matrix[3] * x, matrix[1] - matrix[3] * y) * devicePixelRatio) / w;
+    const radius = Math.min(1.45, 0.42 * Math.sqrt(Math.max(0, 1 / (scale * scale) - 1)));
+    book.style.setProperty("--ink-blur", radius * (1 - smooth((progress - 0.6) / 0.28)) + "px");
+    const shape = lining(cover, travel);
+    const inside = left.render(shape, opening, travel);
+    bent.render(block, matrix, progress, inside);
     const fold = Math.PI - opening;
     const flat = 1 - smooth(fold / 0.34);
     book.style.transform = "matrix3d(" + matrix.join(",") + ")";
@@ -124,23 +102,24 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     book.style.setProperty("--height", String(Math.sin(Math.PI * travel)));
     surroundings.style.opacity = String(1 - smooth((progress - 0.32) / 0.68));
     room.style.transform = "scale(" + (1 + travel * 0.45) + ")";
-    room.style.filter = "blur(" + travel * 9 + "px)";
-    patch.style.filter =
-      "drop-shadow(" + -30 * travel + "px " + (5 + travel * 60) + "px " + (4 + travel * 65) + "px rgba(36,13,4," + 0.64 * (1 - travel) + "))";
+    room.style.filter = "blur(" + smooth((travel - 0.045) / 0.87) * 8 + "px)";
+    book.style.setProperty("--sun", String(1 - smooth((travel - 0.13) / 0.73)));
+    table.cast(block, shape.mesh, matrix, rect, travel);
     root.style.setProperty("--tools", String(smooth((progress - 0.74) / 0.26)));
     canvas.hidden = !draw || fold < 0.002;
-    if (!canvas.hidden) draw?.(selected, cover, matrix, 1 - flat, block);
+    if (!canvas.hidden) draw?.(selected, opening, shape.mesh, matrix, 1 - flat, block);
   }
   function reset() {
     cancelAnimationFrame(frame);
     bent.clear();
+    left.clear();
     selected = -1;
     canvas.hidden = true;
     dialog.classList.remove("moving");
     setTeaBusy(false);
     book.style.removeProperty("transform");
-    for (const key of ["--fold", "--flat", "--shade", "--height"]) book.style.removeProperty(key);
-    patch.hidden = true;
+    for (const key of ["--fold", "--flat", "--shade", "--height", "--sun", "--ink-blur"]) book.style.removeProperty(key);
+    table.reset();
     jacket.hidden = true;
     surroundings.style.opacity = "";
     room.style.transform = "";
@@ -194,7 +173,7 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
       if (motion === "grip") cover.step(angle, grip);
       else if (motion === "turn" || motion === "return") {
         const back = motion === "return";
-        const at = elapsed - (back ? 0.56 : 0.1);
+        const at = elapsed - (back ? 0.5 : 0.17);
         if (at >= 0) {
           const target = (2.88 * (1 - Math.cos((Math.PI * at) / TURN))) / 2;
           cover.step(at > TURN ? null : back ? Math.PI - target : target, grip);
@@ -251,9 +230,9 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
     setTeaBusy(true);
     root.classList.remove("at-desk");
     root.classList.add("carrying");
-    wood(photo, patch, index);
+    table.reveal(index);
     if (!draw) projectPrint(index);
-    patch.hidden = canvas.hidden = false;
+    canvas.hidden = false;
     pose();
     last = performance.now();
     frame = requestAnimationFrame(animate);
@@ -316,6 +295,7 @@ export function readingRoom(date: string, source: string, initial: boolean, spre
   const setTeaBusy = boba(room, scene);
   photo.onload = () => {
     draw = renderer(canvas, photo);
+    if (window.requestIdleCallback) window.requestIdleCallback(table.prepare);
     launch.hidden = false;
   };
   photo.onerror = () => {

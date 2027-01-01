@@ -316,17 +316,24 @@ html{background:#2a241d}
 .carrying #book{view-transition-name:none;left:0;top:0;transform-origin:0 0;transform-style:preserve-3d}
 .carrying .spread{transform-style:preserve-3d}
 .carrying #book .page.left{transform-origin:100% 50%;transform:rotateY(var(--fold));backface-visibility:hidden;box-shadow:inset 0 0 0 1000px rgb(53 35 19 / var(--shade))}
+.carrying #book .page::after{background-color:rgb(236 199 157 / calc(.115 * var(--sun)));box-shadow:inset 38px -146px 265px rgb(105 71 45 / calc(.135 * var(--sun)))}
 .carrying #book .stack.l,.carrying #book::before,.carrying #book::after{opacity:var(--flat)}
+.carrying #book:not(.flexed)>.stack.r{opacity:var(--flat)}
 .carrying #book .stack.r{filter:drop-shadow(0 calc(30px * var(--height)) calc(22px * var(--height)) rgb(25 12 5 / calc(.55 * var(--height))))}
 #jacket{position:absolute;left:728px;top:0;width:728px;height:920px;overflow:hidden;transform-origin:0 50%;transform:rotateY(calc(var(--fold) - 180deg));backface-visibility:hidden;z-index:3}
 #jacket img{width:1280px;height:720px;max-width:none;transform-origin:0 0}
-.bent{display:none}
+.lining,.bent{display:none}
+#book.curved .spread.onL>.page.left{visibility:hidden}
+.carrying #book .lining .page.left{transform:none;box-shadow:none}
+.lining>div{backface-visibility:hidden}
+.carrying #book :is(.bent,.lining) .page>*{filter:blur(var(--ink-blur))}
+#book.curved.flexed>.stack.l{opacity:var(--reading)}
 #book.flexed .spread.onR>.page.right{visibility:hidden}
 #book.flexed>.stack.r{opacity:var(--reading);transform:translateZ(calc(-1 * var(--depth)))}
 .carrying #book.flexed::before,.carrying #book.flexed::after{transform:translateZ(calc(-1px - var(--depth)));opacity:calc(var(--flat) * var(--support))}
-#book.flexed .bent{display:block;position:absolute;left:728px;top:0;transform-style:preserve-3d;pointer-events:none}
-.bent>div{position:absolute;left:0;top:0;height:920px;overflow:hidden;transform-origin:0 0}
+#book.curved .lining,#book.flexed .bent{display:block;position:absolute;left:728px;top:0;transform-style:preserve-3d;pointer-events:none}
+.lining>div,.bent>div{position:absolute;left:0;top:0;height:920px;overflow:hidden;transform-origin:0 0}
 .paper-edges{position:fixed;inset:0;width:100vw;height:100dvh;pointer-events:none}
-.bent>div::after{content:"";position:absolute;inset:0;z-index:2;background:linear-gradient(to right,rgb(54 35 20 / var(--shade-in)),rgb(54 35 20 / var(--shade-out)))}
+.lining>div::after,.bent>div::after{content:"";position:absolute;inset:0;z-index:2;background:linear-gradient(to right,rgb(44 40 36 / var(--shade-in)),rgb(44 40 36 / var(--shade-out)))}
 #room .boba{cursor:grab;border-radius:38% 38% 30% 30% / 14%}
 #room .boba:active{cursor:grabbing}

@@ -1,5 +1,7 @@
 export const PAGE = 728;
 export const HEIGHT_PX = 920;
+export const SUN_X = 0.54;
+export const SUN_Y = 0.82;
 
 export const books = [
   [187, 529, 326, 528, 289, 633, 120, 631],
